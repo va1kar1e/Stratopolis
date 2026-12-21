@@ -1,0 +1,15 @@
+# Godot
+.godot/
+*.translation
+export_credentials.cfg
+
+# Build outputs / screenshots
+build/
+*.apk
+*.aab
+*.idsig
+
+# Secrets
+*.keystore
+*.jks
+*.env

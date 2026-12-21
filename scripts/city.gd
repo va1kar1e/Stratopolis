@@ -1,0 +1,2054 @@
+extends RefCounted
+# แกนจำลองเมือง: กริด + ไฟฟ้า(เสาไฟ) + ประปา(ท่อ) + ขยะ + จราจร + เศรษฐกิจ (ไม่ยุ่งกับกราฟิก)
+
+const Defs = preload("res://scripts/defs.gd")
+const N := 96
+const NN := N * N
+const LAYERS := 5          # 0 = ใต้ดิน, 1 = พื้นดิน, 2 = ลอยฟ้า, 3 = ใต้น้ำ, 4 = อวกาศ
+# ชั้นที่ต่อกันด้วยลิฟต์ (ใต้น้ำต่อขึ้นพื้นดิน)
+const VADJ := [[1], [0, 2, 3], [1, 4], [1], [2]]
+const CELLS := NN * LAYERS
+
+var type := PackedInt32Array()
+var road_ok := PackedByteArray()
+var power_ok := PackedByteArray()
+var water_ok := PackedByteArray()
+var waste_ok := PackedByteArray()
+var active := PackedByteArray()
+var traffic := PackedInt32Array()
+var money := 5000.0
+var sandbox := false     # โหมดอิสระ: เงินไม่จำกัด
+var quests_done: Array = []     # id เควสต์ที่สำเร็จแล้ว
+var quest_events: Array = []    # ข้อความเควสต์สำเร็จของรอบนี้ (main อ่านแล้วแสดง)
+var quest_vals := {}
+var quest_baseline := false      # เซฟเก่าก่อนมีเควสต์: ทำเครื่องหมายสำเร็จเงียบๆ ไม่แจกเงิน
+var stats := {}
+var links_power: Array = []   # Vector2i(ช่อง a, ช่อง b) สำหรับวาดสายไฟ
+var links_water: Array = []
+var links_vert: Array = []    # Vector2i(ลิฟต์ชั้นล่าง, ลิฟต์ชั้นบน)
+var by_metro := PackedByteArray()
+var last_placed: Array = []   # ช่องที่เพิ่งวาง/รื้อ (ลิฟต์ทะลุหลายชั้น)
+var last_removed: Array = []
+var terrain := PackedByteArray()   # ภูมิประเทศของแต่ละช่อง (Defs.T_*)
+var terrain_dirty := false         # ภูมิประเทศเปลี่ยน -> ให้วาดใหม่
+var terrain_dirty_mask := 0        # บิตของชั้นที่ต้องวาดภูมิประเทศใหม่ (วาดเฉพาะชั้นที่เปลี่ยน)
+
+
+func _td(i: int) -> void:
+	terrain_dirty = true
+	terrain_dirty_mask |= 1 << lk(i)
+
+var planted := PackedByteArray()   # ต้นไม้ที่ผู้เล่นปลูก (นับเป็นพื้นที่สีเขียว)
+var sewage_ok := PackedByteArray()
+var herd := {}
+var insurance := 0       # 0 ไม่มี, 1 พื้นฐาน, 2 พรีเมียม
+var tax_res := 9         # ภาษีที่อยู่อาศัย (%)
+var tax_com := 9         # ภาษีการค้า/ท่องเที่ยว (%)
+var tax_ind := 9         # ภาษีอุตสาหกรรม/ส่งออก (%)
+var bud_edu := 100       # งบการศึกษา (% ของปกติ)
+var bud_safe := 100      # งบความปลอดภัย (ดับเพลิง/ภัยพิบัติ)
+var bud_env := 100       # งบสิ่งแวดล้อม (สวน/ความสะอาด)
+var debt := 0.0          # เงินกู้ค้างชำระ
+var repaid_total := 0.0
+var satisfaction := 60.0
+var ins_wait := 0        # รอบที่เหลือก่อนประกันมีผล
+var claims_total := 0.0
+var ruins := {}          # ช่อง -> ชนิดอาคารเดิมที่พังและรอซ่อม
+var fx := {}              # เอฟเฟกต์เหตุการณ์แปลก: ชื่อ -> จำนวนรอบที่เหลือ (solar, comet, circle, tech, abduct)
+var weird_n := 0         # จำนวนเหตุการณ์แปลกที่เคยเจอ
+var fires := {}          # ช่อง -> จำนวนรอบที่ไฟจะลุกไหม้ต่อ
+var floods := {}         # ช่อง -> จำนวนรอบที่น้ำจะท่วมต่อ
+var spill_t := 0         # น้ำมันรั่ว: จำนวนรอบที่ยังปนเปื้อน
+var last_destroyed := []
+var hazard_events := []  # ข้อความเหตุการณ์ภัยพิบัติให้ UI แสดง
+var disaster_n := 0
+var rng_d := RandomNumberGenerator.new()
+var fields := {}   # ปริมาณน้ำมัน/ก๊าซที่เหลือในแต่ละบ่อ (คงอยู่แม้รื้อแท่น)                     # ฟาร์ม -> จำนวนสัตว์
+var daylight := 1.0                # ความสว่างแดด 0..1 (ตั้งโดย main) ใช้กับโซลาร์เซลล์
+var pollution := 0.0               # สัดส่วนน้ำเสียที่ไม่ได้บำบัด 0..1
+
+
+func _init() -> void:
+	type.resize(CELLS); traffic.resize(CELLS)
+	road_ok.resize(CELLS); power_ok.resize(CELLS); water_ok.resize(CELLS)
+	waste_ok.resize(CELLS); active.resize(CELLS); by_metro.resize(CELLS)
+	terrain.resize(CELLS); planted.resize(CELLS); sewage_ok.resize(CELLS)
+	generate(randi())
+
+
+func _ruins_dict() -> Dictionary:
+	var rd := {}
+	for i in ruins:
+		rd[str(i)] = ruins[i]
+	return rd
+
+
+func _fields_dict() -> Dictionary:
+	var fd := {}
+	for i in fields:
+		fd[str(i)] = fields[i]
+	return fd
+
+
+func to_dict() -> Dictionary:
+	var hd := {}
+	for i in herd:
+		hd[str(i)] = herd[i]
+	return {"version": 5, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n}
+
+
+# แปลงลำดับช่องของเซฟ (แผนที่ขนาด n_old, จำนวนชั้น layers_in) เป็นลำดับช่องของแผนที่ปัจจุบัน
+func _remap(j: int, n_old: int, layers_in: int) -> int:
+	var per := n_old * n_old
+	var k := (j / per) if layers_in > 1 else 1
+	var l := j % per
+	return idx(l % n_old, l / n_old, k)
+
+
+func from_dict(d: Dictionary) -> bool:
+	var arr = d.get("type")
+	if typeof(arr) != TYPE_ARRAY:
+		return false
+	# รองรับเซฟเก่า: แผนที่ 32x32 (พื้นดินอย่างเดียว / 3 ชั้น) จะถูกวางที่มุมของแผนที่ใหม่
+	var n_old := N
+	var layers_in := LAYERS
+	match arr.size():
+		CELLS: pass
+		1024: n_old = 32; layers_in = 1
+		3072: n_old = 32; layers_in = 3
+		6912: n_old = 48; layers_in = 3   # เซฟ 3 ชั้น 48x48 (ก่อนมีชั้นใต้น้ำ)
+		9216: n_old = 48              # เซฟ 4 ชั้น 48x48
+		20736: n_old = 72; layers_in = 4   # เซฟ 4 ชั้น 72x72 (ก่อนมีชั้นอวกาศ)
+		25920: n_old = 72                 # เซฟ 5 ชั้น 72x72 (ก่อนขยายเป็น 96x96)
+		_: return false
+	money = float(d.get("money", 5000.0))
+	sandbox = bool(d.get("sandbox", false))
+	weird_n = int(d.get("weird_n", 0))
+	fx = {}
+	quests_done = []
+	var qd = d.get("quests_done")
+	if typeof(qd) == TYPE_ARRAY:
+		for q in qd:
+			quests_done.append(str(q))
+		quest_baseline = int(d.get("quest_ver", 1)) < Defs.QUEST_VER
+	else:
+		quest_baseline = true
+	if sandbox:
+		money = Defs.SANDBOX_MONEY
+	for i in arr.size():
+		var t := int(arr[i])
+		type[_remap(i, n_old, layers_in)] = t if (t == 0 or Defs.INFO.has(t)) else 0
+		_net_dirty = true
+	var tr = d.get("terrain")
+	generate(12345)   # ชั้นที่เซฟไม่มี (เช่นชั้นใต้น้ำของเซฟเก่า) ใช้ภูมิประเทศที่สร้างใหม่
+	if typeof(tr) == TYPE_ARRAY and tr.size() == arr.size() and n_old == N:
+		for i in arr.size():
+			terrain[i] = clampi(int(tr[i]), 0, Defs.T_LAND)
+	planted.fill(0)
+	_trees_dirty = true
+	var pl = d.get("planted")
+	if typeof(pl) == TYPE_ARRAY and pl.size() == arr.size() and n_old == N:
+		for i in arr.size():
+			planted[i] = 1 if int(pl[i]) != 0 else 0
+	insurance = clampi(int(d.get("insurance", 0)), 0, Defs.INSURANCE.size() - 1)
+	ins_wait = maxi(0, int(d.get("ins_wait", 0)))
+	var tx = d.get("tax")
+	if typeof(tx) == TYPE_ARRAY and tx.size() == 3:
+		tax_res = clampi(int(tx[0]), 0, Defs.TAX_MAX); tax_com = clampi(int(tx[1]), 0, Defs.TAX_MAX); tax_ind = clampi(int(tx[2]), 0, Defs.TAX_MAX)
+	else:
+		tax_res = Defs.TAX_BASE; tax_com = Defs.TAX_BASE; tax_ind = Defs.TAX_BASE
+	var bd = d.get("bud")
+	if typeof(bd) == TYPE_ARRAY and bd.size() == 3:
+		bud_edu = clampi(int(bd[0]), 0, Defs.BUD_MAX); bud_safe = clampi(int(bd[1]), 0, Defs.BUD_MAX); bud_env = clampi(int(bd[2]), 0, Defs.BUD_MAX)
+	else:
+		bud_edu = 100; bud_safe = 100; bud_env = 100
+	debt = maxf(0.0, float(d.get("debt", 0.0)))
+	repaid_total = maxf(0.0, float(d.get("repaid", 0.0)))
+	claims_total = float(d.get("claims", 0.0))
+	ruins = {}
+	var rdv = d.get("ruins")
+	if typeof(rdv) == TYPE_DICTIONARY and n_old == N:
+		for k in rdv:
+			var rt := int(rdv[k])
+			if Defs.INFO.has(rt) and int(k) >= 0 and int(k) < CELLS and type[int(k)] == Defs.NONE:
+				ruins[int(k)] = rt
+	fields = {}
+	var fdv = d.get("fields")
+	if typeof(fdv) == TYPE_DICTIONARY and n_old == N:
+		for k in fdv:
+			fields[int(k)] = float(fdv[k])
+	herd = {}
+	var hd = d.get("herd")
+	if typeof(hd) == TYPE_DICTIONARY and n_old == N:
+		for k in hd:
+			herd[int(k)] = float(hd[k])
+	for i in CELLS:       # ของที่สร้างไว้แล้วทับภูมิประเทศ -> ปรับเป็นที่ราบ (ยกเว้นเหมืองบนแร่/สะพานบนน้ำ)
+		if type[i] != Defs.NONE:
+			var t := terrain[i]
+			if t == Defs.T_TREES or t == Defs.T_MOUNTAIN or t == Defs.T_SCHOOL or (t == Defs.T_ORE and type[i] != Defs.MINE and type[i] != Defs.ASTEROIDMINE) \
+					or (t == Defs.T_OIL and type[i] != Defs.OILRIG) or (t == Defs.T_GAS and type[i] != Defs.GASRIG):
+				terrain[i] = Defs.T_GRASS
+			elif t == Defs.T_WATER and not Defs.BRIDGE_TYPES.has(type[i]) and not Defs.WATER_BUILD.has(type[i]):
+				terrain[i] = Defs.T_GRASS
+	for i in CELLS:
+		if terrain[i] != Defs.T_TREES:
+			planted[i] = 0
+		if type[i] == Defs.FARM and not herd.has(i):
+			herd[i] = Defs.HERD_START
+	for i in herd.keys():
+		if type[i] != Defs.FARM:
+			herd.erase(i)
+	return true
+
+
+# สร้างแผนที่: พื้นดิน = ทะเลสาบ + แม่น้ำ + ภูเขา(มีแร่) + ป่า, ใต้ดิน = เส้นแร่, ชั้นฟ้า = ที่ราบ
+func generate(seed_value: int) -> void:
+	fires.clear(); floods.clear(); spill_t = 0; ruins.clear()
+	terrain.fill(Defs.T_GRASS)
+	planted.fill(0)
+	_trees_dirty = true
+	var h := FastNoiseLite.new()
+	h.seed = seed_value
+	h.frequency = 0.07
+	var f := FastNoiseLite.new()
+	f.seed = seed_value + 101
+	f.frequency = 0.11
+	var o := FastNoiseLite.new()
+	o.seed = seed_value + 202
+	o.frequency = 0.22
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var phase := rng.randf() * TAU
+	var base_z := rng.randf_range(N * 0.22, N * 0.75)
+	var amp := rng.randf_range(3.0, 6.0)
+	for z in N:
+		for x in N:
+			var i := idx(x, z, 1)
+			var v := h.get_noise_2d(x, z)
+			if v < -0.33:
+				terrain[i] = Defs.T_WATER
+			elif v > 0.30:
+				terrain[i] = Defs.T_ORE if o.get_noise_2d(x, z) > 0.28 else Defs.T_MOUNTAIN
+			elif f.get_noise_2d(x, z) > 0.12:
+				terrain[i] = Defs.T_TREES
+			var rz := base_z + sin(x * 0.28 + phase) * amp
+			if absf(z - rz) < 0.9:
+				terrain[i] = Defs.T_WATER
+			# พื้นที่เริ่มต้นกลางแผนที่ต้องโล่ง
+			if (x - N / 2) * (x - N / 2) + (z - N / 2) * (z - N / 2) <= 16:
+				terrain[i] = Defs.T_GRASS
+			# ใต้ดิน: เส้นแร่
+			if o.get_noise_2d(x + 40, z + 40) > 0.32:
+				terrain[idx(x, z, 0)] = Defs.T_ORE
+	# ทะเล: ผืนน้ำใหญ่ติดขอบแผนที่ ชายฝั่งคดเคี้ยว ต่อเนื่องกับพื้นดินและแม่น้ำ
+	var sea := FastNoiseLite.new()
+	sea.seed = seed_value + 606
+	sea.frequency = 0.09
+	var edges := [rng.randi() % 4]
+	if rng.randf() < 0.55:
+		edges.append((edges[0] + 1) % 4)
+	for z in N:
+		for x in N:
+			for ei in edges.size():
+				var d := 0
+				match edges[ei]:
+					0: d = z
+					1: d = N - 1 - x
+					2: d = N - 1 - z
+					_: d = x
+				var depth := (float(N) * 0.2 if ei == 0 else float(N) * 0.1) + sea.get_noise_2d(x, z) * 5.0
+				if float(d) < depth:
+					var si := idx(x, z, 1)
+					terrain[si] = Defs.T_WATER
+					planted[si] = 0
+	# ใต้ดินมีเฉพาะใต้แผ่นดิน (ใต้ผืนน้ำเป็นโซนของชั้นใต้น้ำ)
+	for ui in NN:
+		if terrain[NN + ui] == Defs.T_WATER:
+			terrain[ui] = Defs.T_LAND
+	# ใต้น้ำ: แร่ น้ำมัน ก๊าซธรรมชาติ และฝูงปลา
+	var oil := FastNoiseLite.new()
+	oil.seed = seed_value + 303
+	oil.frequency = 0.09
+	var gas := FastNoiseLite.new()
+	gas.seed = seed_value + 404
+	gas.frequency = 0.1
+	var fish := FastNoiseLite.new()
+	fish.seed = seed_value + 505
+	fish.frequency = 0.08
+	for z in N:
+		for x in N:
+			var i := idx(x, z, 3)
+			if terrain[idx(x, z, 1)] != Defs.T_WATER:
+				terrain[i] = Defs.T_LAND     # ใต้แผ่นดิน: ชั้นใต้น้ำมีเฉพาะใต้ผืนน้ำ
+				continue
+			if oil.get_noise_2d(x, z) > 0.34:
+				terrain[i] = Defs.T_OIL
+			elif gas.get_noise_2d(x + 70, z + 70) > 0.36:
+				terrain[i] = Defs.T_GAS
+			elif o.get_noise_2d(x + 90, z + 20) > 0.34:
+				terrain[i] = Defs.T_ORE
+			elif fish.get_noise_2d(x, z) > 0.12 and rng.randf() < 0.8:
+				terrain[i] = Defs.T_SCHOOL
+	# อวกาศ: ก้อนแร่ดาวเคราะห์น้อยกระจายเป็นกลุ่ม (สร้างเหมืองได้เฉพาะบนก้อนแร่)
+	var ast := FastNoiseLite.new()
+	ast.seed = seed_value + 707
+	ast.frequency = 0.16
+	for z in N:
+		for x in N:
+			if ast.get_noise_2d(x, z) > 0.4 and (x - N / 2) * (x - N / 2) + (z - N / 2) * (z - N / 2) > 25:
+				terrain[idx(x, z, 4)] = Defs.T_ORE
+	terrain_dirty = true
+	terrain_dirty_mask = 31
+
+
+func idx(x: int, z: int, k: int) -> int:
+	return k * NN + z * N + x
+
+
+# ช่องข้างเคียงสำหรับระบบเชื่อมต่อ: ชั้นใต้ดินกับใต้น้ำอยู่ระดับเดียวกัน ต่อกันได้ตรงชายฝั่ง
+# (ช่องไหนเป็นโซนใต้น้ำ ถ้าพื้นดินเหนือมันเป็นผืนน้ำ)
+func cidx(x: int, z: int, k: int) -> int:
+	if k == 0 or k == 3:
+		return idx(x, z, 3 if terrain[idx(x, z, 1)] == Defs.T_WATER else 0)
+	return idx(x, z, k)
+
+
+func lx(i: int) -> int:
+	return i % N
+
+
+func lz(i: int) -> int:
+	return (i % NN) / N
+
+
+func lk(i: int) -> int:
+	return i / NN
+
+
+func cost_at(t: int, k: int) -> float:
+	return float(Defs.INFO[t]["cost"]) * float(Defs.LAYER_COST[k])
+
+
+func is_home(t: int) -> bool:
+	return t == Defs.HOUSE or t == Defs.CONDO or t == Defs.BUNKER or t == Defs.SEADOME or t == Defs.SPACEHAB
+
+
+func is_shopish(t: int) -> bool:
+	return t == Defs.SHOP or t == Defs.MALL
+
+
+func is_hub(t: int) -> bool:
+	return t == Defs.EXPORT or t == Defs.AIRPORT or t == Defs.AIRFIELD or t == Defs.PORT or t == Defs.LAUNCHPAD
+
+
+func is_tourist(t: int) -> bool:
+	return Defs.INFO.has(t) and Defs.INFO[t].has("tourism")
+
+
+func is_consumer(t: int) -> bool:
+	return is_home(t) or is_shopish(t) or is_producer(t) or is_hub(t) or is_tourist(t) or t == Defs.FACTORY
+
+
+func is_producer(t: int) -> bool:
+	return t == Defs.LUMBER or t == Defs.FISHERY or t == Defs.MINE or t == Defs.ASTEROIDMINE or t == Defs.FARM or t == Defs.SEAFARM \
+		or t == Defs.OILRIG or t == Defs.GASRIG or t == Defs.DEEPFISH
+
+
+func _is_road(t: int) -> bool:
+	return Defs.is_road(t) or t == Defs.LIFT
+
+
+# ถนนที่อาคารข้างทางใช้เป็นทางเข้าได้ (ทางด่วนไม่มีทางเข้าออกตรงจากอาคาร)
+func _is_access(t: int) -> bool:
+	if t == Defs.LIFT:
+		return true
+	return Defs.is_road(t) and bool(Defs.ROAD_CLASSES[t]["access"])
+
+
+# ฮีปน้อยสำหรับหาเส้นทางถูกสุด (cost, index)
+var _hc := PackedInt32Array()
+var _hi := PackedInt32Array()
+
+
+func _hpush(c: int, v: int) -> void:
+	_hc.append(c)
+	_hi.append(v)
+	var k := _hc.size() - 1
+	while k > 0:
+		var p := (k - 1) >> 1
+		if _hc[p] <= _hc[k]:
+			break
+		var tc := _hc[p]; _hc[p] = _hc[k]; _hc[k] = tc
+		var tv := _hi[p]; _hi[p] = _hi[k]; _hi[k] = tv
+		k = p
+
+
+func _hpop() -> Vector2i:
+	var top := Vector2i(_hc[0], _hi[0])
+	var last := _hc.size() - 1
+	_hc[0] = _hc[last]; _hi[0] = _hi[last]
+	_hc.remove_at(last); _hi.remove_at(last)
+	var k := 0
+	var n := _hc.size()
+	while true:
+		var l := k * 2 + 1
+		var r := l + 1
+		var m := k
+		if l < n and _hc[l] < _hc[m]: m = l
+		if r < n and _hc[r] < _hc[m]: m = r
+		if m == k:
+			break
+		var tc := _hc[m]; _hc[m] = _hc[k]; _hc[k] = tc
+		var tv := _hi[m]; _hi[m] = _hi[k]; _hi[k] = tv
+		k = m
+	return top
+
+
+func _road_w(t: int) -> int:
+	return int(Defs.ROAD_CLASSES[t]["w"]) if Defs.ROAD_CLASSES.has(t) else 10
+
+
+func _is_metro(t: int) -> bool:
+	return t == Defs.TRACK or t == Defs.STATION or t == Defs.MTRACK or t == Defs.MSTATION or t == Defs.LIFT
+
+
+func inb(x: int, z: int) -> bool:
+	return x >= 0 and z >= 0 and x < N and z < N
+
+
+func _count_terrain(i: int, tr: int, r: int) -> int:
+	var x := lx(i)
+	var z := lz(i)
+	var k := lk(i)
+	var c := 0
+	for dz in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if dx * dx + dz * dz > r * r or not inb(x + dx, z + dz):
+				continue
+			if terrain[idx(x + dx, z + dz, k)] == tr:
+				c += 1
+	return c
+
+
+func cost_cell(t: int, i: int) -> float:
+	var c := cost_at(t, lk(i))
+	if terrain[i] == Defs.T_WATER and Defs.BRIDGE_TYPES.has(t):
+		c *= Defs.BRIDGE_MULT
+	return c
+
+
+# ตรวจว่าวางสิ่งก่อสร้างชนิด t ลงช่อง i ได้ไหม คืน "" = ได้ ไม่งั้นคืนข้อความ
+func cell_error(t: int, i: int) -> String:
+	if type[i] != Defs.NONE:
+		return "ช่องนี้ไม่ว่าง"
+	if not Defs.LAYER_ALLOWED[lk(i)].has(t):
+		return "ชั้นนี้สร้าง%sไม่ได้ (%s)" % [Defs.INFO[t]["name"], Defs.LAYER_BLURB[lk(i)]]
+	var need := int(Defs.INFO[t].get("skill", 0))
+	if need > 0 and not sandbox and int(stats.get("skill", 0.0)) < need:
+		return "ต้องมีทักษะประชากร %d ก่อน (ตอนนี้ %d) สร้างโรงเรียนและมหาวิทยาลัยเพิ่ม" % [need, int(stats.get("skill", 0.0))]
+
+	var tr := terrain[i]
+	if tr == Defs.T_LAND:
+		return "ช่องนี้ไม่ใช่โซนของชั้นนี้ (ใต้ดินอยู่ใต้แผ่นดิน ใต้น้ำอยู่ใต้ผืนน้ำ)"
+	if tr == Defs.T_WATER and not Defs.BRIDGE_TYPES.has(t) and not Defs.WATER_BUILD.has(t):
+		return "สร้างบนน้ำไม่ได้ (ถนน ท่อ เสาไฟ ราง เป็นสะพานได้ / ท่าเรือ โซลาร์ กังหันลม ท่าประมง ลิฟต์ลอยบนน้ำได้)"
+	if t == Defs.PORT and (lk(i) != 1 or tr != Defs.T_WATER):
+		return "ท่าเรือต้องสร้างบนน้ำ (ชั้นพื้นดิน)"
+	if t == Defs.PORT and _count_terrain(i, Defs.T_WATER, 1) >= 9:
+		return "ท่าเรือต้องอยู่ติดชายฝั่ง (มีแผ่นดินข้างๆ)"
+	if t == Defs.WIND and lk(i) == 1 and tr != Defs.T_WATER:
+		return "กังหันลมบนชั้นพื้นดินสร้างได้เฉพาะนอกชายฝั่ง (บนน้ำ)"
+	if tr == Defs.T_MOUNTAIN:
+		return "ภูเขา: ใช้ปุ่มรื้อเพื่อปรับพื้นที่ ($%d)" % Defs.MOUNTAIN_CLEAR_COST
+	if tr == Defs.T_ORE and t != Defs.MINE and t != Defs.ASTEROIDMINE:
+		return "แหล่งแร่: สร้างได้เฉพาะเหมืองแร่ (ในอวกาศ: เหมืองดาวเคราะห์น้อย)"
+	if tr == Defs.T_OIL and t != Defs.OILRIG:
+		return "แหล่งน้ำมัน: สร้างได้เฉพาะแท่นขุดน้ำมัน"
+	if tr == Defs.T_GAS and t != Defs.GASRIG:
+		return "แหล่งก๊าซ: สร้างได้เฉพาะแท่นขุดก๊าซ"
+	if t == Defs.OILRIG and tr != Defs.T_OIL:
+		return "แท่นน้ำมันต้องสร้างบนแหล่งน้ำมัน"
+	if t == Defs.GASRIG and tr != Defs.T_GAS:
+		return "แท่นก๊าซต้องสร้างบนแหล่งก๊าซธรรมชาติ"
+	if t == Defs.DEEPFISH and _count_terrain(i, Defs.T_SCHOOL, Defs.DEEP_R) < Defs.DEEP_MIN:
+		return "ประมงทะเลต้องอยู่ใกล้ฝูงปลา (ในรัศมี %d ช่อง มีฝูงปลา %d+ ช่อง)" % [Defs.DEEP_R, Defs.DEEP_MIN]
+	if t == Defs.MINE and tr != Defs.T_ORE:
+		return "เหมืองแร่ต้องสร้างบนแหล่งแร่"
+	if Defs.ZONE_RULES.has(t):
+		var zr: Array = Defs.ZONE_RULES[t]
+		if _count_terrain(i, zr[0], zr[1]) < zr[2]:
+			return zr[3]
+	if t == Defs.HYDRO and tr != Defs.T_WATER:
+		return "เขื่อนไฟฟ้าต้องสร้างบนผืนน้ำ (แม่น้ำ ทะเลสาบ ทะเล)"
+	if t == Defs.ASTEROIDMINE and tr != Defs.T_ORE:
+		return "เหมืองดาวเคราะห์น้อยต้องสร้างบนก้อนแร่ของดาวเคราะห์น้อย"
+	if t == Defs.LUMBER and _count_terrain(i, Defs.T_TREES, Defs.LUMBER_R) < Defs.LUMBER_MIN:
+		return "โรงไม้ต้องอยู่ใกล้ป่า (ในรัศมี %d ช่อง มีต้นไม้ %d+ ช่อง)" % [Defs.LUMBER_R, Defs.LUMBER_MIN]
+	if t == Defs.FISHERY and _count_terrain(i, Defs.T_WATER, Defs.FISH_R) < Defs.FISH_MIN:
+		return "ท่าประมงต้องอยู่ริมแม่น้ำ/ทะเล"
+	if t == Defs.FARM and _count_terrain(i, Defs.T_GRASS, Defs.FARM_R) < Defs.FARM_MIN_GRASS:
+		return "ฟาร์มต้องมีทุ่งหญ้าโล่งรอบตัว (รัศมี %d ช่อง ต้องมี %d+ ช่อง)" % [Defs.FARM_R, Defs.FARM_MIN_GRASS]
+	return ""
+
+
+# คืนค่า "" เมื่อสำเร็จ ไม่งั้นคืนข้อความผิดพลาด (ลิฟต์สร้างทะลุทุกชั้นที่ว่างในช่องเดียวกัน)
+func place(t: int, x: int, z: int, k: int) -> String:
+	last_placed = []
+	if not inb(x, z):
+		return ""
+	var err := cell_error(t, idx(x, z, k))
+	if err != "":
+		return err
+	var cells := []
+	var total := 0.0
+	for kk in LAYERS:
+		if kk != k and t != Defs.LIFT:
+			continue
+		var i := idx(x, z, kk)
+		if cell_error(t, i) == "":
+			cells.append(i)
+			total += cost_cell(t, i)
+	if money < total:
+		return "เงินไม่พอ"
+	money -= total
+	for i in cells:
+		type[i] = t
+		_net_dirty = true
+		ruins.erase(i)
+		if t == Defs.FARM:
+			herd[i] = Defs.HERD_START
+		if (t == Defs.OILRIG or t == Defs.GASRIG) and not fields.has(i):
+			fields[i] = Defs.OIL_RESERVE if t == Defs.OILRIG else Defs.GAS_RESERVE
+		if terrain[i] == Defs.T_SCHOOL:      # สร้างทับฝูงปลา = ฝูงปลาย้ายออก
+			terrain[i] = Defs.T_GRASS
+			_td(i)
+		if terrain[i] == Defs.T_TREES:       # สร้างทับป่า = โค่นต้นไม้ช่องนั้น
+			terrain[i] = Defs.T_GRASS
+			planted[i] = 0
+			_trees_dirty = true
+			_td(i)
+		elif terrain[i] == Defs.T_ORE or terrain[i] == Defs.T_OIL or terrain[i] == Defs.T_GAS:
+			_td(i)             # เหมือง/แท่นขุดบังแหล่งทรัพยากร
+	last_placed = cells
+	return ""
+
+
+func plant_error(x: int, z: int, k: int) -> String:
+	if not inb(x, z):
+		return "นอกแผนที่"
+	if k == 0 or k == 3:
+		return "ใต้ดิน/ใต้น้ำปลูกต้นไม้ไม่ได้ (ไม่มีแดด)"
+	var i := idx(x, z, k)
+	if type[i] != Defs.NONE:
+		return "ช่องนี้มีสิ่งก่อสร้าง"
+	if terrain[i] == Defs.T_TREES:
+		return "มีต้นไม้อยู่แล้ว"
+	if terrain[i] != Defs.T_GRASS:
+		return "ปลูกได้เฉพาะที่ว่างโล่ง"
+	return ""
+
+
+func plant_tree(x: int, z: int, k: int) -> String:
+	var err := plant_error(x, z, k)
+	if err != "":
+		return err
+	if money < Defs.PLANT_COST:
+		return "เงินไม่พอ"
+	money -= Defs.PLANT_COST
+	var i := idx(x, z, k)
+	terrain[i] = Defs.T_TREES
+	planted[i] = 1
+	_trees_dirty = true
+	_td(i)
+	return ""
+
+
+func can_bulldoze(x: int, z: int, k: int) -> bool:
+	if not inb(x, z):
+		return false
+	var i := idx(x, z, k)
+	return type[i] != Defs.NONE or ruins.has(i) or terrain[i] == Defs.T_TREES or terrain[i] == Defs.T_MOUNTAIN
+
+
+# ใช้รื้อช่องที่ไม่มีอาคาร: โค่นป่า (+$5) / ปรับพื้นที่ภูเขา (-$100)
+func clear_terrain(x: int, z: int, k: int) -> String:
+	var i := idx(x, z, k)
+	match terrain[i]:
+		Defs.T_TREES:
+			terrain[i] = Defs.T_GRASS
+			planted[i] = 0
+			_trees_dirty = true
+			money += 5
+		Defs.T_MOUNTAIN:
+			if money < Defs.MOUNTAIN_CLEAR_COST:
+				return "เงินไม่พอ"
+			money -= Defs.MOUNTAIN_CLEAR_COST
+			terrain[i] = Defs.T_GRASS
+			_trees_dirty = true
+		Defs.T_ORE:
+			return "แหล่งแร่รื้อไม่ได้ (สร้างเหมืองทับได้)"
+		Defs.T_WATER:
+			return "รื้อแม่น้ำไม่ได้"
+		_:
+			return "ที่ว่าง"
+	_td(i)
+	return ""
+
+
+func bulldoze(x: int, z: int, k: int) -> bool:
+	last_removed = []
+	if not inb(x, z):
+		return false
+	var i0 := idx(x, z, k)
+	var t0 := type[i0]
+	if t0 == Defs.NONE:
+		return false
+	for kk in LAYERS:
+		if kk != k and t0 != Defs.LIFT:
+			continue
+		var i := idx(x, z, kk)
+		if type[i] != t0:
+			continue
+		money += cost_cell(t0, i) * 0.5
+		type[i] = Defs.NONE
+		_net_dirty = true
+		road_ok[i] = 0; power_ok[i] = 0; water_ok[i] = 0; waste_ok[i] = 0
+		active[i] = 0; traffic[i] = 0; by_metro[i] = 0; sewage_ok[i] = 0
+		herd.erase(i)
+		last_removed.append(i)
+		if terrain[i] == Defs.T_ORE or terrain[i] == Defs.T_OIL or terrain[i] == Defs.T_GAS:
+			_td(i)
+	return true
+
+
+# เพื่อนบ้านในชั้นเดียวกัน (4 ทิศ) + ลิฟต์ต่อกับลิฟต์ชั้นบน/ล่าง
+func _neighbors(i: int) -> Array:
+	var x := i % N
+	var z := (i / N) % N
+	var k := i / NN
+	var r := []
+	if k != 0 and k != 3:
+		if x > 0: r.append(i - 1)
+		if x < N - 1: r.append(i + 1)
+		if z > 0: r.append(i - N)
+		if z < N - 1: r.append(i + N)
+	else:
+		if x > 0: r.append(cidx(x - 1, z, k))
+		if x < N - 1: r.append(cidx(x + 1, z, k))
+		if z > 0: r.append(cidx(x, z - 1, k))
+		if z < N - 1: r.append(cidx(x, z + 1, k))
+	if type[i] == Defs.LIFT:
+		for kk in VADJ[k]:
+			var j := idx(x, z, kk)
+			if type[j] == Defs.LIFT: r.append(j)
+	return r
+
+
+func _near_road(i: int) -> bool:
+	var x := i % N
+	var z := (i / N) % N
+	var k := i / NN
+	if k != 0 and k != 3:
+		if x > 0 and _is_access(type[i - 1]): return true
+		if x < N - 1 and _is_access(type[i + 1]): return true
+		if z > 0 and _is_access(type[i - N]): return true
+		if z < N - 1 and _is_access(type[i + N]): return true
+		return false
+	for nb in _neighbors(i):
+		if _is_access(type[nb]):
+			return true
+	return false
+
+
+func _covered(list: Array, x: int, z: int, k: int, r: int) -> bool:
+	for s in list:
+		if s.z != k:
+			continue
+		var dx: int = s.x - x
+		var dz: int = s.y - z
+		if dx * dx + dz * dz <= r * r:
+			return true
+	return false
+
+
+# กำลังผลิตของโรงงานไฟ/น้ำ หนึ่งช่อง (โซลาร์เซลล์ผลิตตามแสงแดดและชั้นที่อยู่)
+func _supply(i: int) -> float:
+	var t := type[i]
+	var v: float = Defs.INFO[t]["supply"]
+	if t == Defs.WIND:
+		v *= 1.0 + 0.3 * float(lk(i) == 2)   # ลมชั้นฟ้าแรงกว่า
+	if t == Defs.SOLAR:
+		v *= daylight * float(Defs.SOLAR_LAYER[lk(i)])
+	# แผงโซลาร์อวกาศ: แดดตลอด 24 ชม. ไม่ขึ้นกับกลางวัน/กลางคืน
+	if fx.has("solar") and (lk(i) == 1 or lk(i) == 2):
+		v *= Defs.SOLAR_STORM_FACTOR   # พายุสุริยะ: โครงข่ายบนผิวดิน/ฟ้าอ่อนแรง
+	return v
+
+
+# สร้างเครือข่าย (ไฟหรือน้ำ): แยกกลุ่มที่ต่อถึงกันจริง, รวมกำลังผลิตต่อกลุ่ม, ผูกอาคารเข้ากับโหนดที่ใกล้สุด
+# ลิฟต์เป็นตัวนำของทั้งไฟและน้ำ และต่อกับลิฟต์ชั้นบน/ล่างได้ (ส่งไฟ/น้ำข้ามชั้น)
+# คืน {"comp": กลุ่มของแต่ละช่อง, "caps": กำลังผลิตต่อกลุ่ม, "attach": อาคาร->โหนด}
+var _net_dirty := true            # สิ่งปลูกสร้างเปลี่ยน -> ต้องคำนวณโครงข่ายใหม่
+var _net_cache := {}
+
+
+# โครงข่ายขึ้นกับชนิดสิ่งปลูกสร้างเท่านั้น (ไม่ขึ้นกับแสงแดด) จึงเก็บแคชไว้ใช้ซ้ำจนกว่าจะมีการสร้าง/รื้อ
+# กำลังผลิตของแต่ละกลุ่มคิดใหม่ทุกรอบ (โซลาร์เปลี่ยนตามเวลา)
+func _build_net(conductor: int, sups: Array, link_r2: int, consumers: Array, links: Array) -> Dictionary:
+	if _net_dirty:
+		_net_cache = {}
+	var key := conductor
+	if _net_cache.has(key):
+		var cn: Dictionary = _net_cache[key]
+		var ccomp: PackedInt32Array = cn["comp"]
+		var ccaps := []
+		ccaps.resize(cn["n"])
+		ccaps.fill(0.0)
+		for c in occ:
+			if sups.has(type[c]):
+				var cid := ccomp[c]
+				if cid >= 0:
+					ccaps[cid] += _supply(c)
+		links.append_array(cn["links"])
+		return {"comp": ccomp, "caps": ccaps, "attach": cn["attach"]}
+	var my_links := []
+	var res := _build_net_raw(conductor, sups, link_r2, consumers, my_links)
+	_net_cache[key] = {"comp": res["comp"], "n": res["caps"].size(), "links": my_links, "attach": res["attach"]}
+	links.append_array(my_links)
+	return res
+
+
+func _build_net_raw(conductor: int, sups: Array, link_r2: int, consumers: Array, links: Array) -> Dictionary:
+	var comp := PackedInt32Array()
+	comp.resize(CELLS)
+	comp.fill(-1)
+	var caps := []
+	var r := int(sqrt(float(link_r2)))
+	for s in occ:
+		var ts := type[s]
+		if (ts != conductor and not sups.has(ts) and ts != Defs.LIFT) or comp[s] != -1:
+			continue
+		var id := caps.size()
+		caps.append(0.0)
+		comp[s] = id
+		var q := [s]
+		var h := 0
+		while h < q.size():
+			var c: int = q[h]
+			h += 1
+			if sups.has(type[c]):
+				caps[id] += _supply(c)
+			var cx := lx(c)
+			var cz := lz(c)
+			var ck := lk(c)
+			for dz in range(-r, r + 1):
+				for dx in range(-r, r + 1):
+					if (dx == 0 and dz == 0) or dx * dx + dz * dz > link_r2:
+						continue
+					var x := cx + dx
+					var z := cz + dz
+					if not inb(x, z):
+						continue
+					var j := cidx(x, z, ck)
+					var tj := type[j]
+					if tj != conductor and not sups.has(tj) and tj != Defs.LIFT:
+						continue
+					if c < j:
+						links.append(Vector2i(c, j))
+					if comp[j] == -1:
+						comp[j] = id
+						q.append(j)
+			if type[c] == Defs.LIFT:
+				for kk in VADJ[ck]:
+					var j := idx(cx, cz, kk)
+					if type[j] == Defs.LIFT and comp[j] == -1:
+						comp[j] = id
+						q.append(j)
+	var attach := {}
+	for i in consumers:
+		var x: int = lx(i)
+		var z: int = lz(i)
+		var k: int = lk(i)
+		var best := -1
+		var bd := 999
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dz == 0:
+					continue
+				var xx := x + dx
+				var zz := z + dz
+				if not inb(xx, zz):
+					continue
+				var j := cidx(xx, zz, k)
+				var tj := type[j]
+				if tj != conductor and not sups.has(tj):
+					continue
+				var d := dx * dx + dz * dz
+				if d < bd:
+					bd = d
+					best = j
+		if best >= 0:
+			attach[i] = best
+			links.append(Vector2i(i, best))
+	return {"comp": comp, "caps": caps, "attach": attach}
+
+
+# ตัดสินว่าอาคารไหนได้รับ (ตามกำลังผลิตของกลุ่มตัวเอง) คืน [กำลังผลิตรวม, ความต้องการรวม]
+func _resolve(net: Dictionary, consumers: Array, key: String, ok: PackedByteArray) -> Array:
+	var caps: Array = net["caps"]
+	var comp: PackedInt32Array = net["comp"]
+	var attach: Dictionary = net["attach"]
+	var dem := []
+	dem.resize(caps.size())
+	dem.fill(0.0)
+	for i in consumers:
+		if attach.has(i):
+			dem[comp[attach[i]]] += Defs.INFO[type[i]][key]
+	for i in consumers:
+		if not attach.has(i):
+			continue
+		var g: int = comp[attach[i]]
+		var ratio: float = 1.0 if dem[g] <= 0.0 else minf(1.0, caps[g] / dem[g])
+		ok[i] = 1 if ratio >= 0.8 else 0
+	var cap_total := 0.0
+	var dem_total := 0.0
+	for g in caps.size():
+		cap_total += caps[g]
+		dem_total += dem[g]
+	return [cap_total, dem_total]
+
+
+func herd_cap(i: int) -> float:
+	return minf(Defs.HERD_MAX, Defs.HERD_BASE_CAP + Defs.HERD_PER_GRASS * _count_terrain(i, Defs.T_GRASS, Defs.FARM_R))
+
+
+# สินค้าที่โรงงานผลิตได้ต่อรอบ คืน [ชนิดสินค้า, จำนวนหน่วย]
+func _producer_output(i: int) -> Array:
+	var t := type[i]
+	var com: String = Defs.COMMODITY[t]
+	match t:
+		Defs.LUMBER:
+			return [com, 13.0 * minf(1.0, _count_terrain(i, Defs.T_TREES, Defs.LUMBER_R) / 6.0)]
+		Defs.FISHERY:
+			return [com, 9.0 * minf(1.0, _count_terrain(i, Defs.T_WATER, Defs.FISH_R) / 6.0) * (1.0 - 0.6 * pollution)]
+		Defs.MINE:
+			return [com, 11.0 * (Defs.UNDERGROUND_ORE_BONUS if lk(i) == 0 else 1.0)]
+		Defs.ASTEROIDMINE:
+			return [com, 9.0]
+		Defs.FARM:
+			return [com, minf(24.0, float(herd.get(i, Defs.HERD_START)) * 0.8)]
+		Defs.SEAFARM:
+			return [com, Defs.SEAFARM_OUTPUT * (1.0 - 0.6 * pollution)]
+		Defs.DEEPFISH:
+			return [com, 22.0 * minf(1.0, _count_terrain(i, Defs.T_SCHOOL, Defs.DEEP_R) / 9.0) * (1.0 - 0.6 * pollution)]
+		Defs.OILRIG:
+			return [com, minf(Defs.OIL_OUTPUT, float(fields.get(i, Defs.OIL_RESERVE)))]
+		Defs.GASRIG:
+			return [com, minf(Defs.GAS_OUTPUT, float(fields.get(i, Defs.GAS_RESERVE)))]
+	return [com, 0.0]
+
+
+# หาสถานีที่ใกล้สุด (ชั้นเดียวกัน ภายใน r2) แล้วคืนหมายเลขกลุ่มรถไฟ (-1 = ไม่มี)
+func _station_comp(i: int, stations: Array, mcomp: PackedInt32Array, r2: int) -> int:
+	var x := lx(i)
+	var z := lz(i)
+	var k := lk(i)
+	var best := -1
+	var bd := 9999
+	for s in stations:
+		if s.z != k:
+			continue
+		var dx: int = s.x - x
+		var dz: int = s.y - z
+		var d := dx * dx + dz * dz
+		if d <= r2 and d < bd:
+			bd = d
+			best = mcomp[idx(s.x, s.y, k)]
+	return best
+
+
+# หมายเลขกลุ่มถนนของอาคาร (ถนนที่ติดอยู่) -1 = ไม่ติดถนน
+func _road_comp_of(i: int, rcomp: PackedInt32Array) -> int:
+	for nb in _neighbors(i):
+		if rcomp[nb] >= 0:
+			return rcomp[nb]
+	return -1
+
+
+# economy=false: คำนวณสถานะอย่างเดียว (ใช้ตอนวาง/รื้อ) ไม่บวกเงิน ไม่เพิ่มจำนวนสัตว์
+var occ := PackedInt32Array()      # ช่องที่มีสิ่งปลูกสร้าง (สร้างใหม่ทุกรอบ tick เพื่อไม่ต้องไล่ทั้งแผนที่ซ้ำๆ)
+var _trees_dirty := true
+var _planted_cache := 0
+var _trees_cache := 0
+
+
+func _build_occ() -> void:
+	occ.clear()
+	for i in CELLS:
+		if type[i] != 0:
+			occ.append(i)
+
+
+func _count_trees() -> void:
+	_planted_cache = 0
+	_trees_cache = 0
+	for i in CELLS:
+		if terrain[i] == Defs.T_TREES:
+			if planted[i] == 1: _planted_cache += 1
+			else: _trees_cache += 1
+	_trees_dirty = false
+
+
+var prof := {}     # เวลาที่ใช้ต่อส่วนของ tick (ไมโครวินาที) ไว้ตรวจความลื่น
+var _pt_last := 0
+
+
+func _pt(label: String) -> void:
+	var now := Time.get_ticks_usec()
+	if label != "t0":
+		prof[label] = now - _pt_last
+	_pt_last = now
+
+
+func tick(economy: bool = true) -> void:
+	if economy:
+		_advance_hazards()
+		_advance_fx()
+	var n := CELLS
+	_build_occ()
+	road_ok.fill(0); power_ok.fill(0); water_ok.fill(0); sewage_ok.fill(0)
+	waste_ok.fill(0); active.fill(0); traffic.fill(0); by_metro.fill(0)
+	links_power = []
+	links_water = []
+	links_vert = []
+
+	_pt("t0")
+	# 1) ที่ฝังกลบ/โรงบำบัด/สวน + ค่าบำรุงรักษา + ปล่องลิฟต์ + พื้นที่สีเขียว
+	var landfills := []
+	var plants := []
+	var parks := []
+	var landfill_cap := 0.0
+	var treat_cap := 0.0
+	var upkeep := 0.0
+	var asset_value := 0.0
+	var cnt := {}
+	var lay_cnt := [0, 0, 0, 0, 0]
+	var planted_n := 0
+	var trees_n := 0
+	if _trees_dirty:
+		_count_trees()
+	planted_n = _planted_cache
+	trees_n = _trees_cache
+	for i in occ:
+		var t := type[i]
+		if t == Defs.NONE:
+			continue
+		var info: Dictionary = Defs.INFO[t]
+		upkeep += info.get("upkeep", 0.0)
+		asset_value += cost_at(t, lk(i))
+		cnt[t] = cnt.get(t, 0) + 1
+		if not (Defs.is_road(t) or t == Defs.POLE or t == Defs.PIPE or t == Defs.LIFT or t == Defs.TRACK or t == Defs.MTRACK):
+			lay_cnt[lk(i)] += 1
+		if t == Defs.LANDFILL or t == Defs.RECYCLE:
+			landfills.append(Vector3i(lx(i), lz(i), lk(i)))
+			landfill_cap += info["supply"]
+		elif t == Defs.WASTEWATER:
+			plants.append(Vector3i(lx(i), lz(i), lk(i)))
+			treat_cap += info["supply"]
+		elif t == Defs.PARK:
+			parks.append(Vector3i(lx(i), lz(i), lk(i)))
+		elif t == Defs.LIFT and lk(i) < 2 and type[i + NN] == Defs.LIFT:
+			links_vert.append(Vector2i(i, i + NN))
+		elif t == Defs.LIFT and lk(i) == 2 and type[i + 2 * NN] == Defs.LIFT:
+			links_vert.append(Vector2i(i, i + 2 * NN))
+		if t == Defs.LIFT and lk(i) == 1 and type[idx(lx(i), lz(i), 3)] == Defs.LIFT:
+			links_vert.append(Vector2i(i, idx(lx(i), lz(i), 3)))
+
+	_pt("s1")
+	# 2) ผู้บริโภค: บ้าน/ร้าน/โรงงาน/ศูนย์ส่งออกที่ติดถนน (หรือติดลิฟต์)
+	var cons := []
+	var houses := 0
+	var shops := 0
+	for i in occ:
+		var t := type[i]
+		if not is_consumer(t):
+			continue
+		if is_home(t): houses += 1
+		elif is_shopish(t): shops += 1
+		if _near_road(i):
+			road_ok[i] = 1
+			cons.append(i)
+
+	_pt("s2")
+	# 3) เครือข่ายไฟ (โรงไฟฟ้า+โซลาร์) / น้ำ และขยะ/น้ำเสีย (รัศมี ภายในชั้นเดียวกัน)
+	var pnet := _build_net(Defs.POLE, [Defs.POWER, Defs.SOLAR, Defs.WIND, Defs.GEOTHERMAL, Defs.TIDAL, Defs.SOLARARRAY, Defs.HYDRO], Defs.POLE_LINK_R2, cons, links_power)
+	var wnet := _build_net(Defs.PIPE, [Defs.WATER, Defs.CLOUDWATER, Defs.DESAL, Defs.ICEPLANT], Defs.PIPE_LINK_R2, cons, links_water)
+	var p_tot := _resolve(pnet, cons, "power", power_ok)
+	var w_tot := _resolve(wnet, cons, "water", water_ok)
+	_net_dirty = false
+	var solar_total := 0.0   # พลังงานสะอาดทั้งหมด (โซลาร์ + ลม + ความร้อนใต้พิภพ)
+	for i in occ:
+		var tc := type[i]
+		if tc == Defs.SOLAR or tc == Defs.WIND or tc == Defs.GEOTHERMAL or tc == Defs.TIDAL or tc == Defs.SOLARARRAY or tc == Defs.HYDRO:
+			solar_total += _supply(i)
+
+	var rad: int = Defs.INFO[Defs.LANDFILL]["radius"]
+	var waste_dem := 0.0
+	for i in cons:
+		if _covered(landfills, lx(i), lz(i), lk(i), rad):
+			waste_dem += Defs.INFO[type[i]]["waste"]
+	var waste_ratio := 1.0 if waste_dem <= 0.0 else minf(1.0, landfill_cap / waste_dem)
+
+	# น้ำเสีย: ตึกที่ใช้น้ำปล่อยน้ำเสีย ถ้าอยู่ในรัศมีโรงบำบัดและกำลังพอ = บำบัดได้ ที่เหลือคือมลพิษ
+	var sew_rad: int = Defs.INFO[Defs.WASTEWATER]["radius"]
+	var sew_total := 0.0
+	var sew_cov := 0.0
+	var sew_list := []
+	for i in cons:
+		if not water_ok[i]:
+			continue
+		var amt: float = Defs.INFO[type[i]]["water"] * Defs.SEWAGE_RATIO
+		sew_total += amt
+		if _covered(plants, lx(i), lz(i), lk(i), sew_rad):
+			sew_cov += amt
+			sew_list.append(i)
+	var treat_ratio := 1.0 if sew_cov <= 0.0 else minf(1.0, treat_cap / sew_cov)
+	var treated := sew_cov * treat_ratio
+	pollution = 0.0 if sew_total <= 0.0 else clampf((sew_total - treated) / sew_total, 0.0, 1.0)
+	if spill_t > 0:   # น้ำมันรั่วไหลลงทะเล
+		pollution = minf(1.0, pollution + 0.45)
+		if economy:
+			spill_t -= 1
+	for i in sew_list:
+		sewage_ok[i] = 1 if treat_ratio >= 0.8 else 0
+
+	var active_houses := []
+	var active_shops := []
+	var active_prod := []
+	var active_hubs := []
+	var active_hotels := []
+	var active_fact := []
+	for i in cons:
+		var covered_w := _covered(landfills, lx(i), lz(i), lk(i), rad)
+		waste_ok[i] = 1 if (covered_w and waste_ratio >= 0.8) else 0
+		if power_ok[i] and water_ok[i] and waste_ok[i] and not fires.has(i) and not floods.has(i):
+			active[i] = 1
+			var ti := type[i]
+			if is_home(ti): active_houses.append(i)
+			elif is_shopish(ti): active_shops.append(i)
+			elif is_hub(ti): active_hubs.append(i)
+			elif is_tourist(ti): active_hotels.append(i)
+			elif ti == Defs.FACTORY: active_fact.append(i)
+			else: active_prod.append(i)
+
+	# เพาะพันธุ์สัตว์ในฟาร์มที่ทำงานอยู่ (โตแบบ logistic ตามพื้นที่ทุ่งหญ้า)
+	if economy:
+		for i in active_prod:
+			if type[i] == Defs.FARM:
+				var hv: float = herd.get(i, Defs.HERD_START)
+				var cp := herd_cap(i)
+				herd[i] = minf(cp, hv + maxf(0.15, 0.18 * hv * (1.0 - hv / cp)))
+
+	_pt("s3_net")
+	# 4) ระบบขนส่งสาธารณะ [รถไฟฟ้า, แม่เหล็ก]: ราง/สถานี/ลิฟต์ต่อกันเป็นเครือข่าย (ต้องมีสถานี >= 2 แห่ง)
+	var sys_data := []
+	var sys_riders := [0, 0, 0]
+	var sys_cap := [0.0, 0.0, 0.0]
+	for si in Defs.TRANSIT.size():
+		var cfg: Dictionary = Defs.TRANSIT[si]
+		var tt: int = cfg["track"]
+		var st_t: int = cfg["station"]
+		var air: bool = cfg.get("air", false)
+		var mcomp := PackedInt32Array(); mcomp.resize(n); mcomp.fill(-1)
+		var m_st := []
+		var stations := []
+		for s in occ:
+			var ts := type[s]
+			if ts == st_t:
+				stations.append(Vector3i(lx(s), lz(s), lk(s)))
+				if air:   # ยานบิน: ทุกท่าเป็นเครือข่ายเดียวกัน ข้ามชั้นได้
+					if m_st.is_empty():
+						m_st.append(0)
+					m_st[0] += 1
+					mcomp[s] = 0
+			if air:
+				continue
+			if (ts != tt and ts != st_t and ts != Defs.LIFT) or mcomp[s] != -1:
+				continue
+			var id := m_st.size()
+			m_st.append(0)
+			mcomp[s] = id
+			var q2 := [s]
+			var h2 := 0
+			while h2 < q2.size():
+				var c2: int = q2[h2]
+				h2 += 1
+				if type[c2] == st_t:
+					m_st[id] += 1
+				for nb in _neighbors(c2):
+					var tn := type[nb]
+					if (tn == tt or tn == st_t or tn == Defs.LIFT) and mcomp[nb] == -1:
+						mcomp[nb] = id
+						q2.append(nb)
+		for c in m_st.size():
+			if m_st[c] >= 2:
+				sys_cap[si] += m_st[c] * float(cfg["cap"])
+		var comp_of := {}
+		var shops_in := {}
+		for i in active_houses + active_shops:
+			var mc := _station_comp(i, stations, mcomp, cfg["r2"])
+			if mc >= 0 and m_st[mc] >= 2:
+				comp_of[i] = mc
+				if is_shopish(type[i]):
+					shops_in[mc] = shops_in.get(mc, 0) + 1
+		sys_data.append({"comp_of": comp_of, "shops_in": shops_in, "m_st": m_st, "used": {}})
+
+	_pt("s4_metro")
+	# 5) จราจร: Dijkstra หลายต้นทางจากถนนข้างร้านค้า (ข้ามชั้นผ่านลิฟต์ได้) ถนนเร็ว (ทางหลวง/ทางด่วน) ต้นทุนต่ำกว่า
+	#    แล้วให้บ้านวิ่งไปร้านที่ใกล้สุด
+	var dist := PackedInt32Array(); dist.resize(n); dist.fill(-1)
+	var parent := PackedInt32Array(); parent.resize(n); parent.fill(-1)
+	_hc.clear(); _hi.clear()
+	for s in active_shops:
+		for nb in _neighbors(s):
+			if _is_access(type[nb]) and dist[nb] < 0:
+				dist[nb] = 0
+				_hpush(0, nb)
+	var done := PackedByteArray(); done.resize(n); done.fill(0)
+	while _hc.size() > 0:
+		var top := _hpop()
+		var c := top.y
+		if done[c] == 1:
+			continue
+		done[c] = 1
+		for nb in _neighbors(c):
+			if not _is_road(type[nb]) or done[nb] == 1:
+				continue
+			var nd := top.x + _road_w(type[nb])
+			if dist[nb] < 0 or nd < dist[nb]:
+				dist[nb] = nd
+				parent[nb] = c
+				_hpush(nd, nb)
+	var connected := 0
+	var pop_f := 0.0
+	for h in active_houses:
+		var bonus: float = (Defs.SKY_POP_BONUS if lk(h) == 2 else (Defs.SPACE_POP_BONUS if lk(h) == 4 else 1.0)) * float(Defs.INFO[type[h]]["pop"]) / 4.0
+		if _covered(parks, lx(h), lz(h), lk(h), Defs.PARK_R):
+			bonus *= Defs.PARK_BONUS
+		var used_sys := -1
+		for si in [2, 1, 0]:   # ลองยานรับส่งก่อน แล้วรถไฟแม่เหล็ก แล้วค่อยรถไฟธรรมดา (เร็วกว่า) แล้วค่อยรถไฟธรรมดา
+			var d: Dictionary = sys_data[si]
+			var mc: int = d["comp_of"].get(h, -1)
+			var seats: float = d["m_st"][mc] * float(Defs.TRANSIT[si]["cap"]) if mc >= 0 else 0.0
+			if mc >= 0 and d["shops_in"].get(mc, 0) > 0 and d["used"].get(mc, 0) < seats:
+				d["used"][mc] = d["used"].get(mc, 0) + 1
+				sys_riders[si] += 1
+				by_metro[h] = si + 1
+				used_sys = si
+				break
+		if used_sys >= 0:
+			connected += 1
+			pop_f += 4.0 * bonus
+			continue
+		var best := -1
+		for nb in _neighbors(h):
+			if _is_access(type[nb]) and dist[nb] >= 0 and (best < 0 or dist[nb] < dist[best]):
+				best = nb
+		if best < 0:
+			continue
+		connected += 1
+		pop_f += 4.0 * bonus
+		var c := best
+		while c >= 0:
+			traffic[c] += 1
+			c = parent[c]
+
+	var busy := 0
+	var jam := 0
+	for i in occ:
+		if _is_road(type[i]) and traffic[i] > 0:
+			busy += 1
+			if traffic[i] > Defs.road_cap(type[i]):
+				jam += 1
+	var cong := 0.0 if busy == 0 else float(jam) / busy
+
+	_pt("s5_traffic")
+	# 6) การค้า: สินค้าไหลตามกลุ่มถนนที่ต่อถึงกัน -> ร้านค้าขายปลีก -> ศูนย์ส่งออก -> ส่วนเกินขายส่งราคาถูก
+	var rcomp := PackedInt32Array(); rcomp.resize(n); rcomp.fill(-1)
+	var rc_n := 0
+	for s in occ:
+		if not _is_road(type[s]) or rcomp[s] != -1:
+			continue
+		rcomp[s] = rc_n
+		var qq := [s]
+		var hh := 0
+		while hh < qq.size():
+			var cc: int = qq[hh]
+			hh += 1
+			for nb in _neighbors(cc):
+				if _is_road(type[nb]) and rcomp[nb] == -1:
+					rcomp[nb] = rc_n
+					qq.append(nb)
+		rc_n += 1
+	var goods := []
+	var shops_c := []
+	var hubs_c := []
+	# 5b) การศึกษาและทักษะประชากร: โรงเรียนให้ทักษะพื้นฐาน มหาวิทยาลัยต่อยอด (ต้องมีโรงเรียนรองรับก่อน)
+	var schools := _cells_of(Defs.SCHOOL)
+	var unis := _cells_of(Defs.UNIVERSITY)
+	var tot_pop_raw := 0.0
+	var pop_s := 0.0
+	var pop_u := 0.0
+	for h in active_houses:
+		var ph := float(Defs.INFO[type[h]]["pop"])
+		tot_pop_raw += ph
+		if not schools.is_empty() and _covered(schools, lx(h), lz(h), lk(h), Defs.SCHOOL_R):
+			pop_s += ph
+		if not unis.is_empty() and _covered(unis, lx(h), lz(h), lk(h), Defs.UNIV_R):
+			pop_u += ph
+	var frac_s := 0.0
+	var frac_u := 0.0
+	if tot_pop_raw > 0.0:
+		frac_s = minf(pop_s, schools.size() * float(Defs.SCHOOL_CAP)) / tot_pop_raw
+		frac_u = minf(minf(pop_u, unis.size() * float(Defs.UNIV_CAP)) / tot_pop_raw, frac_s)
+	var skill := 100.0 * (0.55 * frac_s + 0.45 * frac_u)
+	skill *= 0.5 + 0.5 * bud_edu / 100.0   # งบการศึกษาลด/เพิ่มคุณภาพการสอน
+	if fx.has("tech"):
+		skill = minf(100.0, skill + 15.0)   # เทคโนโลยีต่างดาว
+	var skill_mult := 0.85 + 0.45 * skill / 100.0     # ผลผลิตของโรงงาน/ผู้ผลิต
+	var edu_tax := 1.0 + (0.5 * frac_s + 0.7 * frac_u) * bud_edu / 100.0  # ภาษีต่อหัว
+	if fx.has("abduct"):
+		pop_f *= 0.75   # ถูกลักพาตัว
+	var pop_c := []
+	for c in rc_n:
+		goods.append({"timber": 0.0, "fish": 0.0, "ore": 0.0, "meat": 0.0, "metal": 0.0, "oil": 0.0, "gas": 0.0, "rare": 0.0})
+		shops_c.append(0)
+		hubs_c.append(0)
+		pop_c.append(0.0)
+	var produced := 0.0
+	for i in active_prod:
+		var rc := _road_comp_of(i, rcomp)
+		if rc < 0:
+			continue
+		var o := _producer_output(i)
+		var o_amt: float = o[1] * skill_mult
+		goods[rc][o[0]] += o_amt
+		produced += o_amt
+		if economy and fields.has(i):
+			fields[i] = maxf(0.0, float(fields[i]) - o_amt)
+	var shop_w := 0.0
+	for i in active_shops:
+		var rc := _road_comp_of(i, rcomp)
+		var w: float = Defs.INFO[type[i]].get("shop_w", 1.0)
+		shop_w += w
+		if rc >= 0: shops_c[rc] += w
+	for i in active_hubs:
+		var rc := _road_comp_of(i, rcomp)
+		if rc >= 0: hubs_c[rc] += float(Defs.INFO[type[i]]["export_cap"]) / Defs.EXPORT_CAP
+	for i in active_houses:
+		var rc := _road_comp_of(i, rcomp)
+		if rc >= 0: pop_c[rc] += float(Defs.INFO[type[i]]["pop"])
+	# โรงถลุง: แปรรูปแร่เป็นโลหะ (ราคาส่งออกสูงกว่าแร่) ในกลุ่มถนนเดียวกัน
+	var smelted := 0.0
+	var fact_c := {}
+	for i in active_fact:
+		var rc := _road_comp_of(i, rcomp)
+		if rc >= 0: fact_c[rc] = fact_c.get(rc, 0.0) + float(Defs.INFO[Defs.FACTORY]["process"])
+	for rc in fact_c:
+		var amt := minf(goods[rc]["ore"], fact_c[rc])
+		goods[rc]["ore"] -= amt
+		goods[rc]["metal"] += amt
+		smelted += amt
+	var retail_rev := 0.0
+	var export_rev := 0.0
+	var dump_rev := 0.0
+	var sold_units := 0.0
+	var export_units := 0.0
+	for c in rc_n:
+		var g: Dictionary = goods[c]
+		var rleft: float = shops_c[c] * Defs.SHOP_RETAIL_CAP
+		var dleft: float = pop_c[c] * Defs.DEMAND_PER_POP
+		for k in ["meat", "fish", "timber"]:
+			var amt := minf(g[k], minf(rleft, dleft))
+			g[k] -= amt; rleft -= amt; dleft -= amt
+			retail_rev += amt * Defs.RETAIL_PRICE[k]
+			sold_units += amt
+		var eleft: float = hubs_c[c] * Defs.EXPORT_CAP
+		for k in ["oil", "gas", "rare", "metal", "ore", "meat", "fish", "timber"]:
+			var amt := minf(g[k], eleft)
+			g[k] -= amt; eleft -= amt
+			export_rev += amt * Defs.EXPORT_PRICE[k]
+			export_units += amt
+		for k in Defs.GOODS_NAMES:
+			dump_rev += g[k] * Defs.EXPORT_PRICE[k] * Defs.DUMP_RATE
+
+	_pt("s6_trade")
+	# 7) ดัชนีสิ่งแวดล้อม: พลังงานสะอาด 35% + พื้นที่สีเขียว 25% + บำบัดน้ำเสีย 25% + ขนส่งสาธารณะ 15%
+	var dem_p: float = p_tot[1]
+	var clean_share := 0.0 if dem_p <= 0.0 else minf(1.0, solar_total / dem_p)
+	var green_pts := parks.size() * 8.0 + planted_n + trees_n * 0.15
+	var green := minf(1.0, green_pts * (0.6 + 0.4 * bud_env / 100.0) / ((houses + shops) * 3.0 + 20.0))
+	var transit_share := minf(1.0, float(sys_riders[0] + sys_riders[1] + sys_riders[2]) / maxf(1.0, active_houses.size()))
+	var rigs_oil := 0
+	var rigs_gas := 0
+	for i in active_prod:
+		if type[i] == Defs.OILRIG: rigs_oil += 1
+		elif type[i] == Defs.GASRIG: rigs_gas += 1
+	var eco := 100.0 * (0.35 * clean_share + 0.25 * green + 0.25 * (1.0 - pollution) + 0.15 * transit_share)
+	eco = clampf(eco - rigs_oil * Defs.OIL_ECO_PENALTY - rigs_gas * Defs.GAS_ECO_PENALTY, 0.0, 100.0)
+	var eco_mult := 0.95 + 0.25 * eco / 100.0
+
+	_pt("s7_eco")
+	# 8) เศรษฐกิจ
+	var pop := int(pop_f)
+	var trade := 1.0
+	if shop_w > 0.0:
+		trade = minf(1.0, pop / (shop_w * 10.0))
+	var fare: float = sys_riders[0] * float(Defs.TRANSIT[0]["fare"]) + sys_riders[1] * float(Defs.TRANSIT[1]["fare"]) + sys_riders[2] * float(Defs.TRANSIT[2]["fare"])
+	var fine := (sew_total - treated) * Defs.POLLUTION_FINE
+	# ท่องเที่ยว: โรงแรมลอยฟ้า รายได้ขึ้นกับดัชนีสิ่งแวดล้อม และท่าอากาศยาน (x1.5)
+	var airports := 0
+	for i in active_hubs:
+		if type[i] == Defs.AIRPORT or type[i] == Defs.AIRFIELD: airports += 1
+	var tourism := 0.0
+	for i in active_hotels:
+		tourism += float(Defs.INFO[type[i]]["tourism"]) * (0.5 + 0.9 * eco / 100.0) * (1.5 if airports > 0 else 1.0)
+	# ส่วนลดเบี้ยตามความครอบคลุมของระบบป้องกันภัย (ถ่วงน้ำหนักด้วยมูลค่าอาคาร)
+	var fire_cov := 0.0
+	var warn_cov := 0.0
+	if insurance > 0 and asset_value > 0.0:
+		var fst := _cells_of(Defs.FIRESTATION)
+		var wst := _cells_of(Defs.WARNCENTER)
+		var fv := 0.0
+		var wv := 0.0
+		if not fst.is_empty() or not wst.is_empty():
+			for i in occ:
+				var t2 := type[i]
+				if t2 == Defs.NONE:
+					continue
+				var v := cost_at(t2, lk(i))
+				if _covered(fst, lx(i), lz(i), lk(i), Defs.FIRE_R):
+					fv += v
+				if _covered(wst, lx(i), lz(i), lk(i), Defs.WARN_R):
+					wv += v
+		fire_cov = fv / asset_value
+		warn_cov = wv / asset_value
+	var disc: float = clampf(Defs.DISC_FIRE * fire_cov + Defs.DISC_WARN * warn_cov, 0.0, 0.5)
+	var premium: float = asset_value * float(Defs.INSURANCE[insurance]["rate"]) * (1.0 - disc)
+	if economy and ins_wait > 0:
+		ins_wait -= 1
+	var weird_bonus := 0.0
+	if fx.has("circle"):
+		weird_bonus += 15.0 + pop * 0.4    # นักท่องเที่ยวมาดูวงพืชปริศนา
+	if fx.has("comet"):
+		weird_bonus += pop * 0.6           # คนออกมาชมดาวหาง
+	if fx.has("aurora"):
+		weird_bonus += 10.0 + pop * 0.5    # นักท่องเที่ยวชมแสงเหนือ
+	if fx.has("whale"):
+		weird_bonus += 10.0 + lay_cnt[3] * 12.0   # วาฬนำโชคให้ธุรกิจใต้ทะเล
+	# ความพึงพอใจของประชากร (0-100): ภาษี สวน สิ่งแวดล้อม รถติด มลพิษ ขนส่ง งบ ซากอาคาร และบ้านที่ขาดสาธารณูปโภค
+	var unserved := 1.0 - float(active_houses.size()) / maxf(1.0, float(houses))
+	var sat := 62.0 - (tax_res - Defs.TAX_BASE) * 3.0 + green * 12.0 + (eco - 50.0) * 0.25 - cong * 12.0 - pollution * 10.0 \
+		+ transit_share * 6.0 + (bud_safe - 100) * 0.06 + (bud_env - 100) * 0.05 + (bud_edu - 100) * 0.04 \
+		- minf(10.0, float(ruins.size())) - minf(8.0, fires.size() * 1.5) - unserved * 20.0 + skill * 0.05
+	if fx.has("aurora"):
+		sat += 6.0
+	satisfaction = clampf(sat, 0.0, 100.0)
+	var sat_mult := clampf(satisfaction / 55.0, 0.1, 1.4)
+	var tb := Defs.TAX_BONUS
+	var res_rev := pop * 1.5 * eco_mult * edu_tax * sat_mult * (tax_res / float(Defs.TAX_BASE)) * tb
+	var com_base := shop_w * 30.0 * trade * (1.0 - 0.5 * cong) + retail_rev + tourism * (0.8 + 0.4 * satisfaction / 100.0)
+	var com_rev := com_base * tax_eff(tax_com) * tb
+	var ind_rev := (export_rev + dump_rev) * tax_eff(tax_ind) * tb
+	var exp_edu := pop * Defs.BUD_COSTS["edu"] * bud_edu / 100.0
+	var exp_safe := asset_value * Defs.BUD_COSTS["safe"] * bud_safe / 100.0
+	var exp_env := pop * Defs.BUD_COSTS["env"] * bud_env / 100.0
+	var interest := debt * Defs.DEBT_RATE
+	var income := weird_bonus + res_rev + com_rev + ind_rev + fare - fine - upkeep - premium - exp_edu - exp_safe - exp_env - interest
+	if economy:
+		money += income
+	if sandbox:
+		money = Defs.SANDBOX_MONEY
+
+	stats = {
+		"money": money, "income": income, "pop": pop,
+		"houses": houses, "shops": shops,
+		"pw_cap": p_tot[0], "pw_dem": p_tot[1],
+		"wt_cap": w_tot[0], "wt_dem": w_tot[1],
+		"ws_cap": landfill_cap, "ws_dem": waste_dem,
+		"sew_cap": treat_cap, "sew_dem": sew_total,
+		"cong": cong,
+		"metro": sys_riders[0], "metro_cap": sys_cap[0],
+		"maglev": sys_riders[1], "maglev_cap": sys_cap[1],
+		"shuttle": sys_riders[2], "shuttle_cap": sys_cap[2],
+		"retail": retail_rev, "export": export_rev, "dump": dump_rev, "tourism": tourism, "smelted": smelted, "oil_n": rigs_oil, "gas_n": rigs_gas, "premium": premium, "disc": disc, "fire_cov": fire_cov, "warn_cov": warn_cov, "asset": asset_value, "ins": insurance, "ins_wait": ins_wait, "claims": claims_total, "ruin_n": ruins.size(), "ruin_cost": _ruin_total(), "fires": fires.size(), "floods": floods.size(), "spill": spill_t, "disasters": disaster_n,
+		"weird_bonus": weird_bonus, "fx": fx.duplicate(), "skill": skill, "edu_s": frac_s, "edu_u": frac_u, "skill_mult": skill_mult, "edu_tax": edu_tax, "school_n": schools.size(), "univ_n": unis.size(), "produced": produced, "trade_n": active_prod.size() + active_hubs.size() + active_fact.size(),
+		"solar": solar_total, "clean": clean_share, "green": green,
+		"sat": satisfaction, "res_rev": res_rev, "com_rev": com_rev, "ind_rev": ind_rev, "fare": fare, "upkeep": upkeep, "fine": fine, "exp_edu": exp_edu, "exp_safe": exp_safe, "exp_env": exp_env, "interest": interest, "debt": debt, "debt_max": debt_limit(pop),
+		"pollution": pollution, "eco": eco, "parks": parks.size(),
+	}
+	quest_vals = {
+		"pop": float(pop), "road": float(cnt.get(Defs.ROAD, 0) + cnt.get(Defs.LANE, 0) + cnt.get(Defs.CURVE, 0) + cnt.get(Defs.HIGHWAY, 0) + cnt.get(Defs.EXPRESSWAY, 0)),
+		"house": float(cnt.get(Defs.HOUSE, 0) + cnt.get(Defs.CONDO, 0) + cnt.get(Defs.BUNKER, 0) + cnt.get(Defs.SEADOME, 0)),
+		"shop": float(cnt.get(Defs.SHOP, 0) + cnt.get(Defs.MALL, 0)),
+		"power": float(cnt.get(Defs.POWER, 0) + cnt.get(Defs.SOLAR, 0) + cnt.get(Defs.WIND, 0) + cnt.get(Defs.GEOTHERMAL, 0) + cnt.get(Defs.TIDAL, 0) + cnt.get(Defs.SOLARARRAY, 0) + cnt.get(Defs.HYDRO, 0)),
+		"water": float(cnt.get(Defs.WATER, 0) + cnt.get(Defs.CLOUDWATER, 0) + cnt.get(Defs.DESAL, 0)),
+		"school": float(cnt.get(Defs.SCHOOL, 0)), "univ": float(cnt.get(Defs.UNIVERSITY, 0)),
+		"skill": skill, "eco": eco, "clean": clean_share * 100.0, "export": export_rev,
+		"transit": float(sys_riders[0] + sys_riders[1] + sys_riders[2]), "disasters": float(disaster_n), "ins": float(insurance),
+		"layer0": float(lay_cnt[0]), "layer2": float(lay_cnt[2]), "layer3": float(lay_cnt[3]), "layer4": float(lay_cnt[4]), "income": income,
+		"retail": retail_rev, "tourism": tourism, "produced": produced, "claims": claims_total, "weird": float(weird_n),
+		"money": 0.0 if sandbox else money,
+		"shuttle": float(sys_riders[2]), "smelted": float(smelted), "asset": float(asset_value),
+		"trade_n": float(active_prod.size() + active_hubs.size() + active_fact.size()),
+		"variety": float(cnt.size()), "sites": float(active_hotels.size()),
+		"sat": satisfaction, "repaid": repaid_total,
+	}
+	for tt in cnt:
+		quest_vals["t%d" % tt] = float(cnt[tt])
+	_eval_quests()
+
+
+# ตรวจเควสต์: สำเร็จแล้วรับเงินรางวัล (Sandbox ไม่มีเงินรางวัล)
+func _eval_quests() -> void:
+	for q in Defs.QUESTS:
+		if quests_done.has(q["id"]) or not Defs.quest_ok(q, sandbox):
+			continue
+		if float(quest_vals.get(q["m"], 0.0)) < float(q["t"]) or float(quest_vals.get("pop", 0.0)) < float(q.get("p", 0)):
+			continue
+		quests_done.append(q["id"])
+		if quest_baseline:
+			continue
+		var rw := 0 if sandbox else int(q["r"])
+		money += rw
+		quest_events.append("เควสต์สำเร็จ: %s%s" % [q["name"], (" +$%d" % rw) if rw > 0 else ""])
+	quest_baseline = false
+
+
+func quest_ratio(q: Dictionary) -> float:
+	var r := minf(1.0, float(quest_vals.get(q["m"], 0.0)) / maxf(1.0, float(q["t"])))
+	if float(quest_vals.get("pop", 0.0)) < float(q.get("p", 0)):
+		return 0.0   # ยังไม่ถึงประชากรขั้นต่ำ ไม่เสนอเป็นเป้าหมายถัดไป
+	return r
+
+
+# เควสต์ที่ยังไม่สำเร็จ n ข้อที่ใกล้เสร็จที่สุด (เท่ากันเรียงตามลำดับในรายการ)
+# จำนวนเควสต์ทั้งหมด/ที่สำเร็จ ในโหมดปัจจุบัน
+func quest_counts() -> Vector2i:
+	var total := 0
+	var done := 0
+	for q in Defs.QUESTS:
+		if not Defs.quest_ok(q, sandbox):
+			continue
+		total += 1
+		if quests_done.has(q["id"]):
+			done += 1
+	return Vector2i(done, total)
+
+
+func quest_next(n: int) -> Array:
+	var best := []
+	var ratios := []
+	for q in Defs.QUESTS:
+		if quests_done.has(q["id"]) or not Defs.quest_ok(q, sandbox) or q["m"] == "money":
+			continue
+		var r := quest_ratio(q)
+		var pos := best.size()
+		while pos > 0 and ratios[pos - 1] < r:
+			pos -= 1
+		if pos < n:
+			best.insert(pos, q)
+			ratios.insert(pos, r)
+			if best.size() > n:
+				best.pop_back()
+				ratios.pop_back()
+	return best
+
+
+# ================================================================ เหตุการณ์แปลกประหลาด
+func _advance_fx() -> void:
+	for k in fx.keys():
+		fx[k] = int(fx[k]) - 1
+		if int(fx[k]) <= 0:
+			fx.erase(k)
+			hazard_events.append("%s สิ้นสุดลงแล้ว" % Defs.WEIRD_FX_NAMES.get(k, k))
+
+
+# วางแผนเหตุการณ์แปลก destructive=false จะได้เฉพาะแบบที่ไม่ทำลายอาคาร
+# คืน {kind, sub, i, layer, x, z, name, delay(วินาทีเตือน), pts}
+func plan_weird(destructive: bool) -> Dictionary:
+	var land := []      # ช่องว่างบนพื้นดินที่ใช้ตกหลุมอุกกาบาต
+	var built := []     # อาคารพื้นดิน/ฟ้า
+	var sea := []       # อาคารใต้น้ำ
+	var power := 0
+	for i in CELLS:
+		var t := type[i]
+		var k := lk(i)
+		if t != Defs.NONE:
+			if k == 1 or k == 2:
+				built.append(i)
+			if k == 3 and not Defs.is_road(t) and t != Defs.POLE and t != Defs.PIPE and t != Defs.LIFT:
+				sea.append(i)
+			if Defs.INFO[t].has("supply") and (k == 1 or k == 2):
+				power += 1
+		elif k == 1 and (terrain[i] == Defs.T_GRASS or terrain[i] == Defs.T_TREES) and rng_d.randf() < 0.12:
+			land.append(i)
+	var opts := []
+	if destructive and built.size() >= 1: opts.append([3.0, "meteor", built])
+	elif land.size() >= 1: opts.append([2.0, "meteor", land])
+	opts.append([3.0, "ufo", land if not land.is_empty() else built])
+	if destructive and power >= 1: opts.append([2.0, "solar", built])
+	if destructive and sea.size() >= 1: opts.append([2.0, "kraken", sea])
+	opts.append([2.0, "comet", built if not built.is_empty() else land])
+	opts.append([2.0, "rain", land if not land.is_empty() else built])
+	opts.append([2.0, "aurora", built if not built.is_empty() else land])
+	opts.append([1.5, "whale", sea if not sea.is_empty() else land])
+	# ค้นพบแหล่งทรัพยากรใหม่: ใต้น้ำ (น้ำมัน/ก๊าซ) หรือใต้ดิน (แร่) บนช่องว่างที่ยังไม่มีอะไร
+	var disc := []
+	for _t in 60:
+		var ci := rng_d.randi() % CELLS
+		var ck := lk(ci)
+		if (ck == 0 or ck == 3) and type[ci] == Defs.NONE and terrain[ci] == Defs.T_GRASS:
+			disc.append(ci)
+			if disc.size() >= 6:
+				break
+	if not disc.is_empty(): opts.append([2.0, "discover", disc])
+	if land.size() >= 3: opts.append([1.5, "forest", land])
+	var total := 0.0
+	for o in opts:
+		if not (o[2] as Array).is_empty() or o[1] == "comet" or o[1] == "aurora":
+			total += o[0]
+	var r := rng_d.randf() * total
+	for o in opts:
+		var pool: Array = o[2]
+		if pool.is_empty() and o[1] != "comet" and o[1] != "aurora":
+			continue
+		r -= o[0]
+		if r > 0.0 and o != opts.back():
+			continue
+		var i0 := 0
+		if not pool.is_empty():
+			i0 = pool[rng_d.randi() % pool.size()]
+		var plan := {"kind": o[1], "sub": "", "i": i0, "layer": lk(i0), "x": lx(i0), "z": lz(i0), "name": "", "delay": 1.5, "pts": []}
+		match o[1]:
+			"meteor":
+				plan["name"] = "ฝนอุกกาบาต"
+				plan["delay"] = 15.0 if has_warning_center() else 5.0
+				var n_hits := 3 + rng_d.randi() % 3
+				var pts := []
+				for _h in n_hits:
+					var px := clampi(lx(i0) + rng_d.randi_range(-4, 4), 1, N - 2)
+					var pz := clampi(lz(i0) + rng_d.randi_range(-4, 4), 1, N - 2)
+					pts.append(Vector3i(px, pz, lk(i0)))
+				plan["pts"] = pts
+			"ufo":
+				var subs := ["gift", "circle"]
+				if destructive: subs.append("abduct")
+				plan["sub"] = subs[rng_d.randi() % subs.size()]
+				plan["name"] = "ยูเอฟโอ"
+				plan["delay"] = 4.0
+			"solar":
+				plan["name"] = "พายุสุริยะ"
+				plan["delay"] = 4.0
+			"kraken":
+				plan["name"] = "สัตว์ประหลาดใต้ทะเล"
+				plan["delay"] = 5.0 if has_warning_center() else 3.0
+			"comet":
+				plan["name"] = "ดาวหาง"
+				plan["delay"] = 1.0
+			"aurora":
+				plan["name"] = "แสงเหนือ"
+				plan["delay"] = 1.0
+			"whale":
+				plan["name"] = "วาฬเป็นมิตร"
+				plan["delay"] = 1.0
+			"discover":
+				plan["name"] = "ค้นพบแหล่งทรัพยากร"
+				plan["delay"] = 1.5
+				if lk(i0) == 3:
+					plan["sub"] = "oil" if rng_d.randf() < 0.55 else "gas"
+				else:
+					plan["sub"] = "ore"
+			"forest":
+				plan["name"] = "ป่าเติบโตเอง"
+				plan["delay"] = 1.5
+			"rain":
+				plan["sub"] = "fish" if rng_d.randf() < 0.5 else "gold"
+				plan["name"] = "ฝนปลา" if plan["sub"] == "fish" else "ฝนทอง"
+				plan["delay"] = 1.5
+		return plan
+	return {}
+
+
+# เกิดเหตุการณ์แปลกจริง คืน {kind, sub, msg, destroyed, gain, pts}
+func strike_weird(plan: Dictionary) -> Dictionary:
+	last_destroyed = []
+	weird_n += 1
+	var kind: String = plan["kind"]
+	var pop := int(stats.get("pop", 0))
+	var centers := _cells_of(Defs.WARNCENTER)
+	var gone := 0
+	var gain := 0.0
+	var msg := ""
+	match kind:
+		"meteor":
+			var craters := 0
+			for p in plan["pts"]:
+				for dz in range(-1, 2):
+					for dx in range(-1, 2):
+						var x: int = p.x + dx
+						var z: int = p.y + dz
+						if not inb(x, z) or dx * dx + dz * dz > 2:
+							continue
+						var i := idx(x, z, p.z)
+						if type[i] != Defs.NONE and rng_d.randf() < 0.85 * _shield(i, centers):
+							_destroy(i)
+							gone += 1
+				var ci := idx(p.x, p.y, p.z)
+				if p.z == 1 and (terrain[ci] == Defs.T_GRASS or terrain[ci] == Defs.T_TREES) and type[ci] == Defs.NONE:
+					terrain[ci] = Defs.T_ORE   # หลุมอุกกาบาตกลายเป็นแหล่งแร่
+					planted[ci] = 0
+					_trees_dirty = true
+					_td(ci)
+					craters += 1
+			if not sandbox:
+				gain = craters * float(rng_d.randi_range(120, 300))
+				money += gain
+			msg = "ฝนอุกกาบาต! ตก %d ลูกที่ชั้น%s อาคารพัง %d หลัง เกิดแหล่งแร่ใหม่ %d จุด%s" % [plan["pts"].size(), Defs.LAYER_NAMES[plan["layer"]], gone, craters, (" ขายเศษอุกกาบาต $%d" % int(gain)) if gain > 0.0 else ""]
+			if gone > 0:
+				var pay := _claim()
+				if pay > 0.0:
+					msg += " ประกันจ่าย $%d" % int(pay)
+		"ufo":
+			match plan["sub"]:
+				"gift":
+					fx["tech"] = 40
+					if not sandbox:
+						gain = float(rng_d.randi_range(200, 600))
+						money += gain
+					msg = "ชาวต่างดาวมอบเทคโนโลยีให้! ทักษะประชากร +15 นาน 2 นาที%s" % ((" และเงินของขวัญ $%d" % int(gain)) if gain > 0.0 else "")
+				"circle":
+					fx["circle"] = 40
+					msg = "ยูเอฟโอทิ้งวงพืชปริศนาไว้! นักท่องเที่ยวแห่มาดู รายได้เพิ่มขึ้น"
+				_:
+					fx["abduct"] = 12
+					msg = "ยูเอฟโอลักพาตัวประชากร! ประชากรลดลง 25% ราว 36 วินาทีก่อนจะถูกส่งกลับ"
+		"solar":
+			fx["solar"] = 10
+			msg = "พายุสุริยะ! กำลังผลิตไฟบนพื้นดินและชั้นฟ้าเหลือ 35% นาน 30 วินาที (ใต้ดินและใต้น้ำปลอดภัย)"
+		"kraken":
+			var i0: int = plan["i"]
+			var cand := []
+			for i in CELLS:
+				if lk(i) != 3 or type[i] == Defs.NONE or Defs.is_road(type[i]) or type[i] == Defs.POLE or type[i] == Defs.PIPE or type[i] == Defs.LIFT:
+					continue
+				var dx := lx(i) - lx(i0)
+				var dz := lz(i) - lz(i0)
+				if dx * dx + dz * dz <= 12:
+					cand.append(i)
+			for i in cand:
+				if gone < 4 and rng_d.randf() < 0.75 * _shield(i, centers):
+					_destroy(i)
+					gone += 1
+			msg = "สัตว์ประหลาดโผล่ขึ้นมาที่ชั้นใต้น้ำ (%d,%d)! อาคารพัง %d หลัง" % [lx(i0), lz(i0), gone]
+			if gone > 0:
+				var pay2 := _claim()
+				if pay2 > 0.0:
+					msg += " ประกันจ่าย $%d" % int(pay2)
+		"aurora":
+			fx["aurora"] = 30
+			msg = "แสงเหนือสว่างไสวเหนือเมือง! นักท่องเที่ยวมาชม รายได้เพิ่มราว 90 วินาที"
+		"whale":
+			fx["whale"] = 30
+			msg = "ฝูงวาฬเป็นมิตรว่ายผ่านใต้ทะเล! ธุรกิจใต้น้ำคึกคัก รายได้เพิ่มราว 90 วินาที"
+		"discover":
+			var di: int = plan["i"]
+			if type[di] == Defs.NONE:
+				var tt := Defs.T_ORE
+				var nm := "แหล่งแร่ใต้ดิน"
+				if plan["sub"] == "oil":
+					tt = Defs.T_OIL
+					nm = "แหล่งน้ำมันใต้ทะเล"
+				elif plan["sub"] == "gas":
+					tt = Defs.T_GAS
+					nm = "แหล่งก๊าซธรรมชาติใต้ทะเล"
+				terrain[di] = tt
+				_trees_dirty = true
+				_td(di)
+				msg = "ค้นพบ%s ที่ (%d,%d) ในชั้น%s! สร้างแท่นขุดหรือเหมืองบนช่องนั้นได้เลย" % [nm, lx(di), lz(di), Defs.LAYER_NAMES[lk(di)]]
+			else:
+				msg = "นักสำรวจไม่พบอะไรเพิ่ม"
+		"forest":
+			var i1: int = plan["i"]
+			var grown := 0
+			for dz in range(-5, 6):
+				for dx in range(-5, 6):
+					var x := lx(i1) + dx
+					var z := lz(i1) + dz
+					if not inb(x, z) or dx * dx + dz * dz > 25 or grown >= 16:
+						continue
+					var ci := idx(x, z, 1)
+					if type[ci] == Defs.NONE and terrain[ci] == Defs.T_GRASS and rng_d.randf() < 0.45:
+						terrain[ci] = Defs.T_TREES
+						planted[ci] = 1
+						_trees_dirty = true
+						grown += 1
+			terrain_dirty = true
+			terrain_dirty_mask |= 2
+			msg = "ป่าเติบโตขึ้นเองอย่างน่าอัศจรรย์! ต้นไม้ใหม่ %d ต้น พื้นที่สีเขียวเพิ่มขึ้น" % grown
+		"comet":
+			fx["comet"] = 30
+			msg = "ดาวหางผ่านท้องฟ้า! ชาวเมืองออกมาชม รายได้เพิ่มขึ้นราว 90 วินาที"
+		"rain":
+			if not sandbox:
+				gain = (100.0 + pop * 2.0) if plan["sub"] == "fish" else float(rng_d.randi_range(300, 800))
+				money += gain
+			msg = ("ฝนปลาตกลงมา!" if plan["sub"] == "fish" else "ฝนเหรียญทองตกลงมา!") + ((" เก็บไปขายได้ $%d" % int(gain)) if gain > 0.0 else "")
+	return {"kind": kind, "sub": plan.get("sub", ""), "msg": msg, "destroyed": gone, "gain": gain, "pts": plan.get("pts", [])}
+
+
+# ================================================================ ภัยพิบัติ
+func _cells_of(t: int) -> Array:
+	var r := []
+	for i in CELLS:
+		if type[i] == t:
+			r.append(Vector3i(lx(i), lz(i), lk(i)))
+	return r
+
+
+# ตัวคูณความเสียหาย: อยู่ในรัศมีศูนย์เตือนภัย = ลด 50%
+func _shield(i: int, centers: Array) -> float:
+	var base := Defs.WARN_SHIELD if _covered(centers, lx(i), lz(i), lk(i), Defs.WARN_R) else 1.0
+	return base * (1.5 - 0.5 * bud_safe / 100.0)   # งบความปลอดภัยสูง = เสียหายน้อยลงทั้งเมือง
+
+
+# ภาษีที่มีประสิทธิภาพ: อัตราสูงเกินไปทำให้ธุรกิจหนี/ชะลอ (รายได้สูงสุดราว 14%)
+func tax_eff(r: int) -> float:
+	return r / float(Defs.TAX_BASE) * (1.0 - 0.05 * maxf(0.0, r - Defs.TAX_BASE))
+
+
+func debt_limit(pop: int) -> float:
+	return 15000.0 + pop * 40.0
+
+
+func borrow(amount: float) -> String:
+	var lim := debt_limit(int(stats.get("pop", 0)))
+	if debt + amount > lim + 0.001:
+		return "กู้เพิ่มไม่ได้ เพดานเงินกู้ $%d (ตามขนาดเมือง)" % int(lim)
+	debt += amount
+	money += amount
+	return ""
+
+
+func repay(amount: float) -> String:
+	var a := minf(amount, debt)
+	if a <= 0.0:
+		return "ไม่มีหนี้ค้างชำระ"
+	if not sandbox and money < a:
+		return "เงินไม่พอชำระคืน"
+	debt -= a
+	repaid_total += a
+	if not sandbox:
+		money -= a
+	return ""
+
+
+
+func has_warning_center() -> bool:
+	for i in CELLS:
+		if type[i] == Defs.WARNCENTER:
+			return true
+	return false
+
+
+func _destroy(i: int) -> void:
+	if type[i] == Defs.NONE:
+		return
+	ruins[i] = type[i]   # เหลือซากให้ซ่อมได้
+	type[i] = Defs.NONE
+	_net_dirty = true
+	road_ok[i] = 0; power_ok[i] = 0; water_ok[i] = 0; waste_ok[i] = 0
+	active[i] = 0; traffic[i] = 0; by_metro[i] = 0; sewage_ok[i] = 0
+	herd.erase(i); fires.erase(i); floods.erase(i)
+	if terrain[i] == Defs.T_ORE or terrain[i] == Defs.T_OIL or terrain[i] == Defs.T_GAS:
+		_td(i)
+	last_destroyed.append(i)
+
+
+# เลือกภัยพิบัติที่เกิดได้กับเมืองตอนนี้ (คืน {} ถ้าไม่มีเป้าหมาย) {kind, i, name, layer}
+func plan_disaster() -> Dictionary:
+	var quake := []
+	var burn := []
+	var near_water := []
+	var sky := []
+	var rigs := []
+	for i in CELLS:
+		var t := type[i]
+		if t == Defs.NONE:
+			continue
+		var k := lk(i)
+		if k != 2:
+			quake.append(i)
+		if is_consumer(t):
+			burn.append(i)
+		if k == 1 and is_consumer(t) and t != Defs.PORT and _count_terrain(i, Defs.T_WATER, 3) > 0:
+			near_water.append(i)
+		if k == 2 and not Defs.is_road(t):
+			sky.append(i)
+		if t == Defs.OILRIG:
+			rigs.append(i)
+	var opts := []   # [น้ำหนัก, ชนิด, รายการเป้าหมาย, ชื่อ]
+	if quake.size() >= 3: opts.append([3.0, "quake", quake, "แผ่นดินไหว"])
+	if burn.size() >= 1: opts.append([3.0, "fire", burn, "ไฟไหม้"])
+	if near_water.size() >= 1: opts.append([2.0, "flood", near_water, "น้ำท่วม"])
+	if sky.size() >= 2: opts.append([2.0, "storm", sky, "พายุ"])
+	if rigs.size() >= 1: opts.append([1.5, "spill", rigs, "น้ำมันรั่ว"])
+	if opts.is_empty():
+		return {}
+	var total := 0.0
+	for o in opts: total += o[0]
+	var r := rng_d.randf() * total
+	for o in opts:
+		r -= o[0]
+		if r <= 0.0 or o == opts.back():
+			var pool: Array = o[2]
+			var i: int = pool[rng_d.randi() % pool.size()]
+			return {"kind": o[1], "i": i, "name": o[3], "layer": lk(i), "x": lx(i), "z": lz(i)}
+	return {}
+
+
+# ลงมือเกิดภัยพิบัติ คืน {msg, destroyed, affected, kind}
+func strike(plan: Dictionary) -> Dictionary:
+	var r := _strike_inner(plan)
+	var pay := _claim(int(r.get("affected", 0)) if r["kind"] == "flood" else 0)
+	if pay > 0.0:
+		r["msg"] = str(r["msg"]) + " ประกันจ่าย $%d" % int(pay)
+	r["claim"] = pay
+	return r
+
+
+# เคลมประกัน: จ่ายค่าซ่อมของอาคารที่เพิ่งพัง (cover%) + ชดเชยน้ำท่วม (พรีเมียม) คืนจำนวนเงินที่ได้
+func _claim(flooded: int = 0) -> float:
+	if insurance <= 0 or ins_wait > 0:
+		return 0.0
+	var cfg: Dictionary = Defs.INSURANCE[insurance]
+	var pay := 0.0
+	for i in last_destroyed:
+		pay += repair_cost(i) * float(cfg["cover"])
+	pay += flooded * float(cfg["flood"])
+	if pay > 0.0:
+		money += pay
+		claims_total += pay
+	return pay
+
+
+# เปลี่ยนแผนประกัน (อัปเกรดต้องรอ INSURANCE_WAIT รอบ ลดระดับมีผลทันที)
+func set_insurance(level: int) -> void:
+	level = clampi(level, 0, Defs.INSURANCE.size() - 1)
+	if level > insurance:
+		ins_wait = Defs.INSURANCE_WAIT
+	elif level == 0:
+		ins_wait = 0
+	insurance = level
+
+
+func _strike_inner(plan: Dictionary) -> Dictionary:
+	last_destroyed = []
+	var i0: int = plan["i"]
+	var kind: String = plan["kind"]
+	var k0 := lk(i0)
+	var cx := lx(i0)
+	var cz := lz(i0)
+	var centers := _cells_of(Defs.WARNCENTER)
+	var gone := 0
+	var hit := 0
+	disaster_n += 1
+	match kind:
+		"quake":
+			var r := 6.5
+			for dz in range(-7, 8):
+				for dx in range(-7, 8):
+					var x := cx + dx
+					var z := cz + dz
+					if not inb(x, z):
+						continue
+					var d := sqrt(float(dx * dx + dz * dz))
+					if d > r:
+						continue
+					var i := idx(x, z, k0)
+					if type[i] == Defs.NONE:
+						continue
+					var p := (1.0 - d / r) * 0.8 * _shield(i, centers)
+					if rng_d.randf() < p:
+						if is_consumer(type[i]) and rng_d.randf() < 0.25:
+							fires[i] = Defs.FIRE_TICKS   # ไฟรั่ว/ก๊าซรั่วหลังแผ่นดินไหว
+							hit += 1
+						else:
+							_destroy(i)
+							gone += 1
+			return {"kind": kind, "destroyed": gone, "affected": hit, "msg": "แผ่นดินไหว! อาคารพัง %d หลัง เกิดไฟไหม้ %d จุด" % [gone, hit]}
+		"fire":
+			fires[i0] = Defs.FIRE_TICKS
+			return {"kind": kind, "destroyed": 0, "affected": 1, "msg": "ไฟไหม้ที่ %s ไฟจะลุกลามถ้าไม่มีสถานีดับเพลิงใกล้เคียง" % Defs.INFO[type[i0]]["name"]}
+		"flood":
+			for i in CELLS:
+				if lk(i) != 1 or type[i] == Defs.NONE or not is_consumer(type[i]) or type[i] == Defs.PORT:
+					continue
+				if _count_terrain(i, Defs.T_WATER, 3) == 0:
+					continue
+				if rng_d.randf() < 0.85 * _shield(i, centers):
+					floods[i] = Defs.FLOOD_TICKS
+					hit += 1
+			return {"kind": kind, "destroyed": 0, "affected": hit, "msg": "น้ำท่วม! อาคารริมน้ำหยุดทำงาน %d หลัง (น้ำจะลดใน %d รอบ)" % [hit, Defs.FLOOD_TICKS]}
+		"storm":
+			for dz in range(-10, 11):
+				for dx in range(-10, 11):
+					var x := cx + dx
+					var z := cz + dz
+					if not inb(x, z) or dx * dx + dz * dz > 100:
+						continue
+					var i := idx(x, z, 2)
+					var t := type[i]
+					if t == Defs.NONE or t == Defs.LIFT:
+						continue
+					var p := (0.12 if Defs.is_road(t) else (0.15 if t == Defs.WIND else 0.4)) * _shield(i, centers)
+					if rng_d.randf() < p:
+						_destroy(i)
+						gone += 1
+			return {"kind": kind, "destroyed": gone, "affected": 0, "msg": "พายุถล่มชั้นฟ้า! อาคารพัง %d หลัง" % gone}
+		"spill":
+			_destroy(i0)
+			gone += 1
+			spill_t = 40
+			for dz in range(-8, 9):
+				for dx in range(-8, 9):
+					var x := cx + dx
+					var z := cz + dz
+					if not inb(x, z) or dx * dx + dz * dz > 64:
+						continue
+					var i := idx(x, z, 3)
+					if (type[i] == Defs.DEEPFISH or type[i] == Defs.SEAFARM) and rng_d.randf() < 0.5:
+						_destroy(i)
+						gone += 1
+			return {"kind": kind, "destroyed": gone, "affected": 0, "msg": "แท่นน้ำมันระเบิด! น้ำมันรั่วลงทะเล เสียหาย %d หลัง มลพิษสูงไปอีก %d รอบ" % [gone, spill_t]}
+	return {"kind": kind, "destroyed": 0, "affected": 0, "msg": ""}
+
+
+# เดินเหตุการณ์ไฟไหม้/น้ำท่วมหนึ่งรอบ (เรียกจาก tick ที่นับเศรษฐกิจ)
+func _advance_hazards() -> void:
+	last_destroyed = []
+	hazard_events = []
+	if fires.is_empty() and floods.is_empty():
+		return
+	var stations := _cells_of(Defs.FIRESTATION)
+	var burned := 0
+	var saved := 0
+	var spread := 0
+	for i in fires.keys():
+		if not fires.has(i):
+			continue
+		var covered := _covered(stations, lx(i), lz(i), lk(i), Defs.FIRE_R)
+		fires[i] = int(fires[i]) - (3 if covered else 1)
+		if not covered:
+			for nb in _neighbors8(i):
+				if type[nb] != Defs.NONE and is_consumer(type[nb]) and not fires.has(nb) and rng_d.randf() < 0.3:
+					fires[nb] = Defs.FIRE_TICKS
+					spread += 1
+		if int(fires[i]) <= 0:
+			fires.erase(i)
+			if covered:
+				saved += 1
+			else:
+				_destroy(i)
+				burned += 1
+	for i in floods.keys():
+		floods[i] = int(floods[i]) - 1
+		if int(floods[i]) <= 0:
+			floods.erase(i)
+	if burned > 0:
+		hazard_events.append("ไฟไหม้ทำให้อาคารพัง %d หลัง" % burned)
+		var fire_pay := _claim()
+		if fire_pay > 0.0:
+			hazard_events.append("ประกันจ่าย $%d" % int(fire_pay))
+	if saved > 0: hazard_events.append("ดับไฟสำเร็จ %d จุด" % saved)
+	if spread > 0: hazard_events.append("ไฟลุกลามไปอีก %d หลัง!" % spread)
+	if floods.is_empty() and not hazard_events.has("น้ำลดแล้ว") and last_flood_active:
+		hazard_events.append("น้ำลดแล้ว")
+	last_flood_active = not floods.is_empty()
+
+
+var last_flood_active := false
+
+
+# เพื่อนบ้าน 8 ทิศในชั้นเดียวกัน
+func _neighbors8(i: int) -> Array:
+	var x := lx(i)
+	var z := lz(i)
+	var k := lk(i)
+	var r := []
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			if (dx != 0 or dz != 0) and inb(x + dx, z + dz):
+				r.append(idx(x + dx, z + dz, k))
+	return r
+
+
+# ================================================================ ซ่อมแซม
+func repair_cost(i: int) -> float:
+	if not ruins.has(i):
+		return 0.0
+	return cost_cell(ruins[i], i) * Defs.REPAIR_RATIO
+
+
+func _ruin_total() -> float:
+	var s := 0.0
+	for i in ruins:
+		s += repair_cost(i)
+	return s
+
+
+# ซ่อมซากหนึ่งช่อง คืน "" เมื่อสำเร็จ
+func repair(i: int) -> String:
+	last_placed = []
+	if not ruins.has(i):
+		return "ไม่มีซากอาคารที่ช่องนี้"
+	if type[i] != Defs.NONE:
+		ruins.erase(i)
+		return "ช่องนี้ถูกใช้แล้ว"
+	var cost := repair_cost(i)
+	if money < cost:
+		return "เงินไม่พอซ่อม ($%d)" % int(ceil(cost))
+	var t: int = ruins[i]
+	money -= cost
+	type[i] = t
+	_net_dirty = true
+	ruins.erase(i)
+	if t == Defs.FARM:
+		herd[i] = Defs.HERD_START
+	last_placed = [i]
+	return ""
+
+
+# ซ่อมซากทั้งชั้น เริ่มจากถูกสุดก่อนจนกว่าเงินจะหมด คืน {n, cost, left}
+func repair_all(k: int) -> Dictionary:
+	var cells := []
+	for i in ruins:
+		if lk(i) == k:
+			cells.append(i)
+	cells.sort_custom(func(a, b): return repair_cost(a) < repair_cost(b))
+	var n := 0
+	var spent := 0.0
+	last_placed = []
+	for i in cells:
+		var cost := repair_cost(i)
+		if money < cost:
+			break
+		if repair(i) == "":
+			n += 1
+			spent += cost
+			last_placed.append(i)
+	return {"n": n, "cost": spent, "left": cells.size() - n}
+
+
+func clear_ruin(i: int) -> bool:
+	return ruins.erase(i)
