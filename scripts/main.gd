@@ -6,6 +6,8 @@ const City = preload("res://scripts/city.gd")
 const LP = preload("res://scripts/lowpoly.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Lang = preload("res://scripts/lang.gd")
+const Regions = preload("res://scripts/regions.gd")
+const UIH = preload("res://scripts/ui_helpers.gd")
 
 const DAY_LEN := 150.0   # วินาทีจริงต่อ 1 วันในเกม
 
@@ -24,11 +26,15 @@ var tool_btns := {}
 var ground_mi := [null, null, null, null, null, null]
 var dome_shell_mi: MeshInstance3D   # โดมกระจกทรงกลมกลางแมพดวงจันทร์ (เห็นเมื่อซูมออก)
 var dome_wall_mi: MeshInstance3D    # กำแพงขอบโดม (เห็นทุกระยะ)
+const TERRAIN_CHUNK := 16
 var terrain_mi := [null, null, null, null, null, null]
+var terrain_chunks: Array = [{}, {}, {}, {}, {}, {}]
 var space_deco: Node3D            # ดาวเคราะห์โลกและดวงดาว (เห็นเฉพาะตอนดูชั้นอวกาศ)
 var earth_mi: MeshInstance3D
 var fish_list: Array = []
+var fish_mmi: MultiMeshInstance3D
 var cloud_list: Array = []
+var cloud_mmi: MultiMeshInstance3D
 var cat_btns := {}
 var env: Environment
 var sun: DirectionalLight3D
@@ -63,6 +69,10 @@ const AUDIO_CFG := "user://audio.cfg"
 var audio_vols := {"Master": 1.0, "Music": 0.95, "SFX": 0.95, "Ambience": 0.85}
 var stats_label: Label
 var eco_bar: ProgressBar
+var det_ui := {}
+const GFX_CFG := "user://graphics.cfg"
+var gfx_quality := 2   # 0 = Low, 1 = Medium, 2 = High
+var gfx_btn: Button
 var toast_panel: PanelContainer
 var toast_label: Label
 var mat_vc: BendMat
@@ -77,8 +87,22 @@ var msg_t := 0.0
 var sim_paused := false
 var sim_speed := 1
 var time_btns := {}
-var lang_btn_menu: Button
-var lang_btn_page: Button
+var lang_btn_menu: OptionButton
+var selected_region: String = "coastal"
+var globe_pivot: Node3D
+var globe_pins: Dictionary = {}
+var globe_yaw: float = -deg_to_rad(100.0)
+var globe_pitch: float = deg_to_rad(14.0)
+var globe_target_yaw: float = -deg_to_rad(100.0)
+var globe_target_pitch: float = deg_to_rad(14.0)
+var globe_dragging: bool = false
+var globe_last_pos: Vector2 = Vector2.ZERO
+var region_btns: Dictionary = {}
+var region_name_lbl: Label
+var region_desc_lbl: Label
+var region_meta_lbl: Label
+var region_hint_lbl: Label
+var lang_btn_page: OptionButton
 var menu_sub_lbl: Label
 var menu_tag_lbl: Label
 var menu_page_title: Label
@@ -153,9 +177,14 @@ func _ready() -> void:
 	cursor.visible = false
 	add_child(cursor)
 
-	var wc := {"road": Color("#ff3b30"), "power": Color("#ffd60a"), "water": Color("#0a84ff"), "waste": Color("#8e5a2b")}
+	var wc := {"road": Color("#ff3b30"), "power": Color("#ffd60a"), "water": Color("#0a84ff"), "waste": Color("#8e5a2b"), "sewage": Color("#38d9a9"), "comm": Color("#d96bff")}
 	for k in wc:
 		warn_mats[k] = BendMat.make(false, true, false, false, wc[k])
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.albedo_color = Color("#121722")
+	bmat.cull_mode = BaseMaterial3D.CULL_FRONT
+	warn_mats["_border"] = bmat
 
 	glass_mat = BendMat.make(true, false, true, true, Color.WHITE)
 	window_on = BendMat.make(false, false, false, false, Color(0.75, 0.85, 0.95))
@@ -164,6 +193,7 @@ func _ready() -> void:
 	window_off = BendMat.make(false, false, false, false, Color(0.28, 0.32, 0.42))
 
 	Lang.load_cfg()
+	_load_gfx_cfg()
 	_setup_audio()
 	_build_ui()
 	_apply_layer_view()
@@ -176,6 +206,7 @@ func _ready() -> void:
 	_make_thumbs()
 	get_viewport().size_changed.connect(_on_view_resized)
 	_apply_safe_area()
+	call_deferred("_apply_safe_area")
 
 
 # ---------------------------------------------------------------- เสียง & ดนตรี (Lo-fi / Warm Ambient)
@@ -589,19 +620,46 @@ func _migrate_legacy_saves() -> void:
 		fl.close()
 
 
+var _saving_bg := false
+var _last_save_task := -1
+
 func _save_game(quiet: bool = false) -> void:
 	if in_menu or current_slot < 1:
 		return   # เมืองฉากหลังของเมนูต้องไม่ทับเซฟ
+	if _last_save_task >= 0 and WorkerThreadPool.is_task_completed(_last_save_task):
+		WorkerThreadPool.wait_for_task_completion(_last_save_task)
+		_last_save_task = -1
+		_saving_bg = false
 	var d := city.to_dict()
 	d["day_t"] = day_t
 	d["disasters_on"] = disasters_on
 	d["weird_on"] = weird_on
 	d["pop_now"] = int(city.stats.get("pop", 0))
-	if not _write_slot(current_slot, d):
+	var slot := current_slot
+	if quiet:
+		if _saving_bg:
+			return
+		_saving_bg = true
+		var payload := d.duplicate(true)
+		_last_save_task = WorkerThreadPool.add_task(func() -> void:
+			_write_slot(slot, payload)
+			call_deferred("_on_bg_save_done"))
+		return
+	if _last_save_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_last_save_task)
+		_last_save_task = -1
+		_saving_bg = false
+	if not _write_slot(slot, d):
 		_toast(Lang.t("Save failed", "เซฟไม่สำเร็จ"))
 		return
-	if not quiet:
-		_toast(Lang.t("Saved to Slot %d", "บันทึกลงช่อง %d แล้ว") % current_slot)
+	_toast(Lang.t("Saved to Slot %d", "บันทึกลงช่อง %d แล้ว") % slot)
+
+
+func _on_bg_save_done() -> void:
+	if _last_save_task >= 0 and WorkerThreadPool.is_task_completed(_last_save_task):
+		WorkerThreadPool.wait_for_task_completion(_last_save_task)
+		_last_save_task = -1
+	_saving_bg = false
 
 
 func _load_game(n: int) -> bool:
@@ -609,6 +667,9 @@ func _load_game(n: int) -> bool:
 	if data == null or not city.from_dict(data):
 		return false
 	current_slot = n
+	if not Regions.has_sea(city.region) and (layer == 2 or layer == 3):
+		layer = 1
+		_apply_layer_view()
 	day_t = clampf(float(data.get("day_t", 0.4)), 0.0, 1.0)
 	disasters_on = bool(data.get("disasters_on", not city.sandbox))
 	_sync_disaster_btn()
@@ -639,9 +700,16 @@ func _new_game(sb: bool = false) -> void:
 	_clear_hazards()
 	pending = {}
 	city = City.new()
+	city.region = selected_region
 	city.sandbox = sb
+	city.generate(randi())
 	if sb:
 		city.money = Defs.SANDBOX_MONEY
+	else:
+		city.money = float(Regions.get_cfg(selected_region).get("start_money", 5000.0))
+	if not Regions.has_sea(city.region) and (layer == 2 or layer == 3):
+		layer = 1
+		_apply_layer_view()
 	disasters_on = not sb
 	_sync_disaster_btn()
 	weird_on = true
@@ -1246,7 +1314,7 @@ func _on_view_resized() -> void:
 	_apply_safe_area()
 
 
-# เว้นขอบตามกล้องหน้า/รอยบากของจอ (เฉพาะ Android)
+# เว้นขอบตามกล้องหน้า/รอยบาก และ status bar ของมือถือ (Android / iOS)
 func _apply_safe_area() -> void:
 	if ui_root == null:
 		return
@@ -1254,21 +1322,175 @@ func _apply_safe_area() -> void:
 	var t := 0.0
 	var r := 0.0
 	var b := 0.0
-	if OS.get_name() == "Android":
+	if OS.get_name() == "Android" or OS.get_name() == "iOS":
 		var win := DisplayServer.window_get_size()
 		var safe := DisplayServer.get_display_safe_area()
 		var vs := get_viewport().get_visible_rect().size
-		if win.x > 0 and win.y > 0 and safe.size.x > 0:
+		if win.x > 0 and win.y > 0 and safe.size.x > 0 and safe.size.y > 0:
 			var sx := vs.x / float(win.x)
 			var sy := vs.y / float(win.y)
 			l = maxf(0.0, safe.position.x) * sx
 			t = maxf(0.0, safe.position.y) * sy
 			r = maxf(0.0, win.x - safe.end.x) * sx
 			b = maxf(0.0, win.y - safe.end.y) * sy
+		# กันกรณีมือถือรายงาน safe_area.y = 0 หรือเล็กกว่า status bar จริง (เช่น edge-to-edge)
+		t = maxf(t, 44.0)
 	ui_root.offset_left = l
 	ui_root.offset_top = t
 	ui_root.offset_right = -r
 	ui_root.offset_bottom = -b
+	_relayout_ui()
+
+
+var status_grid: GridContainer
+var hud_lbox: VBoxContainer
+var hud_rbox: VBoxContainer
+var time_wrap_ref: PanelContainer
+var modal_pcs: Array = []
+
+
+# ปรับตำแหน่ง HUD และขนาดหน้าต่างอัตโนมัติเมื่อหมุนจอ/กางจอ (ไม่ซ้อนทับกันทั้งแนวนอนและแนวตั้ง)
+func _relayout_ui() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	if vs.x <= 0.0 or vs.y <= 0.0:
+		return
+	var ui_w := vs.x
+	var ui_h := vs.y
+	if ui_root != null:
+		ui_w = maxf(300.0, vs.x - ui_root.offset_left + ui_root.offset_right)
+		ui_h = maxf(300.0, vs.y - ui_root.offset_top + ui_root.offset_bottom)
+	var narrow := ui_h > ui_w or ui_w < 1080.0
+
+	if status_grid != null:
+		status_grid.columns = 4 if narrow else 6
+
+	if hud_rbox != null and hud_lbox != null and ui_root != null:
+		if narrow:
+			if hud_rbox.get_parent() != hud_lbox:
+				hud_rbox.get_parent().remove_child(hud_rbox)
+				hud_lbox.add_child(hud_rbox)
+				hud_lbox.move_child(hud_rbox, hud_lbox.get_child_count() - 1)
+			hud_rbox.anchor_left = 0.0
+			hud_rbox.anchor_top = 0.0
+			hud_rbox.anchor_right = 0.0
+			hud_rbox.anchor_bottom = 0.0
+			hud_rbox.offset_left = 0.0
+			hud_rbox.offset_top = 0.0
+			hud_rbox.offset_right = 0.0
+			hud_rbox.offset_bottom = 0.0
+			hud_rbox.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			hud_rbox.custom_minimum_size = Vector2(clampf(ui_w - 178.0, 280.0, 440.0), 0)
+			hud_lbox.queue_sort()
+			hud_rbox.queue_sort()
+		else:
+			if hud_rbox.get_parent() != ui_root:
+				hud_rbox.get_parent().remove_child(hud_rbox)
+				ui_root.add_child(hud_rbox)
+			hud_rbox.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+			hud_rbox.custom_minimum_size = Vector2(308.0, 0)
+			hud_rbox.offset_left = -466.0
+			hud_rbox.offset_right = -158.0
+			hud_rbox.offset_top = 66.0
+
+	# ขยายขนาดฟอนต์ HUD ในโหมดแนวตั้ง / จอพับ ให้อ่านง่ายขึ้น
+	var fs_chip := 23 if narrow else 19
+	var ic_chip := 30.0 if narrow else 26.0
+	for k in chip_labels:
+		var cl := chip_labels[k] as Label
+		if is_instance_valid(cl):
+			cl.add_theme_font_size_override("font_size", fs_chip)
+			var pr := cl.get_parent()
+			if pr != null and pr.get_child_count() > 0 and pr.get_child(0) is Control:
+				(pr.get_child(0) as Control).custom_minimum_size = Vector2(ic_chip, ic_chip)
+	if tracker_label != null:
+		tracker_label.add_theme_font_size_override("font_size", 21 if narrow else 17)
+	if tracker_hint != null:
+		tracker_hint.add_theme_font_size_override("font_size", 18 if narrow else 15)
+	if tracker_hint_btn != null:
+		tracker_hint_btn.add_theme_font_size_override("font_size", 16 if narrow else 13)
+	if toast_label != null:
+		toast_label.add_theme_font_size_override("font_size", 24 if narrow else 22)
+	if sel_label != null:
+		sel_label.add_theme_font_size_override("font_size", 26 if narrow else 24)
+	if layer_toggle_btn != null:
+		layer_toggle_btn.add_theme_font_size_override("font_size", 22 if narrow else 19)
+	if sub_btn != null:
+		sub_btn.add_theme_font_size_override("font_size", 22 if narrow else 19)
+	for lk in layer_btns:
+		var lb := layer_btns[lk] as Button
+		if is_instance_valid(lb):
+			lb.add_theme_font_size_override("font_size", 22 if narrow else 19)
+	for tb in cat_tabs:
+		if is_instance_valid(tb):
+			(tb as Button).add_theme_font_size_override("font_size", 20 if narrow else 17)
+	if bulldoze_drawer_btn != null:
+		bulldoze_drawer_btn.add_theme_font_size_override("font_size", 20 if narrow else 17)
+	var tool_bw := 150.0 if narrow else 142.0
+	var tool_bh := 154.0 if narrow else 138.0
+	if cat_toggle_btn != null:
+		cat_toggle_btn.custom_minimum_size = Vector2(tool_bw, tool_bh)
+		if cat_toggle_btn.has_meta("nl"):
+			(cat_toggle_btn.get_meta("nl") as Label).add_theme_font_size_override("font_size", 21 if narrow else 18)
+	if cat_drawer != null:
+		cat_drawer.offset_bottom = -(tool_bh + 18.0)
+	for t in tool_btns:
+		var b := tool_btns[t] as Button
+		if not is_instance_valid(b):
+			continue
+		b.custom_minimum_size = Vector2(tool_bw, tool_bh)
+		if b.has_meta("nl"):
+			var nl := b.get_meta("nl") as Label
+			nl.add_theme_font_size_override("font_size", 20 if narrow else 18)
+			nl.custom_minimum_size = Vector2(tool_bw - 10.0, 0)
+		if b.has_meta("pl"):
+			(b.get_meta("pl") as Label).add_theme_font_size_override("font_size", 21 if narrow else 19)
+
+	if toast_panel != null:
+		var tw := minf(520.0, ui_w * 0.5 - 12.0)
+		toast_panel.offset_left = -tw
+		toast_panel.offset_right = tw
+	if sel_bar != null:
+		var sw := minf(430.0, ui_w * 0.5 - 12.0)
+		sel_bar.offset_left = -sw
+		sel_bar.offset_right = sw
+
+	modal_font_scale = 1.24 if narrow else 1.0
+	_apply_modal_fonts()
+
+	for item in modal_pcs:
+		var pc = item[0]
+		if not is_instance_valid(pc):
+			continue
+		var mw := minf(float(item[1]), maxf(300.0, ui_w - 24.0))
+		var mh := minf(float(item[2]), maxf(320.0, ui_h - 40.0))
+		(pc as Control).offset_left = -mw * 0.5
+		(pc as Control).offset_right = mw * 0.5
+		(pc as Control).offset_top = -mh * 0.5
+		(pc as Control).offset_bottom = mh * 0.5
+
+
+var modal_font_scale := 1.0
+
+
+func _scale_fonts_in(n: Node, f: float) -> void:
+	if n == null or not is_instance_valid(n):
+		return
+	if n is Control:
+		var c := n as Control
+		if c.has_theme_font_size_override("font_size"):
+			var base_fs: int = int(c.get_meta("_orig_fs", c.get_theme_font_size("font_size")))
+			if not c.has_meta("_orig_fs"):
+				c.set_meta("_orig_fs", base_fs)
+			var target_fs := base_fs if f <= 1.01 else maxi(17, int(round(float(base_fs) * f)))
+			c.add_theme_font_size_override("font_size", target_fs)
+	for ch in n.get_children():
+		_scale_fonts_in(ch, f)
+
+
+func _apply_modal_fonts() -> void:
+	for r in [quest_root, detail_root, budget_root, diplo_root, menu_page, bstat_root, menu_root]:
+		if r != null and is_instance_valid(r):
+			_scale_fonts_in(r, modal_font_scale)
 
 
 # ---------------------------------------------------------------- เควสต์และทักษะ
@@ -1307,6 +1529,8 @@ var layer_btns := {}
 func _update_locks() -> void:
 	for lk in layer_btns:
 		var lbtn: Button = layer_btns[lk]
+		var no_sea_hide: bool = (not Regions.has_sea(city.region)) and (int(lk) == 2 or int(lk) == 3)
+		lbtn.visible = not no_sea_hide
 		var zl: bool = not city.is_zone_unlocked(lk)
 		lbtn.modulate = Color(1, 1, 1, 0.5) if zl else Color.WHITE
 		if lbtn.has_meta("lock"):
@@ -1339,24 +1563,42 @@ func _quest_progress_text(q: Dictionary) -> String:
 	return "%d/%d" % [int(minf(v, float(q["t"]))), int(q["t"])]
 
 
+var tracker_hint_btn: Button
+var tracker_hint_open := false
+var cat_drawer: PanelContainer
+var cat_toggle_btn: Button
+var bar_spacer: Control
+var layer_drawer: PanelContainer
+var layer_toggle_btn: Button
+
+
 func _update_tracker() -> void:
 	if tracker_label == null:
 		return
 	var nxt := city.quest_next(1)
 	if nxt.is_empty():
 		tracker_label.text = "เควสต์ครบทุกข้อแล้ว!"
+		if tracker_hint != null:
+			tracker_hint.visible = false
+		if tracker_hint_btn != null:
+			tracker_hint_btn.visible = false
 	else:
 		var qc := city.quest_counts()
 		var q: Dictionary = nxt[0]
 		var guide: bool = q.get("guide", false)
 		tracker_label.text = "%s%s  %s\nสำเร็จ %d/%d ข้อ" % ["บทสอน: " if guide else "", q["name"], _quest_progress_text(q), qc.x, qc.y]
 		tracker_hint.text = ("วิธีทำ: " + str(q["hint"])) if guide else ""
-		tracker_hint.visible = guide
+		tracker_hint.visible = guide and tracker_hint_open
+		if tracker_hint_btn != null:
+			tracker_hint_btn.visible = guide
+			tracker_hint_btn.text = "ซ่อนวิธี ▴" if tracker_hint_open else "วิธีทำ ▾"
 
 
 var quest_filter := -1
 var quest_hide_done := false
 var quest_filter_btns: Array = []
+var quest_sub: Label
+var quest_prog_bar: ProgressBar
 
 
 func _build_quest_panel() -> void:
@@ -1369,27 +1611,61 @@ func _build_quest_panel() -> void:
 	quest_root.visible = false
 	cl.add_child(quest_root)
 	var shade := ColorRect.new()
-	shade.color = Color(0, 0, 0, 0.6)
+	shade.color = Color(0.02, 0.04, 0.08, 0.72)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	quest_root.add_child(shade)
 	var pc := PanelContainer.new()
 	pc.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	pc.offset_left = -430.0
-	pc.offset_right = 430.0
-	pc.offset_top = -350.0
-	pc.offset_bottom = 350.0
+	pc.offset_left = -480.0
+	pc.offset_right = 480.0
+	pc.offset_top = -335.0
+	pc.offset_bottom = 335.0
+	pc.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.97), Color(0.32, 0.42, 0.56, 0.75), 1, 12, 18, 16))
 	quest_root.add_child(pc)
+	modal_pcs.append([pc, 960.0, 670.0])
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 10)
 	pc.add_child(v)
+
+	# Header bar matching City Details
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 14)
+	v.add_child(header)
+	var title_vb := VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 2)
+	header.add_child(title_vb)
 	quest_title = Label.new()
-	quest_title.add_theme_font_size_override("font_size", 32)
+	quest_title.text = "เควสต์และเป้าหมาย"
+	quest_title.add_theme_font_size_override("font_size", 28)
 	quest_title.add_theme_color_override("font_color", Color("#ffd98a"))
-	v.add_child(quest_title)
+	title_vb.add_child(quest_title)
+	quest_sub = Label.new()
+	quest_sub.text = "สำเร็จ 0 / 0 ข้อ"
+	quest_sub.add_theme_font_size_override("font_size", 15)
+	quest_sub.add_theme_color_override("font_color", Color("#9ab0c7"))
+	title_vb.add_child(quest_sub)
+	var hide := CheckButton.new()
+	hide.text = "ซ่อนที่สำเร็จแล้ว"
+	hide.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hide.add_theme_font_size_override("font_size", 17)
+	hide.add_theme_color_override("font_color", Color("#d8e6f5"))
+	hide.add_theme_color_override("font_hover_color", Color("#ffd98a"))
+	hide.add_theme_color_override("font_pressed_color", Color("#6de39b"))
+	hide.toggled.connect(_on_hide_done)
+	header.add_child(hide)
+
+	# Overall quest completion progress bar
+	quest_prog_bar = UIH.make_bar(10.0)
+	UIH.set_bar_color(quest_prog_bar, Color("#ffd98a"))
+	v.add_child(quest_prog_bar)
+
+	# Category filter tabs (5 columns -> balanced 2 rows)
 	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 6)
+	grid.columns = 5
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 6)
 	v.add_child(grid)
 	var fgroup := ButtonGroup.new()
@@ -1397,27 +1673,35 @@ func _build_quest_panel() -> void:
 	var names := ["ทั้งหมด"]
 	names.append_array(Defs.QUEST_CATS)
 	for j in names.size():
-		var fb := _big_button(names[j], Vector2(200, 46), 22)
+		var fb := _big_button(names[j], Vector2(0, 42), 18)
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fb.toggle_mode = true
 		fb.button_group = fgroup
 		fb.button_pressed = (j == 0)
+		UIH.style_btn(fb, Color("#ffd98a"), 8, 10, 6, false, true)
 		fb.pressed.connect(_set_quest_filter.bind(j - 1))
 		grid.add_child(fb)
 		quest_filter_btns.append(fb)
-	var hide := CheckButton.new()
-	hide.text = "ซ่อนเควสต์ที่สำเร็จแล้ว"
-	hide.add_theme_font_size_override("font_size", 22)
-	hide.toggled.connect(_on_hide_done)
-	v.add_child(hide)
+
+	# Scrollable quest cards
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(820, 370)
+	sc.custom_minimum_size = Vector2(920, 400)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
+	var sc_pad := MarginContainer.new()
+	sc_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc_pad.add_theme_constant_override("margin_right", 10)
+	sc_pad.add_theme_constant_override("margin_top", 2)
+	sc_pad.add_theme_constant_override("margin_bottom", 4)
+	sc.add_child(sc_pad)
 	quest_list = VBoxContainer.new()
-	quest_list.custom_minimum_size = Vector2(800, 0)
-	quest_list.add_theme_constant_override("separation", 4)
-	sc.add_child(quest_list)
-	var close := _big_button("ปิด", Vector2(820, 56), 28)
+	quest_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quest_list.add_theme_constant_override("separation", 8)
+	sc_pad.add_child(quest_list)
+
+	var close := _big_button("ปิด", Vector2(920, 50), 22)
+	UIH.style_btn(close, Color("#ffd98a"), 8, 14, 8)
 	close.pressed.connect(_close_quests)
 	v.add_child(close)
 
@@ -1436,12 +1720,18 @@ func _fill_quests() -> void:
 	for c in quest_list.get_children():
 		c.queue_free()
 	var qc := city.quest_counts()
-	quest_title.text = "เควสต์และเป้าหมาย  สำเร็จ %d/%d" % [qc.x, qc.y]
+	var total_q := maxi(int(qc.y), 1)
+	var pct := (float(qc.x) / float(total_q)) * 100.0
+	quest_title.text = "เควสต์และเป้าหมาย"
+	if quest_sub != null:
+		quest_sub.text = "สำเร็จ %d / %d ข้อ  (%d%%)" % [qc.x, qc.y, int(round(pct))]
+	if quest_prog_bar != null:
+		quest_prog_bar.value = clampf(pct, 0.0, 100.0)
+		UIH.set_bar_color(quest_prog_bar, Color("#6de39b") if pct >= 100.0 else Color("#ffd98a"))
 	var shown := 0
 	for cat in [Defs.CAT_GUIDE, 0, 1, 2, 3, 4, 5, 6]:   # บทสอนขึ้นก่อน
 		if quest_filter >= 0 and quest_filter != cat:
 			continue
-		var head: Label = null
 		# ยังไม่สำเร็จขึ้นก่อน เรียงตามความคืบหน้า แล้วตามด้วยที่สำเร็จแล้ว
 		var open_list := []
 		var done_list := []
@@ -1464,31 +1754,118 @@ func _fill_quests() -> void:
 			rows = open_list + done_list
 		if rows.is_empty():
 			continue
-		head = Label.new()
-		head.text = "%s  (%d/%d)" % [Defs.QUEST_CATS[cat], done_list.size(), open_list.size() + done_list.size()]
-		head.add_theme_font_size_override("font_size", 26)
-		head.add_theme_color_override("font_color", Color("#8fd3ff"))
-		quest_list.add_child(head)
+
+		# Section header matching City Details cards
+		var accent := Color("#ffd98a") if cat == Defs.CAT_GUIDE else Color("#7fd6cf")
+		var sec_vb := VBoxContainer.new()
+		sec_vb.add_theme_constant_override("separation", 4)
+		quest_list.add_child(sec_vb)
+		var hdr_row := HBoxContainer.new()
+		sec_vb.add_child(hdr_row)
+		var head := Label.new()
+		head.text = str(Defs.QUEST_CATS[cat])
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_theme_font_size_override("font_size", 19)
+		head.add_theme_color_override("font_color", accent)
+		hdr_row.add_child(head)
+		var cnt_lbl := Label.new()
+		cnt_lbl.text = "%d / %d" % [done_list.size(), open_list.size() + done_list.size()]
+		cnt_lbl.add_theme_font_size_override("font_size", 16)
+		cnt_lbl.add_theme_color_override("font_color", Color("#6de39b") if open_list.is_empty() else Color("#9ab0c7"))
+		hdr_row.add_child(cnt_lbl)
+		var sep := ColorRect.new()
+		sep.color = Color(accent.r, accent.g, accent.b, 0.28)
+		sep.custom_minimum_size = Vector2(0, 2)
+		sec_vb.add_child(sep)
+
 		for q in rows:
 			var done: bool = city.quests_done.has(q["id"])
-			var l := Label.new()
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			l.custom_minimum_size = Vector2(780, 0)
-			l.add_theme_font_size_override("font_size", 22)
-			var reward := "ไม่มีรางวัล" if city.sandbox else "$%d" % int(q["r"])
+			var is_guide: bool = bool(q.get("guide", false))
+			var card := PanelContainer.new()
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			if done:
-				l.text = "✓ %s  %s  (%s)" % [q["name"], q["desc"], reward]
-				l.add_theme_color_override("font_color", Color(0.55, 0.9, 0.6))
+				card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.10, 0.17, 0.15, 0.90), Color(0.43, 0.89, 0.61, 0.45), 1, 10, 14, 10, 4))
+			elif is_guide:
+				card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.14, 0.18, 0.25, 0.95), Color(1.0, 0.85, 0.54, 0.55), 1, 10, 14, 10, 4))
 			else:
-				l.text = "○ %s  %s  [%s]  (%s)" % [q["name"], q["desc"], _quest_progress_text(q), reward]
-				if q.get("guide", false):
-					l.text += "\n      วิธีทำ: " + str(q["hint"])
-			quest_list.add_child(l)
+				card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.13, 0.17, 0.23, 0.94), Color(0.28, 0.36, 0.47, 0.65), 1, 10, 14, 10))
+			quest_list.add_child(card)
+
+			var cvb := VBoxContainer.new()
+			cvb.add_theme_constant_override("separation", 5)
+			card.add_child(cvb)
+
+			# Top row: status + name + reward pill
+			var top_row := HBoxContainer.new()
+			top_row.add_theme_constant_override("separation", 8)
+			cvb.add_child(top_row)
+			var nm := Label.new()
+			nm.text = ("%s  %s" % ["✓" if done else "○", str(q["name"])])
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			nm.add_theme_font_size_override("font_size", 19)
+			nm.add_theme_color_override("font_color", Color("#8ff0b0") if done else (Color("#ffe6a8") if is_guide else Color("#eaf1fa")))
+			top_row.add_child(nm)
+
+			var reward_pill := PanelContainer.new()
+			var r_col := Color("#7f94ad") if city.sandbox else (Color("#6de39b") if done else Color("#ffd98a"))
+			reward_pill.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.90), Color(r_col.r, r_col.g, r_col.b, 0.45), 1, 6, 10, 3))
+			top_row.add_child(reward_pill)
+			var r_lbl := Label.new()
+			r_lbl.text = "ไม่มีรางวัล" if city.sandbox else ("$" + UIH.fmt_num(int(q["r"])))
+			r_lbl.add_theme_font_size_override("font_size", 15)
+			r_lbl.add_theme_color_override("font_color", r_col)
+			reward_pill.add_child(r_lbl)
+
+			# Description row
+			var desc_lbl := Label.new()
+			desc_lbl.text = str(q["desc"])
+			desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc_lbl.add_theme_font_size_override("font_size", 15)
+			desc_lbl.add_theme_color_override("font_color", Color("#88b59a") if done else Color("#a9bdd4"))
+			cvb.add_child(desc_lbl)
+
+			if not done and is_guide:
+				var hint_lbl := Label.new()
+				hint_lbl.text = "วิธีทำ: " + str(q["hint"])
+				hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				hint_lbl.add_theme_font_size_override("font_size", 14)
+				hint_lbl.add_theme_color_override("font_color", Color("#7fd6cf"))
+				cvb.add_child(hint_lbl)
+
+			# Progress bar row for open quests
+			if not done:
+				var prow := HBoxContainer.new()
+				prow.add_theme_constant_override("separation", 10)
+				cvb.add_child(prow)
+				var qv := float(city.quest_vals.get(q["m"], 0.0))
+				var qt := maxf(float(q["t"]), 1.0)
+				var qratio := clampf(qv / qt, 0.0, 1.0)
+				var pbar := UIH.make_bar(8.0)
+				pbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				pbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				pbar.value = qratio * 100.0
+				UIH.set_bar_color(pbar, Color("#6de39b") if qratio >= 0.8 else (Color("#ffd98a") if is_guide else Color("#4faee8")))
+				prow.add_child(pbar)
+				var plbl := Label.new()
+				plbl.text = _quest_progress_text(q)
+				plbl.custom_minimum_size = Vector2(92, 0)
+				plbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				plbl.add_theme_font_size_override("font_size", 15)
+				plbl.add_theme_color_override("font_color", Color("#d8e6f5"))
+				prow.add_child(plbl)
 			shown += 1
 	if shown == 0:
+		var empty_card := PanelContainer.new()
+		empty_card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.13, 0.17, 0.23, 0.85), Color(0.28, 0.36, 0.47, 0.55), 1, 10, 16, 20))
+		quest_list.add_child(empty_card)
 		var e := Label.new()
 		e.text = "ไม่มีเควสต์ในหมวดนี้"
-		quest_list.add_child(e)
+		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		e.add_theme_font_size_override("font_size", 18)
+		e.add_theme_color_override("font_color", Color("#9ab0c7"))
+		empty_card.add_child(e)
+	_scale_fonts_in(quest_list, modal_font_scale)
 
 
 func _open_quests() -> void:
@@ -1496,6 +1873,7 @@ func _open_quests() -> void:
 	if quest_root == null:
 		_build_quest_panel()
 	_fill_quests()
+	_scale_fonts_in(quest_root, modal_font_scale)
 	quest_open = true
 	touches.clear()
 	pinching = false
@@ -1536,58 +1914,201 @@ func _build_menu() -> void:
 	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_root.add_child(cc)
+	var outer := MarginContainer.new()
+	outer.add_theme_constant_override("margin_left", 16)
+	outer.add_theme_constant_override("margin_right", 16)
+	outer.add_theme_constant_override("margin_top", 14)
+	outer.add_theme_constant_override("margin_bottom", 14)
+	cc.add_child(outer)
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 20)
+	split.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer.add_child(split)
+
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.08, 0.12, 0.20, 0.90)
+	panel_style.border_color = Color(0.42, 0.58, 0.85, 0.35)
+	panel_style.set_border_width_all(1)
+	panel_style.set_corner_radius_all(12)
+	panel_style.set_content_margin_all(14)
+
+	# ซ้าย: ลูกโลก 3D หมุนเลือกภูมิภาค
+	var gpanel := PanelContainer.new()
+	gpanel.custom_minimum_size = Vector2(360, 0)
+	gpanel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	gpanel.add_theme_stylebox_override("panel", panel_style)
+	split.add_child(gpanel)
+	var gbox := VBoxContainer.new()
+	gbox.add_theme_constant_override("separation", 6)
+	gpanel.add_child(gbox)
+	region_hint_lbl = Label.new()
+	region_hint_lbl.text = Lang.t("Spin Globe · Select Region", "หมุนลูกโลก · เลือกภูมิภาค")
+	region_hint_lbl.add_theme_font_size_override("font_size", 18)
+	region_hint_lbl.add_theme_color_override("font_color", Color("#ffd98a"))
+	region_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gbox.add_child(region_hint_lbl)
+	var svc := SubViewportContainer.new()
+	svc.custom_minimum_size = Vector2(332, 200)
+	svc.stretch = true
+	svc.mouse_filter = Control.MOUSE_FILTER_STOP
+	svc.gui_input.connect(_on_globe_input)
+	gbox.add_child(svc)
+	var gvp := SubViewport.new()
+	gvp.size = Vector2i(332, 200)
+	gvp.transparent_bg = true
+	gvp.own_world_3d = true
+	gvp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	svc.add_child(gvp)
+	var gcam := Camera3D.new()
+	gcam.fov = 38.0
+	gcam.look_at_from_position(Vector3(0, 0, 5.6), Vector3.ZERO, Vector3.UP)
+	gvp.add_child(gcam)
+	var genv := Environment.new()
+	genv.background_mode = Environment.BG_CLEAR_COLOR
+	genv.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	genv.ambient_light_color = Color("#b8ccf0")
+	genv.ambient_light_energy = 0.85
+	gcam.environment = genv
+	var gsun := DirectionalLight3D.new()
+	gsun.rotation_degrees = Vector3(-28, -32, 0)
+	gsun.light_energy = 1.25
+	gvp.add_child(gsun)
+	globe_pivot = Node3D.new()
+	gvp.add_child(globe_pivot)
+	var earth := MeshInstance3D.new()
+	earth.mesh = LP.planet(1.75, 11)
+	earth.material_override = plain_vc
+	globe_pivot.add_child(earth)
+	globe_pins.clear()
+	for rid in Regions.ORDER:
+		var cfg: Dictionary = Regions.get_cfg(rid)
+		var pin := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.10
+		sm.height = 0.20
+		sm.radial_segments = 10
+		sm.rings = 6
+		pin.mesh = sm
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = Color(str(cfg["color"]))
+		pmat.emission_enabled = true
+		pmat.emission = Color(str(cfg["color"]))
+		pmat.emission_energy_multiplier = 1.2
+		pin.material_override = pmat
+		pin.position = Regions.latlon_to_vec3(float(cfg["lat"]), float(cfg["lon"]), 1.84)
+		globe_pivot.add_child(pin)
+		globe_pins[rid] = pin
+	var rgrid := GridContainer.new()
+	rgrid.columns = 2
+	rgrid.add_theme_constant_override("h_separation", 6)
+	rgrid.add_theme_constant_override("v_separation", 6)
+	gbox.add_child(rgrid)
+	region_btns.clear()
+	for rid in Regions.ORDER:
+		var rb := _big_button(Regions.r_name(rid, Lang.is_th()), Vector2(160, 38), 15)
+		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rb.pressed.connect(_select_region.bind(rid))
+		rgrid.add_child(rb)
+		region_btns[rid] = rb
+	region_name_lbl = Label.new()
+	region_name_lbl.add_theme_font_size_override("font_size", 19)
+	region_name_lbl.add_theme_color_override("font_color", Color("#ffe9b8"))
+	region_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	region_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gbox.add_child(region_name_lbl)
+	region_desc_lbl = Label.new()
+	region_desc_lbl.add_theme_font_size_override("font_size", 14)
+	region_desc_lbl.add_theme_color_override("font_color", Color("#d7e4f8"))
+	region_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	region_desc_lbl.custom_minimum_size = Vector2(328, 0)
+	region_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gbox.add_child(region_desc_lbl)
+	region_meta_lbl = Label.new()
+	region_meta_lbl.add_theme_font_size_override("font_size", 14)
+	region_meta_lbl.add_theme_color_override("font_color", Color("#8ff0b0"))
+	region_meta_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	region_meta_lbl.custom_minimum_size = Vector2(328, 0)
+	region_meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gbox.add_child(region_meta_lbl)
+	_select_region(selected_region)
+
+	# ขวา: ชื่อเกม + ช่องเซฟ
+	var rpanel := PanelContainer.new()
+	rpanel.custom_minimum_size = Vector2(560, 0)
+	rpanel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rpanel.add_theme_stylebox_override("panel", panel_style)
+	split.add_child(rpanel)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(620, 0)
-	box.add_theme_constant_override("separation", 8)
-	cc.add_child(box)
+	box.add_theme_constant_override("separation", 6)
+	rpanel.add_child(box)
 	var title := Label.new()
 	title.text = "STRATOPOLIS"
-	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color("#ffd98a"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var sub := Label.new()
-	sub.text = Lang.t("Six-Layer City Builder", "นครหกชั้น")
-	sub.add_theme_font_size_override("font_size", 38)
+	sub.text = "Six-Layer City Builder"
+	sub.visible = not Lang.is_th()
+	sub.add_theme_font_size_override("font_size", 24)
 	sub.add_theme_color_override("font_color", Color("#ffe9b8"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 	menu_sub_lbl = sub
 	var tag := Label.new()
 	tag.text = Lang.t("Moon / Atmosphere / Ground / Water / Underground / Underwater", "ดวงจันทร์ / บรรยากาศ / พื้นดิน / พื้นน้ำ / ใต้ดิน / ใต้น้ำ  บนโลกใบเดียว")
-	tag.add_theme_font_size_override("font_size", 22)
+	tag.add_theme_font_size_override("font_size", 15)
 	tag.add_theme_color_override("font_color", Color(0.85, 0.9, 1.0))
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tag.custom_minimum_size = Vector2(620, 0)
+	tag.custom_minimum_size = Vector2(520, 0)
 	box.add_child(tag)
 	menu_tag_lbl = tag
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 10)
+	gap.custom_minimum_size = Vector2(0, 4)
 	box.add_child(gap)
-	var bb := _big_button(Lang.t("Resume Game", "กลับเข้าเกม"), Vector2(620, 62), 30)
+	var bb := _big_button(Lang.t("Resume Game", "กลับเข้าเกม"), Vector2(520, 48), 20)
 	bb.pressed.connect(_menu_press.bind("back"))
 	box.add_child(bb)
 	menu_buttons["back"] = bb
 	slot_box = VBoxContainer.new()
-	slot_box.add_theme_constant_override("separation", 8)
+	slot_box.add_theme_constant_override("separation", 6)
 	box.add_child(slot_box)
-	var mt_btn := _big_button(Lang.t("Create Test Save (Diplo/Missile → Slot 5)", "สร้างเซฟทดสอบ (การทูต/จรวด → ช่อง 5)"), Vector2(620, 56), 24)
+	var mt_btn := _big_button(Lang.t("Create Test Save (Diplo/Missile → Slot 5)", "สร้างเซฟทดสอบ (การทูต/จรวด → ช่อง 5)"), Vector2(520, 42), 17)
 	mt_btn.pressed.connect(_menu_press.bind("make_test:5"))
 	box.add_child(mt_btn)
 	menu_buttons["make_test"] = mt_btn
-	lang_btn_menu = _big_button(Lang.toggle_label(), Vector2(620, 52), 24)
-	lang_btn_menu.pressed.connect(func():
-		Lang.toggle()
+	var util_row := HBoxContainer.new()
+	util_row.add_theme_constant_override("separation", 8)
+	box.add_child(util_row)
+	lang_btn_menu = OptionButton.new()
+	lang_btn_menu.custom_minimum_size = Vector2(256, 40)
+	lang_btn_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lang_btn_menu.add_theme_font_size_override("font_size", 17)
+	UIH.style_btn(lang_btn_menu, Color("#ffd98a"), 8, 12, 6)
+	lang_btn_menu.add_item("English", 0)
+	lang_btn_menu.set_item_metadata(0, "en")
+	lang_btn_menu.add_item("ไทย", 1)
+	lang_btn_menu.set_item_metadata(1, "th")
+	lang_btn_menu.select(1 if Lang.is_th() else 0)
+	lang_btn_menu.get_popup().add_theme_font_size_override("font_size", 17)
+	lang_btn_menu.item_selected.connect(func(idx: int):
+		Lang.set_lang(str(lang_btn_menu.get_item_metadata(idx)))
 		_apply_lang()
 		_play("click"))
-	box.add_child(lang_btn_menu)
+	util_row.add_child(lang_btn_menu)
+	var quit_menu := _big_button(Lang.t("Quit Game", "ออกจากเกม"), Vector2(256, 40), 17)
+	quit_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quit_menu.modulate = Color(1.0, 0.78, 0.76)
+	quit_menu.pressed.connect(_quit_game)
+	util_row.add_child(quit_menu)
+	menu_buttons["quit"] = quit_menu
 	menu_info = Label.new()
-	menu_info.add_theme_font_size_override("font_size", 20)
+	menu_info.add_theme_font_size_override("font_size", 14)
 	menu_info.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
 	menu_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	menu_info.custom_minimum_size = Vector2(620, 0)
+	menu_info.custom_minimum_size = Vector2(520, 0)
 	menu_info.text = Lang.t("Normal: Start $5000, disasters & insurance  ·  Sandbox: Unlimited money, no disasters", "ปกติ: เงินเริ่ม $5000 มีภัยพิบัติและประกัน  ·  Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ")
 	box.add_child(menu_info)
 	_menu_refresh()
@@ -1597,34 +2118,35 @@ func _menu_refresh() -> void:
 	menu_buttons["back"].visible = menu_from_game
 	for c in slot_box.get_children():
 		slot_box.remove_child(c)
-		c.free()
+		c.queue_free()
 	for n in range(1, SLOTS + 1):
 		var meta := _slot_meta(n)
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 6)
 		slot_box.add_child(row)
 		if meta.is_empty():
-			var lb := _big_button(Lang.t("Slot %d  Empty", "ช่อง %d  ว่าง") % n, Vector2(300, 62), 26)
+			var lb := _big_button(Lang.t("Slot %d  Empty", "ช่อง %d  ว่าง") % n, Vector2(240, 48), 18)
 			lb.disabled = true
+			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(lb)
-			var bn := _big_button(Lang.t("Normal", "ปกติ"), Vector2(150, 62), 26)
+			var bn := _big_button(Lang.t("Normal", "ปกติ"), Vector2(128, 48), 18)
 			bn.pressed.connect(_menu_press.bind("new_n:%d" % n))
 			row.add_child(bn)
-			var bs := _big_button("Sandbox", Vector2(150, 62), 24)
+			var bs := _big_button("Sandbox", Vector2(128, 48), 17)
 			bs.pressed.connect(_menu_press.bind("new_s:%d" % n))
 			row.add_child(bs)
 			continue
 		var main_b: Button
 		if meta.has("broken"):
-			main_b = _big_button(Lang.t("Slot %d  Corrupted (delete to reuse)", "ช่อง %d  ไฟล์เสียหาย (ลบเพื่อใช้ช่องนี้ใหม่)") % n, Vector2(522, 62), 21)
+			main_b = _big_button(Lang.t("Slot %d  Corrupted (delete to reuse)", "ช่อง %d  ไฟล์เสียหาย (ลบเพื่อใช้ช่องนี้ใหม่)") % n, Vector2(420, 48), 16)
 			main_b.disabled = true
 		else:
 			var mark := "▶ " if (menu_from_game and n == current_slot) else ""
-			main_b = _big_button(Lang.t("%sSlot %d · %s · %s\nPop %d · Money $%s", "%sช่อง %d · %s · %s\nประชากร %d · เงิน $%s") % [mark, n, "Sandbox" if bool(meta.get("sandbox", false)) else Lang.t("Normal", "ปกติ"), str(meta.get("saved", "")), int(meta.get("pop", 0)), Lang.t("Unlimited", "ไม่จำกัด") if bool(meta.get("sandbox", false)) else str(int(meta.get("money", 0)))], Vector2(522, 62), 21)
+			main_b = _big_button(Lang.t("%sSlot %d · %s · %s\nPop %d · Money $%s", "%sช่อง %d · %s · %s\nประชากร %d · เงิน $%s") % [mark, n, "Sandbox" if bool(meta.get("sandbox", false)) else Lang.t("Normal", "ปกติ"), str(meta.get("saved", "")), int(meta.get("pop", 0)), Lang.t("Unlimited", "ไม่จำกัด") if bool(meta.get("sandbox", false)) else str(int(meta.get("money", 0)))], Vector2(420, 48), 15)
 			main_b.pressed.connect(_menu_press.bind("load:%d" % n))
 		main_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(main_b)
-		var db := _big_button(Lang.t("Sure?", "แน่ใจ?") if menu_confirm == "del:%d" % n else Lang.t("Del", "ลบ"), Vector2(90, 62), 22)
+		var db := _big_button(Lang.t("Sure?", "แน่ใจ?") if menu_confirm == "del:%d" % n else Lang.t("Del", "ลบ"), Vector2(88, 48), 16)
 		db.pressed.connect(_menu_press.bind("del:%d" % n))
 		row.add_child(db)
 
@@ -1704,14 +2226,15 @@ func _menu_press(which: String) -> void:
 func _create_diplo_test_save(slot: int = 5) -> bool:
 	var k_layer: int = 1
 	var c := City.new()
+	c.region = selected_region
 	c.sandbox = false
-	c.money = 80000.0
-	c.peak_pop = 140
+	c.money = 150000.0
+	c.peak_pop = 220
 	c.generate(20261221)
 	for x in range(34, 68):
 		for z in range(42, 62):
 			c.terrain[c.idx(x, z, k_layer)] = Defs.T_GRASS
-	for t in [Defs.EMBASSY, Defs.RADAR, Defs.SAM, Defs.MISSILE_BASE, Defs.SOLAR, Defs.PARK, Defs.FIRESTATION, Defs.WARNCENTER]:
+	for t in [Defs.EMBASSY, Defs.RADAR, Defs.SAM, Defs.MISSILE_BASE, Defs.SOLAR, Defs.PARK, Defs.FIRESTATION, Defs.WARNCENTER, Defs.FIBER, Defs.CELLTOWER, Defs.BASESTATION, Defs.FACTORY, Defs.MALL, Defs.CONDO, Defs.GOV_CENTER, Defs.MILITARY_CAMP, Defs.COMMAND_HQ]:
 		if not c.unlocked.has(t):
 			c.unlocked.append(t)
 	for x in range(39, 63):
@@ -1752,6 +2275,16 @@ func _create_diplo_test_save(slot: int = 5) -> bool:
 	c.place(Defs.RADAR, 61, 49, k_layer)
 	c.place(Defs.SAM, 60, 55, k_layer)
 	c.place(Defs.MISSILE_BASE, 61, 55, k_layer)
+	# เพิ่มระบบสื่อสาร + โรงงาน + บ้านตัวอย่างริมขอบ (ไม่มีเสา) เพื่อเห็นไอคอนเตือนสีม่วงชัดเจน
+	c.place(Defs.CELLTOWER, 48, 51, k_layer)
+	c.place(Defs.CELLTOWER, 58, 51, k_layer)
+	c.place(Defs.FIBER, 44, 48, k_layer)
+	c.place(Defs.FIBER, 50, 48, k_layer)
+	c.place(Defs.FACTORY, 42, 53, k_layer)
+	c.place(Defs.WARNCENTER, 54, 52, k_layer)
+	# บ้านนอกรัศมีสัญญาณสำหรับเช็กไอคอนเตือนสีม่วง (comm)
+	c.place(Defs.ROAD, 65, 50, k_layer)
+	c.place(Defs.HOUSE, 66, 50, k_layer)
 	c._init_nations()
 	for nat in c.nations:
 		match str(nat["id"]):
@@ -1774,7 +2307,7 @@ func _create_diplo_test_save(slot: int = 5) -> bool:
 	for _i in 20:
 		c.tick(false)
 	c.missile_stock = 3
-	c.money = 35000.0
+	c.money = 60000.0
 	c.peak_pop = maxi(c.peak_pop, maxi(140, int(c.stats.get("pop", 0))))
 	var d: Dictionary = c.to_dict()
 	d["day_t"] = 0.42
@@ -1839,7 +2372,7 @@ func _rebuild_world() -> void:
 		if ground_mi[k] != null:
 			(ground_mi[k] as Node).queue_free()
 		var g := _mi()
-		g.mesh = LP.ground(City.N, k, _layer_slice(k))
+		g.mesh = LP.ground(City.N, k, _layer_slice(k), city.region)
 		g.material_override = glass_mat if k == 5 else mat_vc
 		if k == 5:
 			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1848,104 +2381,147 @@ func _rebuild_world() -> void:
 		ground_mi[k] = g
 		_rebuild_terrain(k)
 	city.terrain_dirty = false
+	city.terrain_dirty_mask = 0
+	for ck in Defs.LAYERS:
+		(city.terrain_dirty_chunks[ck] as Dictionary).clear()
 	_build_fish()
 	_build_clouds()
 
 
 func _build_fish() -> void:
-	for f in fish_list:
-		(f["n"] as Node).queue_free()
+	if fish_mmi != null:
+		fish_mmi.queue_free()
+		fish_mmi = null
 	fish_list.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 991
-	var schools := []
+	var schools: Array[Vector2] = []
 	for z in City.N:
 		for x in City.N:
 			if city.terrain[city.idx(x, z, 3)] == Defs.T_SCHOOL:
 				schools.append(Vector2(x + 0.5, z + 0.5))
-	for i in 70:
+	var count := 70
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	if not mesh_cache.has("fish_mm"):
+		mesh_cache["fish_mm"] = LP.fish(Color.WHITE)
+	mm.mesh = mesh_cache["fish_mm"]
+	mm.instance_count = count
+	for i in count:
 		var home := Vector2(rng.randf_range(4.0, City.N - 4.0), rng.randf_range(4.0, City.N - 4.0))
 		if schools.size() > 0 and rng.randf() < 0.75:
 			home = schools[rng.randi() % schools.size()]
-		var key := "fish" + str(i % 6)
-		if not mesh_cache.has(key):
-			mesh_cache[key] = LP.fish(Color.from_hsv(rng.randf_range(0.0, 0.12) if i % 3 == 0 else rng.randf_range(0.5, 0.62), 0.6, 0.95))
-		var mi := _mi()
-		mi.mesh = mesh_cache[key]
-		mi.material_override = mat_vc
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.scale = Vector3.ONE * rng.randf_range(0.8, 1.5)
-		layer_roots[3].add_child(mi)
+		var sc := rng.randf_range(0.8, 1.5)
 		var y: float = Defs.LAYER_Y[3] + rng.randf_range(0.5, 3.5)
-		mi.position = Vector3(home.x, y, home.y)
-		fish_list.append({"n": mi, "home": home, "tgt": home, "y": y, "sp": rng.randf_range(1.2, 3.2), "ph": rng.randf() * TAU})
+		var col := Color.from_hsv(rng.randf_range(0.0, 0.12) if i % 3 == 0 else rng.randf_range(0.5, 0.62), 0.62, 0.96)
+		var pos := Vector3(home.x, y, home.y)
+		var basis := Basis().scaled(Vector3.ONE * sc)
+		mm.set_instance_transform(i, Transform3D(basis, pos))
+		mm.set_instance_color(i, col)
+		fish_list.append({"pos": pos, "home": home, "tgt": home, "y": y, "yaw": 0.0, "sc": sc, "sp": rng.randf_range(1.2, 3.2), "ph": rng.randf() * TAU})
+	fish_mmi = MultiMeshInstance3D.new()
+	fish_mmi.multimesh = mm
+	fish_mmi.material_override = mat_vc
+	fish_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	layer_roots[3].add_child(fish_mmi)
 
 
 func _update_fish(delta: float) -> void:
-	if layer != 3 or fish_list.is_empty():
+	if layer != 3 or fish_mmi == null or fish_list.is_empty():
 		return
-	for f in fish_list:
-		var n: MeshInstance3D = f["n"]
-		var p := Vector2(n.position.x, n.position.z)
+	var mm := fish_mmi.multimesh
+	for i in fish_list.size():
+		var f: Dictionary = fish_list[i]
+		var pos: Vector3 = f["pos"]
+		var p := Vector2(pos.x, pos.z)
 		var tg: Vector2 = f["tgt"]
 		if p.distance_to(tg) < 0.6:
 			var h: Vector2 = f["home"]
-			f["tgt"] = (h + Vector2(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0))).clamp(Vector2(1, 1), Vector2(City.N - 1, City.N - 1))
-			tg = f["tgt"]
+			tg = (h + Vector2(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0))).clamp(Vector2(1, 1), Vector2(City.N - 1, City.N - 1))
+			f["tgt"] = tg
 		var dir := (tg - p).normalized()
 		var step: float = float(f["sp"]) * delta
-		n.position.x += dir.x * step
-		n.position.z += dir.y * step
-		f["ph"] = float(f["ph"]) + delta * 5.0
-		n.position.y = float(f["y"]) + sin(float(f["ph"]) * 0.4) * 0.25
-		n.rotation.y = lerp_angle(n.rotation.y, atan2(dir.x, dir.y), minf(1.0, delta * 4.0))
-		n.rotation.z = sin(float(f["ph"])) * 0.12
+		pos.x += dir.x * step
+		pos.z += dir.y * step
+		var ph: float = float(f["ph"]) + delta * 5.0
+		f["ph"] = ph
+		pos.y = float(f["y"]) + sin(ph * 0.4) * 0.25
+		var yaw := lerp_angle(float(f["yaw"]), atan2(dir.x, dir.y), minf(1.0, delta * 4.0))
+		f["yaw"] = yaw
+		f["pos"] = pos
+		var sc: float = float(f["sc"])
+		var roll := sin(ph) * 0.12
+		var basis := Basis.from_euler(Vector3(0.0, yaw, roll)).scaled(Vector3.ONE * sc)
+		mm.set_instance_transform(i, Transform3D(basis, pos))
 
 
-# เมฆฉากหลังชั้นบรรยากาศ: ลอยใต้และรอบๆ ตาราง ไม่ใช่ช่องสร้างได้ ไม่บังการวางอาคาร
+# เมฆฉากหลังชั้นบรรยากาศ (MultiMeshInstance3D): 42 ก้อนเหลือ 1 draw call
 func _build_clouds() -> void:
-	for c in cloud_list:
-		(c["n"] as Node).queue_free()
+	if cloud_mmi != null:
+		cloud_mmi.queue_free()
+		cloud_mmi = null
 	cloud_list.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = randi()
-	for i in 42:
-		var key := "cloud" + str(i % 9)
-		if not mesh_cache.has(key):
-			mesh_cache[key] = LP.cloud(300 + i % 9)
-		var mi := _mi()
-		mi.mesh = mesh_cache[key]
-		mi.material_override = mat_vc
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.scale = Vector3.ONE * rng.randf_range(0.8, 2.0)
-		mi.rotation.y = rng.randf() * TAU
+	var count := 42
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	if not mesh_cache.has("cloud_mm"):
+		mesh_cache["cloud_mm"] = LP.cloud(300)
+	mm.mesh = mesh_cache["cloud_mm"]
+	mm.instance_count = count
+	for i in count:
+		var sc := rng.randf_range(0.8, 2.0)
+		var ry := rng.randf() * TAU
 		var below := rng.randf() < 0.8
 		var y: float = Defs.LAYER_Y[5] + (rng.randf_range(-13.0, -3.0) if below else rng.randf_range(1.0, 7.0))
 		var x := rng.randf_range(-45.0, City.N + 45.0)
 		var z := rng.randf_range(-45.0, City.N + 45.0)
 		if not below and x > -6.0 and x < City.N + 6.0 and z > -6.0 and z < City.N + 6.0:
 			x = -rng.randf_range(10.0, 40.0)     # เมฆระดับเดียวกับกริดอยู่นอกขอบแมพเท่านั้น
-		layer_roots[5].add_child(mi)
-		mi.position = Vector3(x, y, z)
-		cloud_list.append({"n": mi, "sp": rng.randf_range(0.3, 1.2)})
+		var pos := Vector3(x, y, z)
+		var basis := Basis.from_euler(Vector3(0.0, ry, 0.0)).scaled(Vector3.ONE * sc)
+		var shade := rng.randf_range(0.90, 1.0)
+		mm.set_instance_transform(i, Transform3D(basis, pos))
+		mm.set_instance_color(i, Color(shade, shade, shade))
+		cloud_list.append({"pos": pos, "ry": ry, "sc": sc, "sp": rng.randf_range(0.3, 1.2)})
+	cloud_mmi = MultiMeshInstance3D.new()
+	cloud_mmi.multimesh = mm
+	cloud_mmi.material_override = mat_vc
+	cloud_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cloud_mmi.visible = gfx_quality >= 1
+	layer_roots[5].add_child(cloud_mmi)
 
 
 func _update_clouds(delta: float) -> void:
-	if layer != 5:
+	if layer != 5 or cloud_mmi == null or not cloud_mmi.visible:
 		return
-	for c in cloud_list:
-		var n: MeshInstance3D = c["n"]
-		n.position.x += float(c["sp"]) * delta
-		if n.position.x > City.N + 55.0:
-			n.position.x = -55.0
+	var mm := cloud_mmi.multimesh
+	for i in cloud_list.size():
+		var c: Dictionary = cloud_list[i]
+		var pos: Vector3 = c["pos"]
+		pos.x += float(c["sp"]) * delta
+		if pos.x > City.N + 55.0:
+			pos.x = -55.0
+		c["pos"] = pos
+		var basis := Basis.from_euler(Vector3(0.0, float(c["ry"]), 0.0)).scaled(Vector3.ONE * float(c["sc"]))
+		mm.set_instance_transform(i, Transform3D(basis, pos))
 
 
-func _rebuild_terrain(k: int) -> void:
-	if terrain_mi[k] != null:
-		(terrain_mi[k] as Node).queue_free()
-		terrain_mi[k] = null
+func _rebuild_terrain_chunk(k: int, cx: int, cz: int) -> void:
+	var cmap: Dictionary = terrain_chunks[k]
+	var key := Vector2i(cx, cz)
+	if cmap.has(key):
+		var old_n: Node = cmap[key]
+		if old_n != null:
+			old_n.queue_free()
+		cmap.erase(key)
+	var x0 := cx * TERRAIN_CHUNK
+	var z0 := cz * TERRAIN_CHUNK
 	var types := city.type.slice(k * City.NN, (k + 1) * City.NN)
-	var mesh := LP.terrain_mesh(_layer_slice(k), types, City.N, k, city.planted.slice(k * City.NN, (k + 1) * City.NN))
+	var mesh := LP.terrain_mesh(_layer_slice(k), types, City.N, k, city.planted.slice(k * City.NN, (k + 1) * City.NN), city.region, x0, z0, x0 + TERRAIN_CHUNK, z0 + TERRAIN_CHUNK)
 	if mesh == null:
 		return
 	var mi := _mi()
@@ -1957,7 +2533,23 @@ func _rebuild_terrain(k: int) -> void:
 	if mesh.get_surface_count() > 1:
 		mi.set_surface_override_material(1, window_on)   # ผลึกแร่เรืองแสง
 	layer_roots[k].add_child(mi)
-	terrain_mi[k] = mi
+	cmap[key] = mi
+
+
+func _rebuild_terrain(k: int) -> void:
+	if terrain_mi[k] != null:
+		(terrain_mi[k] as Node).queue_free()
+		terrain_mi[k] = null
+	var cmap: Dictionary = terrain_chunks[k]
+	for key in cmap:
+		var old_n: Node = cmap[key]
+		if old_n != null:
+			old_n.queue_free()
+	cmap.clear()
+	var chunks_per_side := (City.N + TERRAIN_CHUNK - 1) / TERRAIN_CHUNK
+	for cz in chunks_per_side:
+		for cx in chunks_per_side:
+			_rebuild_terrain_chunk(k, cx, cz)
 
 
 func _flush_terrain() -> void:
@@ -1967,9 +2559,15 @@ func _flush_terrain() -> void:
 	var mask: int = city.terrain_dirty_mask
 	city.terrain_dirty_mask = 0
 	for k in Defs.LAYERS:
+		var cmap: Dictionary = city.terrain_dirty_chunks[k]
 		if (mask & (1 << k)) != 0:
-			_rebuild_terrain(k)
-
+			if cmap.is_empty():
+				_rebuild_terrain(k)
+			else:
+				for key in cmap:
+					var ck: Vector2i = key
+					_rebuild_terrain_chunk(k, ck.x, ck.y)
+				cmap.clear()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
@@ -1980,6 +2578,7 @@ func _notification(what: int) -> void:
 # car = รถยนต์ (ตามปริมาณจราจร), bus = รถบัส (ตามประชากร), truck = รถบรรทุก (ตามโรงงานที่ผลิต),
 # ped = คนเดินริมถนน (ตามประชากร), train = รถไฟฟ้าวิ่งบนราง/สถานี
 var movers := {"car": [], "bus": [], "truck": [], "train": [], "maglev": [], "pod": [], "hauler": []}
+var mover_mmis := {}   # kind -> MultiMeshInstance3D
 var peds := []   # คนเดินไปทำงาน: บ้าน -> ถนน -> ร้าน/โรงงาน ตามเวลา
 var mesh_cache := {}
 const SPEED := {"car": 1.6, "bus": 1.2, "truck": 1.1, "train": 2.4, "maglev": 5.0, "pod": 2.0, "hauler": 1.3}
@@ -2010,9 +2609,12 @@ func _clear_movers() -> void:
 		p["n"].queue_free()
 	peds.clear()
 	for kind in movers:
-		for m in movers[kind]:
-			m["n"].queue_free()
 		movers[kind].clear()
+		if mover_mmis.has(kind):
+			var old_mmi: MultiMeshInstance3D = mover_mmis[kind]
+			if old_mmi != null:
+				old_mmi.queue_free()
+			mover_mmis.erase(kind)
 	for s in shuttles:
 		s["n"].queue_free()
 	shuttles.clear()
@@ -2087,8 +2689,7 @@ func _sync_movers() -> void:
 	for kind in movers:
 		var list: Array = movers[kind]
 		while list.size() > want[kind]:
-			var m = list.pop_back()
-			m["n"].queue_free()
+			list.pop_back()
 		var pool: Array = roads
 		if kind == "pod" or kind == "hauler":
 			pool = sroads
@@ -2098,20 +2699,45 @@ func _sync_movers() -> void:
 			pool = mtracks
 		while list.size() < want[kind] and not pool.is_empty():
 			var start: int = pool[randi() % pool.size()]
-			var mi := _mi()
-			mi.mesh = _mover_mesh(kind)
-			mi.material_override = mat_vc
-			layer_roots[city.lk(start)].add_child(mi)
-			list.append({"n": mi, "from": start, "to": start, "prev": -1, "t": 1.0, "lane": LANE[kind], "ph": randf() * TAU})
+			list.append({"from": start, "to": start, "prev": -1, "t": 1.0, "lane": LANE[kind], "ph": randf() * TAU, "yaw": 0.0})
+		if list.is_empty():
+			if mover_mmis.has(kind):
+				var emmi: MultiMeshInstance3D = mover_mmis[kind]
+				if emmi != null:
+					emmi.multimesh.visible_instance_count = 0
+			continue
+		var mmi: MultiMeshInstance3D = mover_mmis.get(kind, null)
+		if mmi == null:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = _mover_mesh(kind)
+			mm.instance_count = maxi(list.size(), 1)
+			mm.visible_instance_count = 0
+			mmi = MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = mat_vc
+			add_child(mmi)
+			mover_mmis[kind] = mmi
+		elif mmi.multimesh.instance_count < list.size():
+			mmi.multimesh.instance_count = list.size()
 
 
 func _update_movers(delta: float) -> void:
 	for kind in movers:
 		var list: Array = movers[kind]
-		for m in list.duplicate():
+		if list.is_empty():
+			continue
+		var mmi: MultiMeshInstance3D = mover_mmis.get(kind, null)
+		if mmi == null:
+			continue
+		var mm := mmi.multimesh
+		var vis_idx := 0
+		var i := list.size() - 1
+		while i >= 0:
+			var m: Dictionary = list[i]
 			if not _mv_ok(kind, m["from"]):
-				m["n"].queue_free()
-				list.erase(m)
+				list.remove_at(i)
+				i -= 1
 				continue
 			var spd: float = SPEED[kind]
 			if kind == "car" or kind == "bus" or kind == "truck" or kind == "pod" or kind == "hauler":
@@ -2119,10 +2745,10 @@ func _update_movers(delta: float) -> void:
 				spd /= (1.0 + maxf(0.0, load_f - 1.0))
 				if kind == "car" or kind == "bus" or kind == "truck":
 					spd *= Defs.road_speed(city.type[m["to"]])
-			m["t"] += delta * spd
-			m["ph"] += delta * 9.0
-			while m["t"] >= 1.0:
-				m["t"] -= 1.0
+			m["t"] = float(m["t"]) + delta * spd
+			m["ph"] = float(m["ph"]) + delta * 9.0
+			while float(m["t"]) >= 1.0:
+				m["t"] = float(m["t"]) - 1.0
 				m["prev"] = m["from"]
 				m["from"] = m["to"]
 				var opts := _mv_nbrs(kind, m["from"])
@@ -2132,22 +2758,32 @@ func _update_movers(delta: float) -> void:
 				m["to"] = m["from"] if opts.is_empty() else opts[randi() % opts.size()]
 			if not _mv_ok(kind, m["to"]):
 				m["to"] = m["from"]
-			var a := _cell_center(m["from"]) + Vector3(0, Defs.road_h(city.type[m["from"]]), 0)
-			var b := _cell_center(m["to"]) + Vector3(0, Defs.road_h(city.type[m["to"]]), 0)
-			var dir := b - a
-			dir.y = 0.0
-			var n: Node3D = m["n"]
-			n.scale = Vector3.ONE * (0.82 if city.lk(m["from"]) == 3 else 1.0)
-			if kind == "train" or kind == "maglev":   # รถไฟวิ่งใต้ผิว: เห็นเฉพาะตอนเปิดโหมดใต้ผิว หรือเมื่อเข้าสถานีบนพื้น
+			var lk_from := city.lk(m["from"])
+			var show_it: bool = (layer_roots[lk_from] as Node3D).visible
+			if show_it and (kind == "train" or kind == "maglev"):   # รถไฟวิ่งใต้ผิว: เห็นเฉพาะตอนเปิดโหมดใต้ผิว หรือเมื่อเข้าสถานีบนพื้น
 				var st_t := Defs.STATION if kind == "train" else Defs.MSTATION
-				n.visible = sub_view or city.type[m["from"]] == st_t or city.type[m["to"]] == st_t
-			var h: float = LIFT_H[kind]
-			if dir.length() > 0.01:
-				var lane_v := Vector3(-dir.z, 0, dir.x) * float(m["lane"])
-				n.position = a.lerp(b, m["t"]) + lane_v + Vector3(0, h, 0)
-				n.rotation.y = atan2(dir.x, dir.z)
-			else:
-				n.position = a + Vector3(0, h, 0)
+				show_it = sub_view or city.type[m["from"]] == st_t or city.type[m["to"]] == st_t
+			if show_it and vis_idx < mm.instance_count:
+				var a := _cell_center(m["from"]) + Vector3(0, Defs.road_h(city.type[m["from"]]), 0)
+				var b := _cell_center(m["to"]) + Vector3(0, Defs.road_h(city.type[m["to"]]), 0)
+				var dir := b - a
+				dir.y = 0.0
+				var sc := 0.82 if lk_from == 3 else 1.0
+				var h: float = LIFT_H[kind]
+				var pos: Vector3
+				var yaw: float = float(m["yaw"])
+				if dir.length() > 0.01:
+					var lane_v := Vector3(-dir.z, 0, dir.x) * float(m["lane"])
+					pos = a.lerp(b, float(m["t"])) + lane_v + Vector3(0, h, 0)
+					yaw = atan2(dir.x, dir.z)
+					m["yaw"] = yaw
+				else:
+					pos = a + Vector3(0, h, 0)
+				var basis := Basis.from_euler(Vector3(0.0, yaw, 0.0)).scaled(Vector3.ONE * sc)
+				mm.set_instance_transform(vis_idx, Transform3D(basis, pos))
+				vis_idx += 1
+			i -= 1
+		mm.visible_instance_count = vis_idx
 
 
 func _is_workplace(t: int) -> bool:
@@ -2428,7 +3064,7 @@ var tdrag_vel := 0.0
 
 
 func _modal_visible() -> bool:
-	for r in [detail_root, budget_root, menu_page, quest_root]:
+	for r in [detail_root, budget_root, menu_page, quest_root, bstat_root]:
 		if r != null and (r as Control).visible:
 			return true
 	return false
@@ -3392,134 +4028,9 @@ func _describe(c: Vector2i) -> void:
 			Defs.T_GAS: _toast("แหล่งก๊าซธรรมชาติ: สร้างแท่นขุดได้ (บ่อละ 3500 หน่วย ขุดแล้วหมด ส่งออก $4.5/หน่วย ลดดัชนี 1.5)")
 			Defs.T_SCHOOL: _toast("ฝูงปลาทะเล: สร้างเรือประมงทะเลในรัศมี 3 ช่อง (ต้องมีฝูงปลา 3+ ช่อง)")
 			_: _toast("ที่ว่าง (ปลูกต้นไม้ได้ นับเป็นพื้นที่สีเขียว)")
-	elif t == Defs.LIFT:
-		var cnt := 0
-		for k in Defs.LAYERS:
-			if city.type[city.idx(c.x, c.y, k)] == Defs.LIFT: cnt += 1
-		_toast("ลิฟต์: ต่อถนน ไฟ น้ำ และรางข้ามชั้น (ทะลุ %d ชั้น)" % cnt)
-	elif t == Defs.STATION:
-		_toast("สถานี: ต้องมีสถานีอย่างน้อย 2 แห่งต่อรางถึงกัน บ้าน/ร้านอยู่ห่างได้ไม่เกิน 3 ช่อง")
-	elif t == Defs.TRACK:
-		_toast("ราง: เชื่อมสถานีและลิฟต์ (เดินทางข้ามชั้นได้)")
-	elif t == Defs.CONDO:
-		_toast("คอนโดจรวด: บ้านลอยฟ้าด้วยไอพ่น อยู่ได้ 8 คน (ชั้นฟ้ามีโบนัสภาษี +25%)" + _bad_text(i))
-	elif t == Defs.MALL:
-		_toast("สกายมอลล์: ร้านค้าใหญ่ (นับเป็น 2.2 ร้านค้า)" + _bad_text(i))
-	elif t == Defs.SHUTTLEPORT:
-		_toast("ท่ายานรับส่ง: ต้องมี 2+ แห่ง (ต่างชั้นได้ เช่น พื้นดิน-ฟ้า-อวกาศ) บ้าน/ร้านห่างได้ 4 ช่อง จุ 100 หลัง/ท่า ค่าโดยสาร $9 ยานวิ่งระหว่างท่าให้เห็น")
-	elif t == Defs.BEACHRESORT:
-		_toast("รีสอร์ทชายหาด: รายได้ท่องเที่ยว 45 ต้องอยู่ติดน้ำ" + _bad_text(i))
-	elif t == Defs.SKIRESORT:
-		_toast("รีสอร์ทสกีภูเขา: รายได้ท่องเที่ยว 55 ต้องอยู่ใกล้ภูเขา" + _bad_text(i))
-	elif t == Defs.HYDRO:
-		_toast("เขื่อนไฟฟ้า: ผลิตไฟ 150 สร้างบนผืนน้ำเท่านั้น นับเป็นพลังงานสะอาด")
-	elif t == Defs.CRYSTALCAVE:
-		_toast("ถ้ำคริสตัล: รายได้ท่องเที่ยว 38 ต้องอยู่ใกล้เส้นแร่ใต้ดิน" + _bad_text(i))
-	elif t == Defs.AQUARIUM:
-		_toast("พิพิธภัณฑ์สัตว์น้ำ: รายได้ท่องเที่ยว 42 ต้องอยู่ใกล้ฝูงปลาใต้ทะเล" + _bad_text(i))
-	elif t == Defs.OBSERVATORY:
-		_toast("หอดูดาวอวกาศ: รายได้ท่องเที่ยว 36 ต้องอยู่ใกล้ก้อนดาวเคราะห์น้อย ต้องทักษะ 20" + _bad_text(i))
-	elif t == Defs.SPACEHAB:
-		_toast("โมดูลที่พักอวกาศ: อยู่ได้ 16 คน (คนในอวกาศจ่ายภาษี +40%) ต้องต่อถนนทางเดิน เสาไฟ ท่อ และรีไซเคิลของเสีย" + _bad_text(i))
-	elif t == Defs.SOLARARRAY:
-		_toast("แผงโซลาร์อวกาศ: ผลิตไฟ 160 ได้แดดตลอด 24 ชม. นับเป็นพลังงานสะอาด")
-	elif t == Defs.ICEPLANT:
-		_toast("โรงน้ำแข็งอวกาศ: ผลิตน้ำ 140 หน่วย ต่อท่อไปยังโมดูลที่พัก")
-	elif t == Defs.ASTEROIDMINE:
-		_toast("เหมืองแร่หายาก: ขุดผลึกบนดวงจันทร์นอกโดม ผลิตแร่หายาก (ส่งออกแพงสุด $14/หน่วย) ต้องมีถนนต่อถึงฐานปล่อยจรวด" + _bad_text(i))
-	elif t == Defs.LAUNCHPAD:
-		_toast("ฐานปล่อยจรวด: ส่งออก 120 หน่วย/รอบ (ศูนย์ส่งออกของอวกาศ) ต่อทางเดินถึงเหมืองและร้านค้า" + _bad_text(i))
-	elif t == Defs.HOTEL:
-		_toast("โรงแรมฟ้า: รายได้ท่องเที่ยว ยิ่งเมืองสะอาดยิ่งได้เยอะ มีสนามบินได้ x1.5" + _bad_text(i))
-	elif t == Defs.CELLTOWER:
-		_toast("เสาสัญญาณ: ครอบคลุม 7 ช่องในชั้นเดียวกัน ต้องต่อสาย Fiber (หรือวางติดกัน) ถึงบริษัทโทรศัพท์จึงออนไลน์")
-	elif t == Defs.BASESTATION:
-		_toast("สถานีรับส่งสัญญาณ: ครอบคลุม 13 ช่อง ต้องต่อสาย Fiber (หรือวางติดกัน) ถึงบริษัทโทรศัพท์")
-	elif t == Defs.TELCO:
-		_toast("บริษัทโทรศัพท์: รับสมาชิก 400 คน เก็บค่าบริการทุกรอบ เสาที่ต่อสายถึงจึงออนไลน์")
-	elif t == Defs.SATSTATION:
-		_toast("สถานีดาวเทียม: ครอบคลุมรัศมี 22 ช่องทุกชั้นพร้อมกัน ไม่ต้องต่อสาย รับสมาชิก 500 คน")
-	elif t == Defs.HELIPAD:
-		_toast("ลานจอด ฮ: ท่องเที่ยว VIP (ยิ่งเมืองสะอาดยิ่งได้เยอะ) สร้างบนชั้นฟ้า" + _bad_text(i))
-	elif t == Defs.AIRFIELD:
-		_toast("ลานเครื่องบิน: ส่งออก 35 หน่วย/รอบ และนับเป็นสนามบินเพิ่มท่องเที่ยวโรงแรม x1.5" + _bad_text(i))
-	elif t == Defs.AIRPORT:
-		_toast("ท่าอากาศยาน: ส่งออก 70 หน่วย/รอบ และเพิ่มท่องเที่ยว x1.5" + _bad_text(i))
-	elif t == Defs.WIND:
-		_toast("กังหันลม: ผลิตไฟสะอาด %d (ลมชั้นฟ้าแรงกว่า) ตลอด 24 ชม." % int(city._supply(i)))
-	elif t == Defs.CLOUDWATER:
-		_toast("เก็บน้ำจากเมฆ: ผลิตน้ำ 70 ต่อท่อน้ำที่ต่อถึง")
-	elif t == Defs.RECYCLE:
-		_toast("ศูนย์รีไซเคิล: จัดการขยะรัศมี 9 ช่อง (แทนที่ฝังกลบบนฟ้า)")
-	elif t == Defs.SCHOOL:
-		_toast("โรงเรียน: ให้ความรู้พื้นฐานแก่ประชากรในรัศมี %d ช่อง รองรับ %d คน (ทักษะรวม %d  ประชากรได้เรียน %d%%)" % [Defs.SCHOOL_R, Defs.SCHOOL_CAP, int(city.stats.get("skill", 0.0)), int(float(city.stats.get("edu_s", 0.0)) * 100.0)])
-	elif t == Defs.UNIVERSITY:
-		_toast("มหาวิทยาลัย: ต่อยอดทักษะสูงในรัศมี %d ช่อง รองรับ %d คน ต้องมีโรงเรียนรองรับก่อน (ระดับสูง %d%%  ภาษีต่อหัว x%.2f)" % [Defs.UNIV_R, Defs.UNIV_CAP, int(float(city.stats.get("edu_u", 0.0)) * 100.0), float(city.stats.get("edu_tax", 1.0))])
-	elif t == Defs.FIRESTATION:
-		_toast("สถานีดับเพลิง: ไฟไหม้ในรัศมี %d ช่องจะดับเร็วและไม่ลุกลาม อาคารไม่พัง" % Defs.FIRE_R)
-	elif t == Defs.WARNCENTER:
-		_toast("ศูนย์เตือนภัย: เตือนล่วงหน้า 15 วินาทีพร้อมบอกตำแหน่ง และลดความเสียหายทุกภัยพิบัติ 50%% ในรัศมี %d ช่อง" % Defs.WARN_R)
-	elif t == Defs.OILRIG:
-		_toast("แท่นน้ำมัน: ผลิต 10 หน่วย/รอบ เหลือในบ่อ %d ต้องต่อถนนถึงศูนย์ส่งออก ลดดัชนีสิ่งแวดล้อม 4%s" % [int(city.fields.get(i, 0)), _bad_text(i)])
-	elif t == Defs.GASRIG:
-		_toast("แท่นก๊าซ: ผลิต 8 หน่วย/รอบ เหลือในบ่อ %d ส่งออก $4.5/หน่วย ลดดัชนี 1.5%s" % [int(city.fields.get(i, 0)), _bad_text(i)])
-	elif t == Defs.DEEPFISH:
-		_toast("ประมงทะเล: จับปลาตามจำนวนฝูงปลารอบตัว (สูงสุด 22 หน่วย/รอบ) น้ำเสียทำให้จับได้น้อยลง" + _bad_text(i))
-	elif t == Defs.SEADOME:
-		_toast("โดมใต้น้ำ: บ้านใต้ทะเล อยู่ได้ 5 คน (สร้างได้เฉพาะโซนใต้น้ำ)" + _bad_text(i))
-	elif t == Defs.TIDAL:
-		_toast("กังหันกระแสน้ำ: ผลิตไฟสะอาด 55 ตลอด 24 ชม. (โซนใต้น้ำ)")
-	elif t == Defs.DESAL:
-		_toast("โรงกลั่นน้ำทะเล: ผลิตน้ำ 85 ต่อท่อน้ำที่ต่อถึง (โซนใต้น้ำ)")
-	elif t == Defs.SEAFARM:
-		_toast("ฟาร์มทะเล: ผลิตปลา 14 หน่วย/รอบ (น้ำเสียที่ไม่บำบัดทำให้ผลผลิตลด)" + _bad_text(i))
-	elif t == Defs.BUNKER:
-		_toast("ที่พักใต้ดิน: ถูกและเล็ก อยู่ได้ 3 คน" + _bad_text(i))
-	elif t == Defs.GEOTHERMAL:
-		_toast("ความร้อนใต้พิภพ: ผลิตไฟสะอาด 110 ตลอด 24 ชม. สร้างได้เฉพาะใต้ดิน")
-	elif t == Defs.FACTORY:
-		_toast("โรงถลุงแร่: แปรรูปแร่เป็นโลหะ 25 หน่วย/รอบ (ราคาส่งออก $11 เทียบแร่ $6) ต้องต่อถนนกับเหมืองและศูนย์ส่งออก" + _bad_text(i))
-	elif t == Defs.MSTATION:
-		_toast("สถานีแม่เหล็ก: เร็ว จุได้ 80 หลัง/สถานี บ้าน/ร้านห่างได้ 5 ช่อง ต้องมีสถานี 2+ แห่ง")
-	elif t == Defs.MTRACK:
-		_toast("รางแม่เหล็ก: ต่อสถานีแม่เหล็กและลิฟต์ (ค่าโดยสารแพงกว่ารถไฟธรรมดา)")
-	elif t == Defs.SOLAR:
-		var mult: float = Defs.SOLAR_LAYER[city.lk(i)]
-		_toast("โซลาร์เซลล์: ผลิตไฟ %d ตอนนี้ (แดด %d%% x ชั้น %.2f) กลางคืน/ใต้ดินไม่ผลิต" % [int(Defs.INFO[t]["supply"] * city.daylight * mult), int(city.daylight * 100), mult])
-	elif t == Defs.WASTEWATER:
-		_toast("บำบัดน้ำเสีย: รับ %d หน่วย ต้องมีท่อน้ำเสีย (สีน้ำตาล) ต่อจากบ้านมาถึง (ตอนนี้น้ำเสียรวม %d)" % [Defs.INFO[t]["supply"], int(city.stats.get("sew_dem", 0))])
-	elif t == Defs.PARK:
-		_toast("สวน: บ้านในรัศมี %d ช่องจ่ายภาษีเพิ่ม 15%% และช่วยดัชนีสิ่งแวดล้อม" % Defs.PARK_R)
-	elif Defs.is_road(t):
-		_toast("%s: ปริมาณรถ %d/%d  ความเร็ว x%.1f%s" % [Defs.INFO[t]["name"], city.traffic[i], Defs.road_cap(t), Defs.road_speed(t),
-			"  (ไม่มีทางเข้าออกตรงจากอาคาร ต้องต่อผ่านถนนอื่น)" if t == Defs.EXPRESSWAY else ""])
-	elif city.is_consumer(t):
-		var bad := []
-		if not city.road_ok[i]: bad.append("ไม่ติดถนน")
-		else:
-			if not city.power_ok[i]: bad.append("ไม่มีไฟ (ต่อตู้ไฟด้วยสายใต้ดินถึงโรงไฟฟ้า/กำลังผลิตไม่พอ)")
-			if not city.water_ok[i]: bad.append("ไม่มีน้ำ (ต่อท่อถึงปั๊มน้ำ/กำลังผลิตไม่พอ)")
-			if not city.waste_ok[i]: bad.append("ไม่มีที่ทิ้งขยะ")
-		var ok_txt := "ทำงานปกติ"
-		if city.by_metro[i] == 1: ok_txt += " (ใช้รถไฟ)"
-		elif city.by_metro[i] == 2: ok_txt += " (ใช้รถไฟแม่เหล็ก)"
-		elif city.by_metro[i] == 3: ok_txt += " (ใช้ยานอวกาศรับส่ง)"
-		if t == Defs.FARM:
-			ok_txt += " สัตว์ %d/%d ตัว (เพาะพันธุ์เองตามทุ่งหญ้า)" % [int(city.herd.get(i, 0)), int(city.herd_cap(i))]
-		elif city.is_producer(t):
-			ok_txt += " ผลิต%s %.1f หน่วย/รอบ (ต้องมีถนนต่อถึงร้านค้า/ศูนย์ส่งออก)" % [Defs.GOODS_NAMES[Defs.COMMODITY[t]], city._producer_output(i)[1]]
-		elif t == Defs.EXPORT or t == Defs.PORT:
-			ok_txt += " ส่งออกได้ %d หน่วย/รอบ" % int(Defs.INFO[t]["export_cap"])
-		if city.road_ok[i] and city.water_ok[i] and not city.sewage_ok[i]:
-			ok_txt += " | น้ำเสียยังไม่ถูกบำบัด (ต้องมีท่อน้ำเสียต่อถึงโรงบำบัด)"
-		var shown_name := str(Defs.INFO[t]["name"])
-		if t == Defs.SHOP:
-			shown_name = Defs.SHOP_KINDS[Defs.shop_variant(_mesh_seed(t, i))]
-		if city.lv(i) > 1 and Defs.upgradable(t):
-			shown_name += " (ระดับ %d)" % city.lv(i)
-		_toast("%s: %s" % [shown_name, ok_txt if bad.is_empty() else ", ".join(bad)])
 	else:
-		_toast(Defs.INFO[t]["name"])
+		_open_bldg_stat(i)
+		return
 
 
 # ---------------------------------------------------------------- สร้างวัตถุ 3D
@@ -3602,16 +4113,28 @@ func _spawn(t: int, i: int) -> void:
 			an.visible = false
 			mi.add_child(an)
 	if city.is_consumer(t):
-		var keys := ["road", "power", "water", "waste"]
+		var keys := ["road", "power", "water", "waste", "sewage", "comm"]
+		if not mesh_cache.has("_w_inner"):
+			var ib := BoxMesh.new()
+			ib.size = Vector3(0.115, 0.115, 0.115)
+			mesh_cache["_w_inner"] = ib
+			var ob := BoxMesh.new()
+			ob.size = Vector3(0.152, 0.152, 0.152)
+			mesh_cache["_w_outer"] = ob
+		var border_mat: Material = warn_mats["_border"]
 		for k in keys.size():
 			var w := _mi()
-			var b := BoxMesh.new()
-			b.size = Vector3(0.13, 0.13, 0.13)
-			w.mesh = b
+			w.mesh = mesh_cache["_w_inner"]
 			w.material_override = warn_mats[keys[k]]
+			w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			w.name = "w_" + keys[k]
-			w.position = Vector3(-0.3 + 0.2 * k, 1.05, 0)
+			w.position = Vector3(-0.375 + 0.15 * k, 1.22, 0)
 			w.visible = false
+			var frame := _mi()
+			frame.mesh = mesh_cache["_w_outer"]
+			frame.material_override = border_mat
+			frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			w.add_child(frame)
 			mi.add_child(w)
 
 
@@ -3649,6 +4172,8 @@ func _refresh() -> void:
 			n.get_node("w_power").visible = has_road and not city.power_ok[i]
 			n.get_node("w_water").visible = has_road and not city.water_ok[i]
 			n.get_node("w_waste").visible = has_road and not city.waste_ok[i]
+			n.get_node("w_sewage").visible = has_road and not city.sewage_ok[i]
+			n.get_node("w_comm").visible = has_road and city.is_unlocked(Defs.FIBER) and not city.comm_ok[i]
 			# ตึกที่ไม่ทำงาน (ไฟดับ/ไม่มีน้ำ ฯลฯ) หน้าต่างจะมืดตอนกลางคืน
 			if (n as MeshInstance3D).mesh.get_surface_count() > 1:
 				(n as MeshInstance3D).set_surface_override_material(1, window_on if city.active[i] else window_off)
@@ -3810,69 +4335,202 @@ func _rebuild_cables() -> void:
 
 func _refresh_text() -> void:
 	var s := city.stats
-	var hrs := day_t * 24.0
-	var L: Array = []
-	L.append(Lang.t("Money: %s", "เงิน: %s") % (Lang.t("Unlimited", "ไม่จำกัด") if city.sandbox else str(int(city.money))))
-	L.append(Lang.t("Income/tick: %+d", "รายได้ต่อรอบ: %+d") % int(s.get("income", 0)))
-	L.append(Lang.t("Population: %d", "ประชากร: %d") % int(s.get("pop", 0)))
-	L.append(Lang.t("Time: %02d:%02d", "เวลา: %02d:%02d") % [int(hrs), int(fposmod(hrs, 1.0) * 60.0)])
-	L.append(Lang.t("Power: %d / %d", "ไฟฟ้า: %d / %d") % [int(s.get("pw_dem", 0)), int(s.get("pw_cap", 0))])
-	L.append(Lang.t("Water: %d / %d", "น้ำประปา: %d / %d") % [int(s.get("wt_dem", 0)), int(s.get("wt_cap", 0))])
-	L.append(Lang.t("Waste: %d / %d", "ขยะ: %d / %d") % [int(s.get("ws_dem", 0)), int(s.get("ws_cap", 0))])
-	L.append(Lang.t("Sewage: %d / %d", "น้ำเสีย: %d / %d") % [int(s.get("sew_dem", 0)), int(s.get("sew_cap", 0))])
-	L.append(Lang.t("Congestion: %d%%", "รถติด: %d%%") % int(float(s.get("cong", 0.0)) * 100.0))
-	L.append(Lang.t("Metro: %d / %d", "รถไฟ: %d / %d") % [int(s.get("metro", 0)), int(s.get("metro_cap", 0))])
-	L.append(Lang.t("Maglev: %d / %d", "รถไฟแม่เหล็ก: %d / %d") % [int(s.get("maglev", 0)), int(s.get("maglev_cap", 0))])
-	L.append(Lang.t("Shuttles: %d / %d", "ยานอวกาศรับส่ง: %d / %d") % [int(s.get("shuttle", 0)), int(s.get("shuttle_cap", 0))])
-	L.append(Lang.t("Retail Income: +%d", "รายได้ค้าปลีก: +%d") % int(s.get("retail", 0)))
-	L.append(Lang.t("Export Income: +%d", "รายได้ส่งออก: +%d") % int(s.get("export", 0)))
-	L.append(Lang.t("Wholesale Income: +%d", "รายได้ขายส่ง: +%d") % int(s.get("dump", 0)))
-	L.append(Lang.t("Tourism Income: +%d", "รายได้ท่องเที่ยว: +%d") % int(s.get("tourism", 0)))
-	L.append(Lang.t("Satisfaction: %d / 100", "ความพึงพอใจ: %d / 100") % int(s.get("sat", 60.0)))
-	L.append(Lang.t("Tax (Res/Com/Ind): %d%% / %d%% / %d%%", "ภาษี อยู่อาศัย/การค้า/อุตสาหกรรม: %d%% / %d%% / %d%%") % [city.tax_res, city.tax_com, city.tax_ind])
-	L.append(Lang.t("Budget (Edu/Safety/Env): %d%% / %d%% / %d%%", "งบ การศึกษา/ปลอดภัย/สิ่งแวดล้อม: %d%% / %d%% / %d%%") % [city.bud_edu, city.bud_safe, city.bud_env])
-	L.append(Lang.t("Debt: $%d", "เงินกู้ค้างชำระ: $%d") % int(city.debt))
-	L.append(Lang.t("Clean Energy: %d%%", "พลังงานสะอาด: %d%%") % int(float(s.get("clean", 0.0)) * 100.0))
-	L.append(Lang.t("Eco Index: %d / 100", "ดัชนีสิ่งแวดล้อม: %d / 100") % int(s.get("eco", 0.0)))
-	L.append(Lang.t("Skill: %d", "ทักษะประชากร: %d") % int(s.get("skill", 0.0)))
-	if int(s.get("towers", 0)) > 0:
-		L.append(Lang.t("Phone Signal: %d%%  (%d subs · %d/%d online)", "สัญญาณโทรศัพท์: %d%%  (สมาชิก %d คน · เสา/สถานี %d ออนไลน์ %d)") % [int(float(s.get("signal", 0.0)) * 100.0), int(s.get("subs", 0)), int(s.get("online", 0)) if not Lang.is_th() else int(s.get("towers", 0)), int(s.get("towers", 0)) if not Lang.is_th() else int(s.get("online", 0))])
-		L.append(Lang.t("Telco Revenue: +%d", "รายได้ค่าบริการโทรศัพท์: +%d") % int(s.get("telco_rev", 0)))
-	if int(s.get("fiber_n", 0)) > 0:
-		L.append(Lang.t("Comm Modules: %d  ·  Cables: %d", "โมดูลสื่อสาร: %d ตู้  ·  สายใต้ดิน: %d เส้น") % [int(s.get("fiber_n", 0)), int(s.get("wires", 0))])
 	_update_locks()
 	_update_tracker()
-	if int(s.get("ins", 0)) > 0 and not city.sandbox:
-		L.append(Lang.t("Insurance: %s", "ประกัน: %s") % Defs.INSURANCE[int(s["ins"])]["name"])
-		L.append(Lang.t("Premium: $%d/tick (-%d%%)", "เบี้ยประกัน: $%d ต่อรอบ (ลด %d%%)") % [int(s.get("premium", 0)), int(float(s.get("disc", 0.0)) * 100.0)])
-		L.append(Lang.t("Claims Paid: $%d", "เคลมแล้ว: $%d") % int(s.get("claims", 0)))
-		if int(s.get("ins_wait", 0)) > 0:
-			L.append(Lang.t("Waiting Period: %d ticks", "รอประกันมีผล: %d รอบ") % int(s["ins_wait"]))
 	if ins_btn != null:
 		ins_btn.text = Lang.t("Insurance: —", "ประกัน: —") if city.sandbox else (Lang.t("Insurance: ", "ประกัน: ") + Defs.INSURANCE[int(s.get("ins", 0))]["name"])
-	var fxd: Dictionary = s.get("fx", {})
-	for k in fxd:
-		L.append(Lang.t("%s: %ds left", "%s: เหลือ %d วินาที") % [Defs.WEIRD_FX_NAMES.get(k, k), int(fxd[k]) * int(Defs.TICK_SECONDS)])
-	if int(s.get("ruin_n", 0)) > 0:
-		L.append(Lang.t("Ruins: %d", "ซากอาคาร: %d หลัง") % int(s.get("ruin_n", 0)))
-		L.append(Lang.t("Repair Cost: $%d", "ค่าซ่อมทั้งหมด: $%d") % int(s.get("ruin_cost", 0)))
-	if int(s.get("fires", 0)) > 0:
-		L.append(Lang.t("Fires: %d", "ไฟไหม้: %d จุด") % int(s.get("fires", 0)))
-	if int(s.get("floods", 0)) > 0:
-		L.append(Lang.t("Floods: %d", "น้ำท่วม: %d หลัง") % int(s.get("floods", 0)))
-	if int(s.get("spill", 0)) > 0:
-		L.append(Lang.t("Oil Spills: %d", "น้ำมันรั่ว: %d") % int(s.get("spill", 0)))
-	var line := "\n".join(L)
-	stats_label.text = line
 	_update_chips()
-	var eco: float = s.get("eco", 0.0)
-	eco_bar.value = eco
-	eco_bar.modulate = Color(1.0, 0.4, 0.3).lerp(Color(0.35, 1.0, 0.45), eco / 100.0)
+	if detail_root != null and detail_root.visible:
+		var eco: float = clampf(float(s.get("eco", 0.0)), 0.0, 100.0)
+		if eco_bar != null:
+			eco_bar.value = eco
+			_set_bar_color(eco_bar, Color("#ff6b5e").lerp(Color("#6de39b"), eco / 100.0))
+		_refresh_details()
 	if budget_root != null and budget_root.visible:
 		_refresh_budget()
 	toast_panel.visible = msg_t > 0.0
 	toast_label.text = msg
 
+
+func _set_bar_color(bar: ProgressBar, col: Color) -> void:
+	UIH.set_bar_color(bar, col)
+
+
+func _gfx_label() -> String:
+	match gfx_quality:
+		0: return Lang.t("Graphics: Low", "กราฟิก: ต่ำ")
+		1: return Lang.t("Graphics: Med", "กราฟิก: กลาง")
+		_: return Lang.t("Graphics: High", "กราฟิก: สูง")
+
+
+func _load_gfx_cfg() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(GFX_CFG) == OK:
+		gfx_quality = clampi(int(cf.get_value("gfx", "quality", 2)), 0, 2)
+	_apply_gfx_quality()
+
+
+func _save_gfx_cfg() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("gfx", "quality", gfx_quality)
+	cf.save(GFX_CFG)
+
+
+func _apply_gfx_quality() -> void:
+	var vp := get_viewport()
+	if vp != null:
+		match gfx_quality:
+			0: vp.scaling_3d_scale = 0.75
+			1: vp.scaling_3d_scale = 0.88
+			_: vp.scaling_3d_scale = 1.0
+	if sun != null:
+		sun.shadow_enabled = gfx_quality >= 1
+	if cloud_mmi != null:
+		cloud_mmi.visible = gfx_quality >= 1
+	if gfx_btn != null:
+		gfx_btn.text = _gfx_label()
+
+
+func _cycle_gfx_quality() -> void:
+	gfx_quality = (gfx_quality + 1) % 3
+	_save_gfx_cfg()
+	_apply_gfx_quality()
+	_play("click")
+
+
+func _quit_game() -> void:
+	_play("click")
+	if not in_menu and current_slot >= 1:
+		_save_game(true)
+	get_tree().quit()
+
+
+func _fmt_num(n: int) -> String:
+	return UIH.fmt_num(n)
+
+
+func _refresh_details() -> void:
+	if det_ui.is_empty():
+		return
+	var s := city.stats
+	var hrs := day_t * 24.0
+	var th := Lang.is_th()
+	var reg_name: String = Regions.r_name(city.region, th)
+	(det_ui["subtitle"] as Label).text = "%s  ·  %02d:%02d" % [reg_name, int(hrs), int(fposmod(hrs, 1.0) * 60.0)]
+
+	# Hero KPI cards
+	var inc := int(s.get("income", 0))
+	(det_ui["kpi_money"] as Label).text = Lang.t("Unlimited", "ไม่จำกัด") if city.sandbox else ("$" + _fmt_num(int(city.money)))
+	var inc_lbl := det_ui["kpi_money_sub"] as Label
+	inc_lbl.text = Lang.t("Income %+d/tick", "รายได้ %+d/รอบ") % inc
+	inc_lbl.add_theme_color_override("font_color", Color("#6de39b") if inc >= 0 else Color("#ff7a6b"))
+
+	(det_ui["kpi_pop"] as Label).text = _fmt_num(int(s.get("pop", 0)))
+	(det_ui["kpi_pop_sub"] as Label).text = Lang.t("Skill: %d", "ทักษะ: %d") % int(s.get("skill", 0.0))
+
+	var sat := clampf(float(s.get("sat", 60.0)), 0.0, 100.0)
+	var sat_col := Color("#ff6b5e").lerp(Color("#6de39b"), sat / 100.0)
+	var sat_lbl := det_ui["kpi_sat"] as Label
+	sat_lbl.text = "%d / 100" % int(sat)
+	sat_lbl.add_theme_color_override("font_color", sat_col)
+	var sat_bar := det_ui["sat_bar"] as ProgressBar
+	sat_bar.value = sat
+	_set_bar_color(sat_bar, sat_col)
+
+	var eco := clampf(float(s.get("eco", 0.0)), 0.0, 100.0)
+	var eco_col := Color("#ff6b5e").lerp(Color("#6de39b"), eco / 100.0)
+	var eco_lbl := det_ui["kpi_eco"] as Label
+	eco_lbl.text = "%d / 100" % int(eco)
+	eco_lbl.add_theme_color_override("font_color", eco_col)
+	(det_ui["kpi_eco_sub"] as Label).text = Lang.t("Clean Energy: %d%%", "พลังงานสะอาด: %d%%") % int(float(s.get("clean", 0.0)) * 100.0)
+
+	# Utilities & traffic bars
+	var util_defs := [
+		["pw", "pw_dem", "pw_cap", Color("#f2c14e")],
+		["wt", "wt_dem", "wt_cap", Color("#4faee8")],
+		["ws", "ws_dem", "ws_cap", Color("#a3d165")],
+		["sew", "sew_dem", "sew_cap", Color("#c99363")],
+	]
+	for u in util_defs:
+		var dem := int(s.get(u[1], 0))
+		var cap := int(s.get(u[2], 0))
+		var ratio := (float(dem) / float(max(cap, 1))) * 100.0 if dem > 0 else 0.0
+		var bar := det_ui[u[0] + "_bar"] as ProgressBar
+		bar.value = clampf(ratio, 0.0, 100.0)
+		var over := (cap <= 0 and dem > 0) or dem > cap
+		var base_col: Color = u[3]
+		_set_bar_color(bar, Color("#ff6b5e") if over else base_col)
+		var vlbl := det_ui[u[0] + "_val"] as Label
+		vlbl.text = "%d / %d" % [dem, cap]
+		vlbl.add_theme_color_override("font_color", Color("#ff8a7e") if over else Color("#eaf1fa"))
+
+	var cong := clampf(float(s.get("cong", 0.0)) * 100.0, 0.0, 100.0)
+	var cong_col := Color("#6de39b").lerp(Color("#ff6b5e"), cong / 100.0)
+	(det_ui["cong_bar"] as ProgressBar).value = cong
+	_set_bar_color(det_ui["cong_bar"] as ProgressBar, cong_col)
+	var cong_lbl := det_ui["cong_val"] as Label
+	cong_lbl.text = "%d%%" % int(cong)
+	cong_lbl.add_theme_color_override("font_color", cong_col)
+
+	# Economy & fiscal
+	(det_ui["rev_retail"] as Label).text = "+%s" % _fmt_num(int(s.get("retail", 0)))
+	(det_ui["rev_export"] as Label).text = "+%s" % _fmt_num(int(s.get("export", 0)))
+	(det_ui["rev_dump"] as Label).text = "+%s" % _fmt_num(int(s.get("dump", 0)))
+	(det_ui["rev_tour"] as Label).text = "+%s" % _fmt_num(int(s.get("tourism", 0)))
+	var debt_lbl := det_ui["debt_val"] as Label
+	debt_lbl.text = "$" + _fmt_num(int(city.debt))
+	debt_lbl.add_theme_color_override("font_color", Color("#ff7a6b") if city.debt > 0.0 else Color("#9ab0c7"))
+	(det_ui["tax_val"] as Label).text = "%d%% / %d%% / %d%%" % [city.tax_res, city.tax_com, city.tax_ind]
+	(det_ui["bud_val"] as Label).text = "%d%% / %d%% / %d%%" % [city.bud_edu, city.bud_safe, city.bud_env]
+
+	# Transit & environment
+	(det_ui["tr_metro"] as Label).text = "%d / %d" % [int(s.get("metro", 0)), int(s.get("metro_cap", 0))]
+	(det_ui["tr_maglev"] as Label).text = "%d / %d" % [int(s.get("maglev", 0)), int(s.get("maglev_cap", 0))]
+	(det_ui["tr_shuttle"] as Label).text = "%d / %d" % [int(s.get("shuttle", 0)), int(s.get("shuttle_cap", 0))]
+	var clean_pct := clampf(float(s.get("clean", 0.0)) * 100.0, 0.0, 100.0)
+	(det_ui["clean_val"] as Label).text = "%d%%" % int(clean_pct)
+	(det_ui["clean_bar"] as ProgressBar).value = clean_pct
+	_set_bar_color(det_ui["clean_bar"] as ProgressBar, Color("#52d1a0"))
+	(det_ui["eco_row_val"] as Label).text = "%d / 100" % int(eco)
+
+	# Telecom & insurance
+	var tc_lines: Array[String] = []
+	if int(s.get("towers", 0)) > 0:
+		tc_lines.append(Lang.t("Phone Signal: %d%%  (%d subs · %d/%d online)", "สัญญาณโทรศัพท์: %d%%  (สมาชิก %d · %d/%d ออนไลน์)") % [int(float(s.get("signal", 0.0)) * 100.0), int(s.get("subs", 0)), int(s.get("online", 0)), int(s.get("towers", 0))])
+		tc_lines.append(Lang.t("Telco Revenue: +%d/tick", "รายได้โทรคมนาคม: +%d/รอบ") % int(s.get("telco_rev", 0)))
+	if int(s.get("fiber_n", 0)) > 0:
+		tc_lines.append(Lang.t("Comm Modules: %d  ·  Cables: %d", "โมดูลสื่อสาร: %d ตู้  ·  สายใต้ดิน: %d เส้น") % [int(s.get("fiber_n", 0)), int(s.get("wires", 0))])
+	if int(s.get("ins", 0)) > 0 and not city.sandbox:
+		tc_lines.append(Lang.t("Insurance: %s", "ประกัน: %s") % Defs.INSURANCE[int(s["ins"])]["name"])
+		tc_lines.append(Lang.t("Premium: $%d/tick (-%d%%)", "เบี้ยประกัน: $%d/รอบ (ลด %d%%)") % [int(s.get("premium", 0)), int(float(s.get("disc", 0.0)) * 100.0)])
+		tc_lines.append(Lang.t("Claims Paid: $%d", "เคลมแล้ว: $%d") % int(s.get("claims", 0)))
+		if int(s.get("ins_wait", 0)) > 0:
+			tc_lines.append(Lang.t("Waiting Period: %d ticks", "รอประกันมีผล: %d รอบ") % int(s["ins_wait"]))
+	var tc_lbl := det_ui["extra_lbl"] as Label
+	if tc_lines.is_empty():
+		tc_lbl.text = Lang.t("No active telecom towers or insurance plan.", "ยังไม่มีเสาสัญญาณหรือแผนประกันที่ใช้งาน")
+		tc_lbl.add_theme_color_override("font_color", Color("#7f94ad"))
+	else:
+		tc_lbl.text = "\n".join(tc_lines)
+		tc_lbl.add_theme_color_override("font_color", Color("#d8e6f5"))
+
+	# Alerts & active effects banner
+	var alerts: Array[String] = []
+	var fxd: Dictionary = s.get("fx", {})
+	for k in fxd:
+		alerts.append(Lang.t("✦ %s: %ds left", "✦ %s: เหลือ %d วินาที") % [Defs.WEIRD_FX_NAMES.get(k, k), int(fxd[k]) * int(Defs.TICK_SECONDS)])
+	if int(s.get("ruin_n", 0)) > 0:
+		alerts.append(Lang.t("▲ Ruins: %d ($%d)", "▲ ซากอาคาร: %d หลัง ($%d)") % [int(s.get("ruin_n", 0)), int(s.get("ruin_cost", 0))])
+	if int(s.get("fires", 0)) > 0:
+		alerts.append(Lang.t("▲ Fires: %d", "▲ ไฟไหม้: %d จุด") % int(s.get("fires", 0)))
+	if int(s.get("floods", 0)) > 0:
+		alerts.append(Lang.t("▲ Floods: %d", "▲ น้ำท่วม: %d หลัง") % int(s.get("floods", 0)))
+	if int(s.get("spill", 0)) > 0:
+		alerts.append(Lang.t("▲ Oil Spills: %d", "▲ น้ำมันรั่ว: %d จุด") % int(s.get("spill", 0)))
+	var alert_card := det_ui["alert_card"] as PanelContainer
+	alert_card.visible = not alerts.is_empty()
+	if not alerts.is_empty():
+		(det_ui["alert_lbl"] as Label).text = "   ·   ".join(alerts)
 
 func _toast(m: String) -> void:
 	msg = m
@@ -3889,6 +4547,11 @@ func _process(delta: float) -> void:
 		tool_sc.scroll_horizontal += int(tdrag_vel)
 		tdrag_vel *= 0.92
 	if in_menu:
+		if globe_pivot != null:
+			if not globe_dragging:
+				globe_yaw = lerp_angle(globe_yaw, globe_target_yaw, minf(1.0, delta * 5.0))
+				globe_pitch = lerpf(globe_pitch, globe_target_pitch, minf(1.0, delta * 5.0))
+			globe_pivot.rotation = Vector3(globe_pitch, globe_yaw, 0.0)
 		yaw += delta * 0.08
 		_update_cam()
 		day_t = fposmod(day_t + delta / DAY_LEN, 1.0)
@@ -4033,6 +4696,10 @@ func _set_layer(k: int) -> void:
 	last_cell = Vector2i(-1, -1)
 	_apply_layer_view()
 	_update_daynight()
+	if layer_drawer != null:
+		layer_drawer.visible = false
+	if layer_toggle_btn != null:
+		layer_toggle_btn.text = Lang.layer_name(int(k)) + " ▾"
 	_play("layer_up" if going_up else "layer_down")
 	_toast(Lang.t("Layer: ", "ชั้น: ") + Lang.layer_name(int(k)))
 
@@ -4049,6 +4716,15 @@ func _set_tool(t: int) -> void:
 		cursor.visible = false
 		return
 	cur_tool = t
+	if cat_drawer != null and (t == Defs.BULLDOZE or t == Defs.PAN):
+		cat_drawer.visible = false
+	if tool_sc != null:
+		tool_sc.visible = (t != Defs.PAN and t != Defs.BULLDOZE)
+	if bar_spacer != null and tool_sc != null:
+		bar_spacer.visible = not tool_sc.visible
+	if cat_toggle_btn != null and cat_toggle_btn.has_meta("nl"):
+		var ltxt := Lang.t("Bulldoze", "รื้อ") if t == Defs.BULLDOZE else (Lang.cat_name(CATEGORIES[cur_cat][0]) if (cur_cat >= 0 and cur_cat < CATEGORIES.size()) else Lang.t("Build", "ก่อสร้าง"))
+		(cat_toggle_btn.get_meta("nl") as Label).text = ltxt
 	if (Defs.is_sub(t) or _is_wire(t)) and not sub_view:   # วางท่อ/ราง/สายใต้ดิน: เปิดโหมดมองใต้ผิวให้เอง
 		sub_view = true
 		_apply_sub_view()
@@ -4115,6 +4791,17 @@ func _big_button(text: String, size: Vector2, fs: int) -> Button:
 func _set_category(ci: int) -> void:
 	cur_cat = ci
 	_refresh_toolbar()
+	if cat_drawer != null:
+		cat_drawer.visible = false
+	if tool_sc != null:
+		tool_sc.visible = true
+	if bar_spacer != null:
+		bar_spacer.visible = false
+	if cat_toggle_btn != null and ci >= 0 and ci < CATEGORIES.size():
+		if cat_toggle_btn.has_meta("nl"):
+			(cat_toggle_btn.get_meta("nl") as Label).text = Lang.cat_name(CATEGORIES[ci][0])
+		else:
+			cat_toggle_btn.text = Lang.cat_name(CATEGORIES[ci][0])
 	if tool_sc != null:
 		tdrag_vel = 0.0
 		tool_sc.scroll_horizontal = 0
@@ -4139,6 +4826,11 @@ func _refresh_toolbar() -> void:
 	if not cat_ok and first_ok >= 0:
 		cur_cat = first_ok
 		(cat_tabs[cur_cat] as Button).button_pressed = true
+	if cat_toggle_btn != null and cur_cat >= 0 and cur_cat < CATEGORIES.size():
+		if cat_toggle_btn.has_meta("nl"):
+			(cat_toggle_btn.get_meta("nl") as Label).text = Lang.cat_name(CATEGORIES[cur_cat][0])
+		else:
+			cat_toggle_btn.text = Lang.cat_name(CATEGORIES[cur_cat][0])
 	for j in cat_btns:
 		for k in cat_btns[j].size():
 			var t: int = CATEGORIES[j][1][k]
@@ -4246,13 +4938,25 @@ class IconDraw extends Control:
 					var a := -PI * 0.5 + TAU * float(k) / 10.0
 					pts.append(o + Vector2(0.5 + cos(a) * r, 0.54 + sin(a) * r) * s)
 				draw_colored_polygon(pts, col)
+			"build":
+				# Hammer handle (diagonal)
+				var bh0 := o + Vector2(0.20, 0.80) * s
+				var bh1 := o + Vector2(0.62, 0.38) * s
+				draw_line(bh0, bh1, col, s * 0.13, true)
+				draw_circle(bh0, s * 0.065, col)
+				# Hammer head (angled bar)
+				draw_colored_polygon(_pts(o, s, [[0.44, 0.24], [0.58, 0.10], [0.88, 0.40], [0.74, 0.54]]), col)
+				draw_colored_polygon(_pts(o, s, [[0.46, 0.22], [0.56, 0.12], [0.72, 0.28], [0.62, 0.38]]), col.lightened(0.22))
 			"pan":
-				draw_line(o + Vector2(0.5, 0.14) * s, o + Vector2(0.5, 0.86) * s, col, s * 0.08)
-				draw_line(o + Vector2(0.14, 0.5) * s, o + Vector2(0.86, 0.5) * s, col, s * 0.08)
-				draw_colored_polygon(_pts(o, s, [[0.5, 0.0], [0.38, 0.2], [0.62, 0.2]]), col)
-				draw_colored_polygon(_pts(o, s, [[0.5, 1.0], [0.38, 0.8], [0.62, 0.8]]), col)
-				draw_colored_polygon(_pts(o, s, [[0.0, 0.5], [0.2, 0.38], [0.2, 0.62]]), col)
-				draw_colored_polygon(_pts(o, s, [[1.0, 0.5], [0.8, 0.38], [0.8, 0.62]]), col)
+				var lc := o + Vector2(0.42, 0.42) * s
+				var lr := s * 0.25
+				draw_circle(lc, lr, Color(col.r, col.g, col.b, 0.16))
+				draw_arc(lc, lr, 0.0, TAU, 32, col, s * 0.09, true)
+				draw_arc(lc, lr * 0.60, PI * 1.1, PI * 1.55, 10, Color(1, 1, 1, 0.45), s * 0.045, true)
+				var h0 := o + Vector2(0.60, 0.60) * s
+				var h1 := o + Vector2(0.84, 0.84) * s
+				draw_line(h0, h1, col, s * 0.11, true)
+				draw_circle(h1, s * 0.055, col)
 			"upgrade":
 				draw_colored_polygon(_pts(o, s, [[0.5, 0.04], [0.92, 0.5], [0.66, 0.5], [0.66, 0.96], [0.34, 0.96], [0.34, 0.5], [0.08, 0.5]]), col)
 				draw_colored_polygon(_pts(o, s, [[0.5, 0.18], [0.72, 0.42], [0.28, 0.42]]), col.lightened(0.35))
@@ -4364,6 +5068,7 @@ func _make_modal(w: float, h: float) -> Array:
 	ps.set_content_margin_all(14)
 	pc.add_theme_stylebox_override("panel", ps)
 	root.add_child(pc)
+	modal_pcs.append([pc, w, h])
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	pc.add_child(v)
@@ -4372,6 +5077,7 @@ func _make_modal(w: float, h: float) -> Array:
 
 func _show_modal(root: Control) -> void:
 	_play("click")
+	_scale_fonts_in(root, modal_font_scale)
 	quest_open = true
 	touches.clear()
 	pinching = false
@@ -4558,21 +5264,21 @@ func _set_tool_text(b: Button, name_t: String, price_t: String) -> void:
 	if b.has_meta("nl"):
 		(b.get_meta("nl") as Label).text = name_t
 		(b.get_meta("pl") as Label).text = price_t
+		if b.has_meta("prow"):
+			var pic_vis: bool = b.has_meta("pic") and (b.get_meta("pic") as Control).visible
+			(b.get_meta("prow") as Control).visible = (price_t != "") or pic_vis
 	else:
 		b.text = name_t + "\n" + price_t
 
 
 func _tool_button(t: int, name_t: String, price_t: String, kind: String, group: ButtonGroup) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(142, 124)
+	b.custom_minimum_size = Vector2(142, 138)
 	b.toggle_mode = true
 	b.button_group = group
 	b.pressed.connect(_set_tool.bind(t))
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.18, 0.42, 0.34, 0.95)
-	sb.set_border_width_all(4)
-	sb.border_color = Color("#ffd98a")
-	sb.set_corner_radius_all(6)
+	UIH.style_btn(b, Color("#ffd98a"), 10, 6, 4)
+	var sb := UIH.hud_box(Color(0.16, 0.38, 0.32, 0.96), Color("#ffd98a"), 3, 10, 6, 4)
 	b.add_theme_stylebox_override("pressed", sb)
 	b.add_theme_stylebox_override("hover_pressed", sb)
 	var v := VBoxContainer.new()
@@ -4583,7 +5289,7 @@ func _tool_button(t: int, name_t: String, price_t: String, kind: String, group: 
 	b.add_child(v)
 	if kind != "":
 		var ic := IconDraw.new(kind, Color("#e8f0ff") if kind == "pan" else Color("#ffb04a"))
-		ic.custom_minimum_size = Vector2(64, 70)
+		ic.custom_minimum_size = Vector2(58, 58)
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(ic)
 	else:
@@ -4615,6 +5321,7 @@ func _tool_button(t: int, name_t: String, price_t: String, kind: String, group: 
 	prow.alignment = BoxContainer.ALIGNMENT_CENTER
 	prow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prow.add_theme_constant_override("separation", 4)
+	prow.visible = (price_t != "")
 	var pic := IconDraw.new("pop", Color("#e8f0ff"))
 	pic.custom_minimum_size = Vector2(24, 24)
 	pic.visible = false
@@ -4631,6 +5338,7 @@ func _tool_button(t: int, name_t: String, price_t: String, kind: String, group: 
 	lic.visible = false
 	b.set_meta("lock", lic)
 	b.set_meta("pic", pic)
+	b.set_meta("prow", prow)
 	b.set_meta("nl", nl)
 	b.set_meta("pl", pl)
 	tool_btns[t] = b
@@ -4759,82 +5467,420 @@ func _apply_thumb_layer() -> void:
 			(r as TextureRect).texture = thumbs[t]
 
 
+func _det_card_box(bg: Color, border: Color, top_border: int = 0) -> StyleBoxFlat:
+	return UIH.card_box(bg, border, top_border)
+
+
+func _det_make_bar(h: float = 10.0) -> ProgressBar:
+	return UIH.make_bar(h)
+
+
+func _det_kv_row(parent: VBoxContainer, label_txt: String, val_key: String, val_col: Color = Color("#eaf1fa")) -> void:
+	var hb := HBoxContainer.new()
+	parent.add_child(hb)
+	var k := Label.new()
+	k.text = label_txt
+	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	k.add_theme_font_size_override("font_size", 17)
+	k.add_theme_color_override("font_color", Color("#a9bdd4"))
+	hb.add_child(k)
+	var val := Label.new()
+	val.text = "-"
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 17)
+	val.add_theme_color_override("font_color", val_col)
+	hb.add_child(val)
+	det_ui[val_key] = val
+
+
+func _det_bar_row(parent: VBoxContainer, label_txt: String, key: String) -> void:
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 3)
+	parent.add_child(vb)
+	var hb := HBoxContainer.new()
+	vb.add_child(hb)
+	var k := Label.new()
+	k.text = label_txt
+	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	k.add_theme_font_size_override("font_size", 16)
+	k.add_theme_color_override("font_color", Color("#a9bdd4"))
+	hb.add_child(k)
+	var val := Label.new()
+	val.text = "0 / 0"
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 16)
+	val.add_theme_color_override("font_color", Color("#eaf1fa"))
+	hb.add_child(val)
+	var bar := _det_make_bar(9.0)
+	vb.add_child(bar)
+	det_ui[key + "_val"] = val
+	det_ui[key + "_bar"] = bar
+
+
+func _det_section_card(parent: GridContainer, title_txt: String, accent: Color) -> VBoxContainer:
+	var pc := PanelContainer.new()
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.add_theme_stylebox_override("panel", _det_card_box(Color(0.13, 0.17, 0.23, 0.94), Color(0.28, 0.36, 0.47, 0.65)))
+	parent.add_child(pc)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 7)
+	pc.add_child(vb)
+	var hdr := Label.new()
+	hdr.text = title_txt
+	hdr.add_theme_font_size_override("font_size", 18)
+	hdr.add_theme_color_override("font_color", accent)
+	vb.add_child(hdr)
+	var sep := ColorRect.new()
+	sep.color = Color(accent.r, accent.g, accent.b, 0.28)
+	sep.custom_minimum_size = Vector2(0, 2)
+	vb.add_child(sep)
+	return vb
+
+
 func _build_details() -> void:
-	var mv := _make_modal(900.0, 600.0)
+	det_ui.clear()
+	var mv := _make_modal(960.0, 650.0)
 	detail_root = mv[0]
 	var v: VBoxContainer = mv[1]
+	v.add_theme_constant_override("separation", 10)
+
+	# Header bar
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	v.add_child(header)
+	var title_vb := VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 1)
+	header.add_child(title_vb)
 	var title := Label.new()
 	title.text = Lang.t("City Details", "รายละเอียดเมือง")
-	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_color_override("font_color", Color("#ffd98a"))
-	v.add_child(title)
+	title_vb.add_child(title)
+	var subtitle := Label.new()
+	subtitle.text = "Coastal  ·  00:00"
+	subtitle.add_theme_font_size_override("font_size", 15)
+	subtitle.add_theme_color_override("font_color", Color("#9ab0c7"))
+	title_vb.add_child(subtitle)
+	det_ui["subtitle"] = subtitle
+	var bud_btn := _big_button(Lang.t("Budget / Tax", "งบประมาณ / ภาษี"), Vector2(180, 46), 18)
+	bud_btn.pressed.connect(func() -> void:
+		_hide_modal(detail_root)
+		_open_budget()
+	)
+	header.add_child(bud_btn)
+
+	# Scrollable dashboard body
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(860, 430)
+	sc.custom_minimum_size = Vector2(920, 488)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	var inner := VBoxContainer.new()
-	inner.custom_minimum_size = Vector2(840, 0)
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.custom_minimum_size = Vector2(905, 0)
+	inner.add_theme_constant_override("separation", 12)
 	sc.add_child(inner)
-	stats_label = Label.new()
-	stats_label.add_theme_font_size_override("font_size", 28)
-	stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	stats_label.custom_minimum_size = Vector2(840, 0)
-	inner.add_child(stats_label)
-	eco_bar = ProgressBar.new()
-	eco_bar.max_value = 100.0
-	eco_bar.show_percentage = false
-	eco_bar.custom_minimum_size = Vector2(840, 20)
-	inner.add_child(eco_bar)
-	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(860, 60), 28)
+
+	# Active alerts banner (visible only when needed)
+	var alert_card := PanelContainer.new()
+	alert_card.visible = false
+	alert_card.add_theme_stylebox_override("panel", _det_card_box(Color(0.28, 0.13, 0.14, 0.94), Color("#ff6b5e"), 3))
+	inner.add_child(alert_card)
+	var alert_lbl := Label.new()
+	alert_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	alert_lbl.add_theme_font_size_override("font_size", 16)
+	alert_lbl.add_theme_color_override("font_color", Color("#ffd5cf"))
+	alert_card.add_child(alert_lbl)
+	det_ui["alert_card"] = alert_card
+	det_ui["alert_lbl"] = alert_lbl
+
+	# Row 1: 4 Hero KPI cards
+	var kpi_row := HBoxContainer.new()
+	kpi_row.add_theme_constant_override("separation", 10)
+	inner.add_child(kpi_row)
+
+	var make_kpi := func(cap_txt: String, accent: Color, val_key: String, sub_key: String, with_bar: String = "") -> void:
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _det_card_box(Color(0.14, 0.18, 0.25, 0.96), accent, 3))
+		kpi_row.add_child(card)
+		var kv := VBoxContainer.new()
+		kv.add_theme_constant_override("separation", 4)
+		card.add_child(kv)
+		var cap := Label.new()
+		cap.text = cap_txt
+		cap.add_theme_font_size_override("font_size", 14)
+		cap.add_theme_color_override("font_color", Color("#9ab0c7"))
+		kv.add_child(cap)
+		var vlbl := Label.new()
+		vlbl.text = "-"
+		vlbl.add_theme_font_size_override("font_size", 24)
+		vlbl.add_theme_color_override("font_color", accent)
+		kv.add_child(vlbl)
+		det_ui[val_key] = vlbl
+		if with_bar != "":
+			var bar := _det_make_bar(8.0)
+			kv.add_child(bar)
+			det_ui[with_bar] = bar
+		else:
+			var sub := Label.new()
+			sub.text = ""
+			sub.add_theme_font_size_override("font_size", 13)
+			sub.add_theme_color_override("font_color", Color("#8fa6bf"))
+			kv.add_child(sub)
+			det_ui[sub_key] = sub
+
+	make_kpi.call(Lang.t("Treasury", "คลังเงิน"), Color("#ffd98a"), "kpi_money", "kpi_money_sub")
+	make_kpi.call(Lang.t("Population", "ประชากร"), Color("#7fd6cf"), "kpi_pop", "kpi_pop_sub")
+	make_kpi.call(Lang.t("Satisfaction", "ความพึงพอใจ"), Color("#6de39b"), "kpi_sat", "", "sat_bar")
+	make_kpi.call(Lang.t("Eco Index", "ดัชนีสิ่งแวดล้อม"), Color("#70e07f"), "kpi_eco", "kpi_eco_sub")
+
+	# Row 2: 2x2 Section Cards
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	inner.add_child(grid)
+
+	# Card 1: Utilities & Traffic
+	var c_util := _det_section_card(grid, Lang.t("Utilities & Traffic", "สาธารณูปโภคและการจราจร"), Color("#ffd98a"))
+	_det_bar_row(c_util, Lang.t("Power", "ไฟฟ้า"), "pw")
+	_det_bar_row(c_util, Lang.t("Water", "น้ำประปา"), "wt")
+	_det_bar_row(c_util, Lang.t("Waste", "ขยะ"), "ws")
+	_det_bar_row(c_util, Lang.t("Sewage", "น้ำเสีย"), "sew")
+	_det_bar_row(c_util, Lang.t("Congestion", "รถติด"), "cong")
+
+	# Card 2: Revenue & Fiscal
+	var c_eco := _det_section_card(grid, Lang.t("Revenue & Fiscal", "รายได้และการคลัง"), Color("#6de39b"))
+	_det_kv_row(c_eco, Lang.t("Retail Income", "รายได้ค้าปลีก"), "rev_retail", Color("#6de39b"))
+	_det_kv_row(c_eco, Lang.t("Export Income", "รายได้ส่งออก"), "rev_export", Color("#6de39b"))
+	_det_kv_row(c_eco, Lang.t("Wholesale Income", "รายได้ขายส่ง"), "rev_dump", Color("#6de39b"))
+	_det_kv_row(c_eco, Lang.t("Tourism Income", "รายได้ท่องเที่ยว"), "rev_tour", Color("#6de39b"))
+	_det_kv_row(c_eco, Lang.t("Debt", "เงินกู้ค้างชำระ"), "debt_val", Color("#ff7a6b"))
+	_det_kv_row(c_eco, Lang.t("Tax (Res/Com/Ind)", "ภาษี (บ้าน/ค้า/โรงงาน)"), "tax_val", Color("#ffd98a"))
+	_det_kv_row(c_eco, Lang.t("Budget (Edu/Safe/Env)", "งบ (ศึกษา/ปลอดภัย/สิ่งแวดล้อม)"), "bud_val", Color("#a9d6ff"))
+
+	# Card 3: Transit & Environment
+	var c_tr := _det_section_card(grid, Lang.t("Transit & Environment", "ขนส่งและสิ่งแวดล้อม"), Color("#7fd6cf"))
+	_det_kv_row(c_tr, Lang.t("Metro", "รถไฟ"), "tr_metro")
+	_det_kv_row(c_tr, Lang.t("Maglev", "รถไฟแม่เหล็ก"), "tr_maglev")
+	_det_kv_row(c_tr, Lang.t("Shuttles", "ยานอวกาศรับส่ง"), "tr_shuttle")
+	_det_bar_row(c_tr, Lang.t("Clean Energy", "พลังงานสะอาด"), "clean")
+	var eco_vb := VBoxContainer.new()
+	eco_vb.add_theme_constant_override("separation", 3)
+	c_tr.add_child(eco_vb)
+	var eco_hb := HBoxContainer.new()
+	eco_vb.add_child(eco_hb)
+	var eco_k := Label.new()
+	eco_k.text = Lang.t("Eco Index", "ดัชนีสิ่งแวดล้อม")
+	eco_k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	eco_k.add_theme_font_size_override("font_size", 16)
+	eco_k.add_theme_color_override("font_color", Color("#a9bdd4"))
+	eco_hb.add_child(eco_k)
+	var eco_rv := Label.new()
+	eco_rv.text = "0 / 100"
+	eco_rv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	eco_rv.add_theme_font_size_override("font_size", 16)
+	eco_rv.add_theme_color_override("font_color", Color("#eaf1fa"))
+	eco_hb.add_child(eco_rv)
+	det_ui["eco_row_val"] = eco_rv
+	eco_bar = _det_make_bar(9.0)
+	eco_vb.add_child(eco_bar)
+
+	# Card 4: Telecom & Insurance
+	var c_tc := _det_section_card(grid, Lang.t("Telecom & Insurance", "โทรคมนาคมและประกันภัย"), Color("#99c7ff"))
+	var extra_lbl := Label.new()
+	extra_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	extra_lbl.add_theme_font_size_override("font_size", 16)
+	extra_lbl.add_theme_color_override("font_color", Color("#7f94ad"))
+	extra_lbl.text = Lang.t("No active telecom towers or insurance plan.", "ยังไม่มีเสาสัญญาณหรือแผนประกันที่ใช้งาน")
+	c_tc.add_child(extra_lbl)
+	det_ui["extra_lbl"] = extra_lbl
+	var leg_grid := GridContainer.new()
+	leg_grid.columns = 3
+	leg_grid.add_theme_constant_override("h_separation", 12)
+	leg_grid.add_theme_constant_override("v_separation", 5)
+	c_tc.add_child(leg_grid)
+	var leg_items := [
+		[Color("#ff3b30"), Lang.t("Road", "ถนน")],
+		[Color("#ffd60a"), Lang.t("Power", "ไฟ")],
+		[Color("#0a84ff"), Lang.t("Water", "น้ำ")],
+		[Color("#8e5a2b"), Lang.t("Waste", "ขยะ")],
+		[Color("#38d9a9"), Lang.t("Sewage", "น้ำเสีย")],
+		[Color("#d96bff"), Lang.t("Comm (60+)", "สื่อสาร (60+)")],
+	]
+	for li in leg_items:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var sw := Panel.new()
+		sw.custom_minimum_size = Vector2(14, 14)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = li[0]
+		sb.border_color = Color("#121722")
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(3)
+		sw.add_theme_stylebox_override("panel", sb)
+		var lbl := Label.new()
+		lbl.text = str(li[1])
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.add_theme_color_override("font_color", Color("#d8e6f5"))
+		row.add_child(sw)
+		row.add_child(lbl)
+		leg_grid.add_child(row)
+	var dem_grid := GridContainer.new()
+	dem_grid.columns = 4
+	dem_grid.add_theme_constant_override("h_separation", 14)
+	dem_grid.add_theme_constant_override("v_separation", 3)
+	c_tc.add_child(dem_grid)
+	var make_dot_hdr := func(col: Color, txt: String) -> HBoxContainer:
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 4)
+		var d := Panel.new()
+		d.custom_minimum_size = Vector2(9, 9)
+		d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var dsb := StyleBoxFlat.new()
+		dsb.bg_color = col
+		dsb.set_corner_radius_all(2)
+		d.add_theme_stylebox_override("panel", dsb)
+		var hl := Label.new()
+		hl.text = txt
+		hl.add_theme_font_size_override("font_size", 12)
+		hl.add_theme_color_override("font_color", Color("#8fa6bf"))
+		hb.add_child(d)
+		hb.add_child(hl)
+		return hb
+	var h0 := Label.new()
+	h0.text = Lang.t("Building", "อาคาร")
+	h0.add_theme_font_size_override("font_size", 12)
+	h0.add_theme_color_override("font_color", Color("#8fa6bf"))
+	h0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dem_grid.add_child(h0)
+	dem_grid.add_child(make_dot_hdr.call(Color("#ffd60a"), Lang.t("Pow", "ไฟ")))
+	dem_grid.add_child(make_dot_hdr.call(Color("#0a84ff"), Lang.t("Wat", "น้ำ")))
+	dem_grid.add_child(make_dot_hdr.call(Color("#8e5a2b"), Lang.t("Was", "ขยะ")))
+	var dem_rows := [
+		[Lang.t("Factory", "โรงงาน"), "42", "22", "22"],
+		[Lang.t("Mall", "ห้าง"), "32", "16", "16"],
+		[Lang.t("Shop", "ร้าน"), "16", "10", "9"],
+		[Lang.t("House", "บ้าน"), "8", "6", "5"],
+	]
+	for dr in dem_rows:
+		for ci in 4:
+			var cl := Label.new()
+			cl.text = str(dr[ci])
+			cl.add_theme_font_size_override("font_size", 13)
+			cl.add_theme_color_override("font_color", Color("#d8e6f5") if ci == 0 else [Color.WHITE, Color("#ffe366"), Color("#70b8ff"), Color("#c9986b")][ci])
+			if ci == 0:
+				cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			else:
+				cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			dem_grid.add_child(cl)
+
+	# Bottom close button
+	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(920, 50), 22)
 	close.pressed.connect(_hide_modal.bind(detail_root))
 	v.add_child(close)
 
-
 func _build_menu_page() -> void:
-	var mv := _make_modal(920.0, 860.0)
+	var mv := _make_modal(920.0, 620.0)
 	menu_page = mv[0]
 	var v: VBoxContainer = mv[1]
+	v.add_theme_constant_override("separation", 10)
 	var title := Label.new()
 	title.text = Lang.t("Menu", "เมนู")
-	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color("#ffd98a"))
 	v.add_child(title)
 	menu_page_title = title
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	v.add_child(grid)
-	var add := func(text: String, f: Callable, close_after: bool) -> Button:
-		var b := _big_button(text, Vector2(285, 66), 24)
+
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs.custom_minimum_size = Vector2(890, 440)
+	var tab_bg := StyleBoxFlat.new()
+	tab_bg.bg_color = Color(0.12, 0.16, 0.22, 0.96)
+	tab_bg.border_color = Color(0.32, 0.42, 0.56, 0.65)
+	tab_bg.set_border_width_all(1)
+	tab_bg.set_corner_radius_all(10)
+	tab_bg.set_content_margin_all(16)
+	tabs.add_theme_stylebox_override("panel", tab_bg)
+	var t_sel := StyleBoxFlat.new()
+	t_sel.bg_color = Color(0.18, 0.24, 0.34, 1.0)
+	t_sel.border_color = Color("#ffd98a")
+	t_sel.border_width_top = 3
+	t_sel.set_corner_radius_all(6)
+	t_sel.content_margin_left = 18
+	t_sel.content_margin_right = 18
+	t_sel.content_margin_top = 8
+	t_sel.content_margin_bottom = 8
+	tabs.add_theme_stylebox_override("tab_selected", t_sel)
+	var t_unsel := StyleBoxFlat.new()
+	t_unsel.bg_color = Color(0.10, 0.13, 0.18, 0.9)
+	t_unsel.set_corner_radius_all(6)
+	t_unsel.content_margin_left = 18
+	t_unsel.content_margin_right = 18
+	t_unsel.content_margin_top = 8
+	t_unsel.content_margin_bottom = 8
+	tabs.add_theme_stylebox_override("tab_unselected", t_unsel)
+	tabs.add_theme_font_size_override("font_size", 20)
+	tabs.add_theme_color_override("font_selected_color", Color("#ffd98a"))
+	tabs.add_theme_color_override("font_unselected_color", Color("#a9bdd4"))
+	v.add_child(tabs)
+
+	var make_tab := func(tab_name: String) -> VBoxContainer:
+		var page := VBoxContainer.new()
+		page.name = tab_name
+		page.add_theme_constant_override("separation", 14)
+		tabs.add_child(page)
+		return page
+
+	var make_grid := func(parent: VBoxContainer, cols: int = 3) -> GridContainer:
+		var g := GridContainer.new()
+		g.columns = cols
+		g.add_theme_constant_override("h_separation", 10)
+		g.add_theme_constant_override("v_separation", 10)
+		parent.add_child(g)
+		return g
+
+	var add_to := func(grid: GridContainer, text: String, f: Callable, close_after: bool, bw: float = 278.0, bh: float = 64.0, fs: int = 22) -> Button:
+		var b := _big_button(text, Vector2(bw, bh), fs)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if not f.is_null():
 			b.pressed.connect(_then(f) if close_after else f)
 		grid.add_child(b)
 		return b
-	add.call(Lang.t("Save Game", "บันทึกเกม"), _save_game.bind(false), false)
-	add.call(Lang.t("Main Menu", "กลับหน้าแรก"), _open_menu, true)
-	var mute: Button = add.call(Lang.t("Audio: ON", "เสียง: เปิด"), Callable(), false)
-	mute.toggle_mode = true
-	mute.button_pressed = AudioServer.is_bus_mute(0)
-	mute.text = Lang.t("Audio: OFF", "เสียง: ปิด") if mute.button_pressed else Lang.t("Audio: ON", "เสียง: เปิด")
-	mute.toggled.connect(_on_mute.bind(mute))
-	var b_music: Button = add.call(Lang.t("Music: ON", "เพลง: เปิด"), Callable(), false)
-	b_music.toggle_mode = true
-	b_music.button_pressed = AudioServer.get_bus_index(Sfx.BUS_MUSIC) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_MUSIC))
-	b_music.text = Lang.t("Music: OFF", "เพลง: ปิด") if b_music.button_pressed else Lang.t("Music: ON", "เพลง: เปิด")
-	b_music.toggled.connect(_toggle_bus.bind(Sfx.BUS_MUSIC, Lang.t("Music", "เพลง"), b_music))
-	var b_sfx: Button = add.call(Lang.t("SFX: ON", "เอฟเฟกต์: เปิด"), Callable(), false)
-	b_sfx.toggle_mode = true
-	b_sfx.button_pressed = AudioServer.get_bus_index(Sfx.BUS_SFX) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_SFX))
-	b_sfx.text = Lang.t("SFX: OFF", "เอฟเฟกต์: ปิด") if b_sfx.button_pressed else Lang.t("SFX: ON", "เอฟเฟกต์: เปิด")
-	b_sfx.toggled.connect(_toggle_bus.bind(Sfx.BUS_SFX, Lang.t("SFX", "เอฟเฟกต์"), b_sfx))
-	var b_amb: Button = add.call(Lang.t("Ambience: ON", "บรรยากาศ: เปิด"), Callable(), false)
-	b_amb.toggle_mode = true
-	b_amb.button_pressed = AudioServer.get_bus_index(Sfx.BUS_AMBIENCE) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_AMBIENCE))
-	b_amb.text = Lang.t("Ambience: OFF", "บรรยากาศ: ปิด") if b_amb.button_pressed else Lang.t("Ambience: ON", "บรรยากาศ: เปิด")
-	b_amb.toggled.connect(_toggle_bus.bind(Sfx.BUS_AMBIENCE, Lang.t("Ambience", "บรรยากาศ"), b_amb))
-	add.call(Lang.t("All Quests", "เควสต์ทั้งหมด"), _open_quests, true)
-	curve_btn = add.call(Lang.t("Curved World: ON", "โลกโค้ง: เปิด"), Callable(), false)
+
+	# --- Tab 1: General ---
+	var p_gen: VBoxContainer = make_tab.call(Lang.t("General", "ทั่วไป"))
+	var gen_hdr := Label.new()
+	gen_hdr.text = Lang.t("Session & Display", "เกมและการแสดงผล")
+	gen_hdr.add_theme_font_size_override("font_size", 20)
+	gen_hdr.add_theme_color_override("font_color", Color("#a9d6ff"))
+	p_gen.add_child(gen_hdr)
+	var g_gen: GridContainer = make_grid.call(p_gen, 3)
+	add_to.call(g_gen, Lang.t("Save Game", "บันทึกเกม"), _save_game.bind(false), false)
+	add_to.call(g_gen, Lang.t("Main Menu", "กลับหน้าแรก"), _open_menu, true)
+	add_to.call(g_gen, Lang.t("All Quests", "เควสต์ทั้งหมด"), _open_quests, true)
+	lang_btn_page = OptionButton.new()
+	lang_btn_page.custom_minimum_size = Vector2(278, 64)
+	lang_btn_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lang_btn_page.add_theme_font_size_override("font_size", 22)
+	UIH.style_btn(lang_btn_page, Color("#ffd98a"), 8, 12, 6)
+	lang_btn_page.add_item("English", 0)
+	lang_btn_page.set_item_metadata(0, "en")
+	lang_btn_page.add_item("ไทย", 1)
+	lang_btn_page.set_item_metadata(1, "th")
+	lang_btn_page.select(1 if Lang.is_th() else 0)
+	lang_btn_page.get_popup().add_theme_font_size_override("font_size", 22)
+	lang_btn_page.item_selected.connect(func(idx: int):
+		Lang.set_lang(str(lang_btn_page.get_item_metadata(idx)))
+		_apply_lang()
+		_play("click"))
+	g_gen.add_child(lang_btn_page)
+	gfx_btn = add_to.call(g_gen, _gfx_label(), _cycle_gfx_quality, false)
+	curve_btn = add_to.call(g_gen, Lang.t("Curved World: ON", "โลกโค้ง: เปิด"), Callable(), false)
 	curve_btn.toggle_mode = true
 	curve_btn.button_pressed = not curve_on
 	curve_btn.toggled.connect(func(off: bool):
@@ -4842,59 +5888,55 @@ func _build_menu_page() -> void:
 		curve_btn.text = Lang.t("Curved World: OFF", "โลกโค้ง: ปิด") if off else Lang.t("Curved World: ON", "โลกโค้ง: เปิด")
 		BendMat.set_enabled(curve_on)
 		_play("click"))
-	add.call(Lang.t("Budget / Tax", "งบประมาณ/ภาษี"), _open_budget, true)
-	add.call(Lang.t("Diplomacy / Trade", "การทูต/การค้า"), _open_diplo, true)
-	disaster_btn = add.call(Lang.t("Disasters: ON", "ภัยพิบัติ: เปิด") if disasters_on else Lang.t("Disasters: OFF", "ภัยพิบัติ: ปิด"), Callable(), false)
-	disaster_btn.toggle_mode = true
-	disaster_btn.button_pressed = not disasters_on
-	disaster_btn.toggled.connect(func(off: bool):
-		disasters_on = not off
-		disaster_btn.text = Lang.t("Disasters: OFF", "ภัยพิบัติ: ปิด") if off else Lang.t("Disasters: ON", "ภัยพิบัติ: เปิด")
-		if off:
-			pending = {}
-		_play("click"))
-	add.call(Lang.t("Test Disaster", "ทดสอบภัย"), _force_disaster, true)
-	add.call(Lang.t("Repair All", "ซ่อมทั้งหมด"), _repair_all, true)
-	ins_btn = add.call(Lang.t("Insurance: None", "ประกัน: ไม่มี"), _cycle_insurance, false)
-	weird_btn = add.call(Lang.t("Weird Events: ON", "แปลก: เปิด"), Callable(), false)
-	weird_btn.toggle_mode = true
-	weird_btn.button_pressed = not weird_on
-	weird_btn.toggled.connect(func(off: bool):
-		weird_on = not off
-		weird_btn.text = Lang.t("Weird Events: OFF", "แปลก: ปิด") if off else Lang.t("Weird Events: ON", "แปลก: เปิด")
-		if off:
-			weird_plan = {}
-		_play("click"))
-	add.call(Lang.t("Trigger Weird", "สุ่มเรื่องแปลก"), _force_weird, true)
-	var on_lang := func():
-		Lang.toggle()
-		_apply_lang()
-		_play("click")
-	lang_btn_page = add.call(Lang.toggle_label(), on_lang, false)
+
+	# --- Tab 2: Audio ---
+	var p_aud: VBoxContainer = make_tab.call(Lang.t("Audio", "เสียง"))
+	var g_mute: GridContainer = make_grid.call(p_aud, 4)
+	var mute: Button = add_to.call(g_mute, Lang.t("Audio: ON", "เสียง: เปิด"), Callable(), false, 200.0, 56.0, 19)
+	mute.toggle_mode = true
+	mute.button_pressed = AudioServer.is_bus_mute(0)
+	mute.text = Lang.t("Audio: OFF", "เสียง: ปิด") if mute.button_pressed else Lang.t("Audio: ON", "เสียง: เปิด")
+	mute.toggled.connect(_on_mute.bind(mute))
+	var b_music: Button = add_to.call(g_mute, Lang.t("Music: ON", "เพลง: เปิด"), Callable(), false, 200.0, 56.0, 19)
+	b_music.toggle_mode = true
+	b_music.button_pressed = AudioServer.get_bus_index(Sfx.BUS_MUSIC) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_MUSIC))
+	b_music.text = Lang.t("Music: OFF", "เพลง: ปิด") if b_music.button_pressed else Lang.t("Music: ON", "เพลง: เปิด")
+	b_music.toggled.connect(_toggle_bus.bind(Sfx.BUS_MUSIC, Lang.t("Music", "เพลง"), b_music))
+	var b_sfx: Button = add_to.call(g_mute, Lang.t("SFX: ON", "เอฟเฟกต์: เปิด"), Callable(), false, 200.0, 56.0, 19)
+	b_sfx.toggle_mode = true
+	b_sfx.button_pressed = AudioServer.get_bus_index(Sfx.BUS_SFX) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_SFX))
+	b_sfx.text = Lang.t("SFX: OFF", "เอฟเฟกต์: ปิด") if b_sfx.button_pressed else Lang.t("SFX: ON", "เอฟเฟกต์: เปิด")
+	b_sfx.toggled.connect(_toggle_bus.bind(Sfx.BUS_SFX, Lang.t("SFX", "เอฟเฟกต์"), b_sfx))
+	var b_amb: Button = add_to.call(g_mute, Lang.t("Ambience: ON", "บรรยากาศ: เปิด"), Callable(), false, 200.0, 56.0, 19)
+	b_amb.toggle_mode = true
+	b_amb.button_pressed = AudioServer.get_bus_index(Sfx.BUS_AMBIENCE) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_AMBIENCE))
+	b_amb.text = Lang.t("Ambience: OFF", "บรรยากาศ: ปิด") if b_amb.button_pressed else Lang.t("Ambience: ON", "บรรยากาศ: เปิด")
+	b_amb.toggled.connect(_toggle_bus.bind(Sfx.BUS_AMBIENCE, Lang.t("Ambience", "บรรยากาศ"), b_amb))
 	var vol_title := Label.new()
 	vol_title.text = Lang.t("Volume", "ระดับเสียง")
-	vol_title.add_theme_font_size_override("font_size", 24)
+	vol_title.add_theme_font_size_override("font_size", 20)
 	vol_title.add_theme_color_override("font_color", Color("#ffd98a"))
-	v.add_child(vol_title)
+	p_aud.add_child(vol_title)
 	var vgrid := GridContainer.new()
 	vgrid.columns = 2
 	vgrid.add_theme_constant_override("h_separation", 24)
-	vgrid.add_theme_constant_override("v_separation", 8)
-	v.add_child(vgrid)
+	vgrid.add_theme_constant_override("v_separation", 12)
+	p_aud.add_child(vgrid)
 	for row in [["Master", Lang.t("Master", "เสียงรวม")], [Sfx.BUS_MUSIC, Lang.t("Music", "เพลง")], [Sfx.BUS_SFX, Lang.t("SFX", "เอฟเฟกต์")], [Sfx.BUS_AMBIENCE, Lang.t("Ambience", "บรรยากาศ")]]:
 		var bn: String = row[0]
 		var lbl_txt: String = row[1]
 		var box := VBoxContainer.new()
-		box.custom_minimum_size = Vector2(420, 56)
+		box.custom_minimum_size = Vector2(400, 60)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var hdr := HBoxContainer.new()
 		var nm := Label.new()
 		nm.text = lbl_txt
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.add_theme_font_size_override("font_size", 22)
+		nm.add_theme_font_size_override("font_size", 20)
 		var pct := Label.new()
 		var cur_v := float(audio_vols.get(bn, 1.0))
 		pct.text = "%d%%" % int(round(cur_v * 100.0))
-		pct.add_theme_font_size_override("font_size", 22)
+		pct.add_theme_font_size_override("font_size", 20)
 		pct.add_theme_color_override("font_color", Color("#cfe6f7"))
 		hdr.add_child(nm)
 		hdr.add_child(pct)
@@ -4903,14 +5945,340 @@ func _build_menu_page() -> void:
 		sl.max_value = 1.5
 		sl.step = 0.05
 		sl.value = cur_v
-		sl.custom_minimum_size = Vector2(420, 32)
+		sl.custom_minimum_size = Vector2(400, 32)
 		sl.value_changed.connect(_set_bus_vol.bind(bn, pct))
 		box.add_child(hdr)
 		box.add_child(sl)
 		vgrid.add_child(box)
-	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(880, 62), 28)
+
+	# --- Tab 3: Gameplay ---
+	var p_gp: VBoxContainer = make_tab.call("Gameplay")
+	var gp_hdr := Label.new()
+	gp_hdr.text = Lang.t("City Policy, Diplomacy & Events", "การคลัง การทูต และเหตุการณ์")
+	gp_hdr.add_theme_font_size_override("font_size", 20)
+	gp_hdr.add_theme_color_override("font_color", Color("#6de39b"))
+	p_gp.add_child(gp_hdr)
+	var g_gp: GridContainer = make_grid.call(p_gp, 3)
+	add_to.call(g_gp, Lang.t("Budget / Tax", "งบประมาณ/ภาษี"), _open_budget, true)
+	add_to.call(g_gp, Lang.t("Diplomacy / Trade", "การทูต/การค้า"), _open_diplo, true)
+	ins_btn = add_to.call(g_gp, Lang.t("Insurance: None", "ประกัน: ไม่มี"), _cycle_insurance, false)
+	disaster_btn = add_to.call(g_gp, Lang.t("Disasters: ON", "ภัยพิบัติ: เปิด") if disasters_on else Lang.t("Disasters: OFF", "ภัยพิบัติ: ปิด"), Callable(), false)
+	disaster_btn.toggle_mode = true
+	disaster_btn.button_pressed = not disasters_on
+	disaster_btn.toggled.connect(func(off: bool):
+		disasters_on = not off
+		disaster_btn.text = Lang.t("Disasters: OFF", "ภัยพิบัติ: ปิด") if off else Lang.t("Disasters: ON", "ภัยพิบัติ: เปิด")
+		if off:
+			pending = {}
+		_play("click"))
+	add_to.call(g_gp, Lang.t("Test Disaster", "ทดสอบภัย"), _force_disaster, true)
+	add_to.call(g_gp, Lang.t("Repair All", "ซ่อมทั้งหมด"), _repair_all, true)
+	weird_btn = add_to.call(g_gp, Lang.t("Weird Events: ON", "แปลก: เปิด"), Callable(), false)
+	weird_btn.toggle_mode = true
+	weird_btn.button_pressed = not weird_on
+	weird_btn.toggled.connect(func(off: bool):
+		weird_on = not off
+		weird_btn.text = Lang.t("Weird Events: OFF", "แปลก: ปิด") if off else Lang.t("Weird Events: ON", "แปลก: เปิด")
+		if off:
+			weird_plan = {}
+		_play("click"))
+	add_to.call(g_gp, Lang.t("Trigger Weird", "สุ่มเรื่องแปลก"), _force_weird, true)
+
+	# --- Fixed Bottom Bar ---
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	v.add_child(btn_row)
+	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(600, 56), 24)
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close.pressed.connect(_hide_modal.bind(menu_page))
+	btn_row.add_child(close)
+	var quit_page := _big_button(Lang.t("Quit Game", "ออกจากเกม"), Vector2(270, 56), 22)
+	quit_page.modulate = Color(1.0, 0.78, 0.76)
+	quit_page.pressed.connect(_quit_game)
+	btn_row.add_child(quit_page)
+
+# ================================================================ หน้าต่างดู Stat สิ่งปลูกสร้าง + ปุ่ม Upgrade
+var bstat_root: Control
+var bstat_cell := -1
+var bstat_ui := {}
+var bulldoze_drawer_btn: Button
+
+
+func _build_bldg_stat() -> void:
+	var mv := _make_modal(520.0, 500.0)
+	bstat_root = mv[0]
+	var pc := bstat_root.get_child(1) as PanelContainer
+	if pc != null:
+		pc.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.97), Color(0.32, 0.42, 0.56, 0.78), 1, 12, 18, 16))
+	var v: VBoxContainer = mv[1]
+	v.add_theme_constant_override("separation", 10)
+
+	# Header: thumbnail + name + layer/coords
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 12)
+	v.add_child(hdr)
+	var icon_box := PanelContainer.new()
+	icon_box.custom_minimum_size = Vector2(68, 68)
+	icon_box.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.13, 0.17, 0.23, 0.96), Color(0.35, 0.46, 0.62, 0.65), 1, 10, 6, 6))
+	hdr.add_child(icon_box)
+	var tr := TextureRect.new()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon_box.add_child(tr)
+	var title_vb := VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_vb.add_theme_constant_override("separation", 3)
+	hdr.add_child(title_vb)
+	var nm := Label.new()
+	nm.add_theme_font_size_override("font_size", 24)
+	nm.add_theme_color_override("font_color", Color("#ffd98a"))
+	nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_vb.add_child(nm)
+	var sub := Label.new()
+	sub.add_theme_font_size_override("font_size", 14)
+	sub.add_theme_color_override("font_color", Color("#9ab0c7"))
+	title_vb.add_child(sub)
+
+	# Status badge row (active + missing utility chips)
+	var badge_row := HFlowContainer.new()
+	badge_row.add_theme_constant_override("h_separation", 6)
+	badge_row.add_theme_constant_override("v_separation", 4)
+	v.add_child(badge_row)
+
+	# Stats card
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size = Vector2(0, 175)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.12, 0.16, 0.22, 0.94), Color(0.28, 0.36, 0.47, 0.65), 1, 10, 14, 10))
+	sc.add_child(card)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 6)
+	card.add_child(rows)
+
+	# Upgrade section (blurb + button)
+	var up_box := PanelContainer.new()
+	up_box.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.13, 0.17, 0.24, 0.95), Color(1.0, 0.85, 0.54, 0.45), 1, 10, 12, 8, 3))
+	v.add_child(up_box)
+	var up_vb := VBoxContainer.new()
+	up_vb.add_theme_constant_override("separation", 5)
+	up_box.add_child(up_vb)
+	var up_blurb := Label.new()
+	up_blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	up_blurb.add_theme_font_size_override("font_size", 14)
+	up_blurb.add_theme_color_override("font_color", Color("#d8e6f5"))
+	up_vb.add_child(up_blurb)
+	var up_btn := _big_button(Lang.t("Upgrade", "อัปเกรด"), Vector2(0, 44), 19)
+	up_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIH.style_btn(up_btn, Color("#ffd98a"), 8, 12, 6)
+	up_btn.pressed.connect(_do_bstat_upgrade)
+	up_vb.add_child(up_btn)
+
+	# Close button
+	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(0, 46), 20)
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIH.style_btn(close, Color("#7fd6cf"), 8, 12, 6)
+	close.pressed.connect(_hide_modal.bind(bstat_root))
 	v.add_child(close)
+
+	bstat_ui = {
+		"icon": tr, "name": nm, "sub": sub,
+		"badges": badge_row, "rows": rows,
+		"up_box": up_box, "up_blurb": up_blurb, "up_btn": up_btn,
+	}
+
+
+func _bstat_badge(txt: String, col: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UIH.hud_box(Color(col.r, col.g, col.b, 0.18), Color(col.r, col.g, col.b, 0.65), 1, 6, 8, 3))
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", col.lightened(0.25))
+	p.add_child(l)
+	return p
+
+
+func _bstat_row(parent: VBoxContainer, k_txt: String, v_txt: String, v_col: Color = Color("#eaf1fa")) -> void:
+	var hb := HBoxContainer.new()
+	parent.add_child(hb)
+	var k := Label.new()
+	k.text = k_txt
+	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	k.add_theme_font_size_override("font_size", 15)
+	k.add_theme_color_override("font_color", Color("#9ab0c7"))
+	hb.add_child(k)
+	var val := Label.new()
+	val.text = v_txt
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 15)
+	val.add_theme_color_override("font_color", v_col)
+	hb.add_child(val)
+
+
+func _open_bldg_stat(i: int) -> void:
+	if bstat_root == null:
+		_build_bldg_stat()
+	bstat_cell = i
+	_refresh_bldg_stat()
+	_show_modal(bstat_root)
+
+
+func _do_bstat_upgrade() -> void:
+	if bstat_cell < 0 or city.type[bstat_cell] == Defs.NONE:
+		return
+	var err := city.upgrade_error(bstat_cell)
+	if err != "":
+		_play("error")
+		_toast(err)
+		_refresh_bldg_stat()
+		return
+	var t := city.type[bstat_cell]
+	var cost := city.upgrade_cost(bstat_cell)
+	var e2 := city.upgrade(bstat_cell)
+	if e2 != "":
+		_play("error")
+		_toast(e2)
+		_refresh_bldg_stat()
+		return
+	for j in city.last_upgraded:
+		if nodes.has(j):
+			nodes[j].queue_free()
+			nodes.erase(j)
+		_spawn(city.type[j], j)
+	_play("upgrade")
+	city.tick()
+	_refresh()
+	var nlv := city.lv(bstat_cell)
+	var nm := Lang.bldg_name(int(t), str(Defs.INFO[t]["name"])) if Defs.INFO.has(t) else "สิ่งปลูกสร้าง"
+	_toast(Lang.t("Upgraded %s to Lv.%d (-$%d)", "อัปเกรด %s เป็นระดับ %d (-$%d)") % [nm, nlv, int(round(cost))])
+	_refresh_bldg_stat()
+
+
+func _refresh_bldg_stat() -> void:
+	if bstat_ui.is_empty() or bstat_cell < 0:
+		return
+	var i := bstat_cell
+	var t := city.type[i]
+	if t == Defs.NONE:
+		_hide_modal(bstat_root)
+		return
+	var info: Dictionary = Defs.INFO.get(t, {})
+	var lk := city.lk(i)
+	var x := city.lx(i)
+	var z := city.lz(i)
+	var cur_lv := city.lv(i)
+
+	# Icon
+	var tr: TextureRect = bstat_ui["icon"]
+	var tkey := t * 10 + lk
+	if thumbs_l.has(tkey):
+		tr.texture = thumbs_l[tkey]
+	elif thumbs.has(t):
+		tr.texture = thumbs[t]
+	else:
+		tr.texture = null
+
+	# Name & subtitle
+	var shown_name := Lang.bldg_name(int(t), str(info.get("name", "?")))
+	if t == Defs.SHOP:
+		shown_name = Defs.SHOP_KINDS[Defs.shop_variant(_mesh_seed(t, i))]
+	(bstat_ui["name"] as Label).text = shown_name
+	var lv_txt := ("  ·  " + Lang.t("Lv.%d", "ระดับ %d") % cur_lv) if Defs.upgradable(t) else ""
+	(bstat_ui["sub"] as Label).text = "%s  ·  (%d, %d)%s" % [Lang.layer_name(lk), x, z, lv_txt]
+
+	# Badges
+	var badges: HFlowContainer = bstat_ui["badges"]
+	for ch in badges.get_children():
+		ch.queue_free()
+	if city.is_consumer(t):
+		if city.road_ok[i] == 1 and city.active[i]:
+			badges.add_child(_bstat_badge(Lang.t("Active", "ทำงานปกติ"), Color("#6de39b")))
+		else:
+			badges.add_child(_bstat_badge(Lang.t("Inactive", "หยุดทำงาน"), Color("#ff6b5e")))
+		if city.road_ok[i] != 1:
+			badges.add_child(_bstat_badge(Lang.t("No Road", "ไม่ติดถนน"), Color("#ff3b30")))
+		else:
+			if not city.power_ok[i]: badges.add_child(_bstat_badge(Lang.t("No Power", "ไม่มีไฟ"), Color("#ffd60a")))
+			if not city.water_ok[i]: badges.add_child(_bstat_badge(Lang.t("No Water", "ไม่มีน้ำ"), Color("#0a84ff")))
+			if not city.waste_ok[i]: badges.add_child(_bstat_badge(Lang.t("No Waste", "ไม่มีขยะ"), Color("#a8703b")))
+			if city.water_ok[i] and not city.sewage_ok[i]: badges.add_child(_bstat_badge(Lang.t("Sewage", "น้ำเสีย"), Color("#38d9a9")))
+			if city.is_unlocked(Defs.FIBER) and not city.comm_ok[i]: badges.add_child(_bstat_badge(Lang.t("No Comm", "ไม่มีสื่อสาร"), Color("#d96bff")))
+	elif info.has("supply"):
+		badges.add_child(_bstat_badge(Lang.t("Producer", "ผลิตสาธารณูปโภค"), Color("#6de39b")))
+	elif Defs.is_road(t):
+		badges.add_child(_bstat_badge(Lang.t("Road", "ถนน"), Color("#7fd6cf")))
+
+	# Stat rows
+	var rows: VBoxContainer = bstat_ui["rows"]
+	for ch in rows.get_children():
+		ch.queue_free()
+
+	if Defs.upgradable(t):
+		_bstat_row(rows, Lang.t("Level", "ระดับ"), str(cur_lv), Color("#ffd98a"))
+	if info.has("cost"):
+		_bstat_row(rows, Lang.t("Build Cost", "ค่าก่อสร้าง"), "$" + UIH.fmt_num(int(round(city.cost_at(t, lk)))))
+	if info.has("upkeep") and float(info["upkeep"]) > 0.0:
+		_bstat_row(rows, Lang.t("Upkeep / tick", "ค่าบำรุง / รอบ"), "-$" + str(int(info["upkeep"])), Color("#ff9a8a"))
+	if info.has("pop") and float(info["pop"]) > 0.0:
+		_bstat_row(rows, Lang.t("Population", "ความจุประชากร"), str(int(info["pop"])), Color("#7fd6cf"))
+	if info.has("power") and float(info["power"]) > 0.0:
+		_bstat_row(rows, Lang.t("Power Demand", "ใช้ไฟ"), str(int(info["power"])), Color("#ffe366"))
+	if info.has("water") and float(info["water"]) > 0.0:
+		_bstat_row(rows, Lang.t("Water Demand", "ใช้น้ำ"), str(int(info["water"])), Color("#70b8ff"))
+	if info.has("waste") and float(info["waste"]) > 0.0:
+		_bstat_row(rows, Lang.t("Waste", "ขยะ"), str(int(info["waste"])), Color("#c9986b"))
+	if info.has("supply"):
+		var sup_v := int(city._supply(i)) if t == Defs.WIND else (int(float(info["supply"]) * city.daylight * float(Defs.SOLAR_LAYER[lk])) if t == Defs.SOLAR else int(info["supply"]))
+		_bstat_row(rows, Lang.t("Output / Supply", "กำลังผลิต"), str(sup_v), Color("#6de39b"))
+	if Defs.is_road(t):
+		_bstat_row(rows, Lang.t("Traffic", "ปริมาณรถ"), "%d / %d" % [city.traffic[i], int(Defs.road_cap(t))])
+		_bstat_row(rows, Lang.t("Speed", "ความเร็ว"), "x%.1f" % Defs.road_speed(t), Color("#7fd6cf"))
+	if city.by_metro[i] == 1:
+		_bstat_row(rows, Lang.t("Transit", "การเดินทาง"), Lang.t("Metro", "รถไฟ"), Color("#7fd6cf"))
+	elif city.by_metro[i] == 2:
+		_bstat_row(rows, Lang.t("Transit", "การเดินทาง"), Lang.t("Maglev", "รถไฟแม่เหล็ก"), Color("#7fd6cf"))
+	elif city.by_metro[i] == 3:
+		_bstat_row(rows, Lang.t("Transit", "การเดินทาง"), Lang.t("Shuttle", "ยานอวกาศรับส่ง"), Color("#7fd6cf"))
+	if t == Defs.FARM:
+		_bstat_row(rows, Lang.t("Livestock", "สัตว์ในฟาร์ม"), "%d / %d" % [int(city.herd.get(i, 0)), int(city.herd_cap(i))])
+	elif city.is_producer(t):
+		_bstat_row(rows, Lang.t("Production", "ผลผลิต/รอบ"), "%s %.1f" % [Defs.GOODS_NAMES[Defs.COMMODITY[t]], city._producer_output(i)[1]], Color("#6de39b"))
+	if t == Defs.OILRIG or t == Defs.GASRIG:
+		_bstat_row(rows, Lang.t("Reserve Left", "คงเหลือในบ่อ"), str(int(city.fields.get(i, 0))), Color("#ffd98a"))
+	if info.has("export_cap"):
+		_bstat_row(rows, Lang.t("Export Cap", "ส่งออกได้/รอบ"), str(int(info["export_cap"])), Color("#6de39b"))
+	if t == Defs.LIFT:
+		var cnt := 0
+		for k in Defs.LAYERS:
+			if city.type[city.idx(x, z, k)] == Defs.LIFT: cnt += 1
+		_bstat_row(rows, Lang.t("Connected Layers", "เชื่อมชั้น"), "%d / %d" % [cnt, Defs.LAYERS], Color("#7fd6cf"))
+
+	# Upgrade section
+	var up_box: PanelContainer = bstat_ui["up_box"]
+	var up_blurb: Label = bstat_ui["up_blurb"]
+	var up_btn: Button = bstat_ui["up_btn"]
+	if Defs.upgradable(t):
+		up_box.visible = true
+		var uerr := city.upgrade_error(i)
+		var nlv := cur_lv + 1
+		if uerr == "":
+			up_blurb.text = Lang.t("Next Lv.%d: ", "ระดับถัดไป (%d): ") % nlv + Defs.upgrade_blurb(t, nlv)
+			up_blurb.add_theme_color_override("font_color", Color("#d8e6f5"))
+			up_btn.disabled = false
+			up_btn.text = Lang.t("Upgrade to Lv.%d ($%d)", "อัปเกรดเป็นระดับ %d ($%d)") % [nlv, int(round(city.upgrade_cost(i)))]
+		else:
+			up_blurb.text = uerr
+			up_blurb.add_theme_color_override("font_color", Color("#9ab0c7"))
+			up_btn.disabled = true
+			up_btn.text = Lang.t("Max / Unavailable", "อัปเกรดไม่ได้")
+	else:
+		up_box.visible = false
+	_scale_fonts_in(bstat_root, modal_font_scale)
 
 
 func _build_ui() -> void:
@@ -4924,46 +6292,90 @@ func _build_ui() -> void:
 	_build_menu_page()
 	_build_budget()
 	_build_diplo()
+	_build_bldg_stat()
 
-	# ซ้ายบน: แถบไอคอนสถานะ (กดเพื่อดูรายละเอียดทั้งหมด) + แท็บหมวดอาคาร
+	# ซ้ายบน: แถบไอคอนสถานะ (2 แถว กะทัดรัด กดเพื่อดูรายละเอียด) + ปุ่มเปิด/ปิดหมวดอาคาร
 	var lbox := VBoxContainer.new()
 	lbox.position = Vector2(10, 10)
 	lbox.add_theme_constant_override("separation", 6)
 	lbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_root.add_child(lbox)
+	hud_lbox = lbox
 	status_panel = PanelContainer.new()
 	status_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	status_panel.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.90), Color(0.32, 0.42, 0.56, 0.65), 1, 10, 12, 7))
 	lbox.add_child(status_panel)
 	var sh := HBoxContainer.new()
 	sh.add_theme_constant_override("separation", 10)
 	status_panel.add_child(sh)
 	var grid := GridContainer.new()
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 4)
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 3)
 	sh.add_child(grid)
+	status_grid = grid
 	for ch in CHIPS:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 4)
 		var ic := IconDraw.new(ch[0], ch[1])
-		ic.custom_minimum_size = Vector2(34, 34)
+		ic.custom_minimum_size = Vector2(26, 26)
 		hb.add_child(ic)
 		var lb := Label.new()
-		lb.add_theme_font_size_override("font_size", 23)
-		lb.custom_minimum_size = Vector2(66, 0)
+		lb.add_theme_font_size_override("font_size", 19)
+		lb.custom_minimum_size = Vector2(54, 0)
 		hb.add_child(lb)
 		grid.add_child(hb)
 		chip_labels[ch[0]] = lb
-	var info := IconDraw.new("info", Color("#dfe8ff"))
-	info.custom_minimum_size = Vector2(36, 36)
+	var info := IconDraw.new("info", Color("#9ab0c7"))
+	info.custom_minimum_size = Vector2(30, 30)
 	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sh.add_child(info)
 	_ignore_mouse(status_panel)
 	_make_tappable(status_panel, _open_details)
 
+	# กล่องรายการหมวดสิ่งก่อสร้าง (เด้งขึ้นเหนือปุ่มก่อสร้างมุมซ้ายล่าง)
+	cat_drawer = PanelContainer.new()
+	cat_drawer.visible = false
+	cat_drawer.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.95), Color(0.32, 0.42, 0.56, 0.75), 1, 10, 8, 8))
+	ui_root.add_child(cat_drawer)
+	cat_drawer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	cat_drawer.grow_horizontal = Control.GROW_DIRECTION_END
+	cat_drawer.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	cat_drawer.offset_left = 6.0
+	cat_drawer.offset_bottom = -156.0
+	var cat_vb := VBoxContainer.new()
+	cat_vb.add_theme_constant_override("separation", 6)
+	cat_drawer.add_child(cat_vb)
+	var cb := GridContainer.new()
+	cb.columns = 2
+	cb.add_theme_constant_override("h_separation", 6)
+	cb.add_theme_constant_override("v_separation", 5)
+	cat_vb.add_child(cb)
+	var cgroup := ButtonGroup.new()
+	for ci in CATEGORIES.size():
+		var tb := _big_button(Lang.cat_name(CATEGORIES[ci][0]), Vector2(138, 38), 17)
+		tb.toggle_mode = true
+		tb.button_group = cgroup
+		if ci == 0:
+			tb.button_pressed = true
+		UIH.style_btn(tb, Color("#ffd98a"), 8, 8, 4)
+		tb.pressed.connect(_set_category.bind(ci))
+		cb.add_child(tb)
+		cat_tabs.append(tb)
+	var cat_sep := ColorRect.new()
+	cat_sep.color = Color(1.0, 0.48, 0.42, 0.28)
+	cat_sep.custom_minimum_size = Vector2(0, 1)
+	cat_vb.add_child(cat_sep)
+	bulldoze_drawer_btn = _big_button(Lang.t("Bulldoze", "รื้อสิ่งปลูกสร้าง"), Vector2(282, 40), 17)
+	UIH.style_btn(bulldoze_drawer_btn, Color("#ff7a6b"), 8, 10, 5, true)
+	bulldoze_drawer_btn.pressed.connect(func() -> void:
+		_set_tool(Defs.BULLDOZE))
+	cat_vb.add_child(bulldoze_drawer_btn)
+
 	# ข้อความแจ้งเตือน (กลางล่าง เหนือแถบเครื่องมือ)
 	toast_panel = PanelContainer.new()
 	toast_panel.visible = false
+	toast_panel.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.94), Color(0.32, 0.42, 0.56, 0.72), 1, 10, 14, 8))
 	ui_root.add_child(toast_panel)
 	toast_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	toast_panel.offset_top = -205.0
@@ -4972,6 +6384,7 @@ func _build_ui() -> void:
 	toast_panel.offset_right = 520.0
 	sel_bar = PanelContainer.new()
 	sel_bar.visible = false
+	sel_bar.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.95), Color("#ffd98a"), 1, 10, 14, 8))
 	ui_root.add_child(sel_bar)
 	sel_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	sel_bar.offset_top = -285.0
@@ -4983,108 +6396,151 @@ func _build_ui() -> void:
 	sh2.add_theme_constant_override("separation", 14)
 	sel_bar.add_child(sh2)
 	sel_label = Label.new()
-	sel_label.add_theme_font_size_override("font_size", 28)
+	sel_label.add_theme_font_size_override("font_size", 24)
 	sel_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sel_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# ข้อความยาว (สาย/ท่อ) ต้องตัดบรรทัด ไม่ดันแถบจนปุ่มยืนยันหลุดขอบจอ
 	sel_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	sel_label.custom_minimum_size = Vector2(200, 0)
 	sh2.add_child(sel_label)
-	var ok_b := _big_button(Lang.t("Confirm", "ยืนยัน"), Vector2(170, 60), 28)
+	var ok_b := _big_button(Lang.t("Confirm", "ยืนยัน"), Vector2(160, 54), 24)
+	UIH.style_btn(ok_b, Color("#6de39b"), 8, 12, 6)
 	ok_b.pressed.connect(_sel_confirm)
 	sh2.add_child(ok_b)
-	var no_b := _big_button(Lang.t("Cancel", "ยกเลิก"), Vector2(150, 60), 28)
+	var no_b := _big_button(Lang.t("Cancel", "ยกเลิก"), Vector2(140, 54), 24)
+	UIH.style_btn(no_b, Color("#ff7a6b"), 8, 12, 6)
 	no_b.pressed.connect(_sel_clear)
 	sh2.add_child(no_b)
 	toast_label = Label.new()
-	toast_label.add_theme_font_size_override("font_size", 26)
+	toast_label.add_theme_font_size_override("font_size", 22)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	toast_panel.add_child(toast_label)
 
-	# ขวาบน: ปุ่มเมนูรวม + ปุ่มเลือกชั้น
+	# ขวาบน: ปุ่มเมนูรวม + ปุ่มเลือกชั้นแบบพับได้ + ปุ่มใต้ผิว
 	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
 	ui_root.add_child(vb)
 	vb.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	vb.offset_left = -150.0
+	vb.offset_left = -148.0
 	vb.offset_right = -10.0
 	vb.offset_top = 10.0
-	var mb := _icon_button("menu", Vector2(140, 76), 46, Color("#e8f0ff"))
+	var mb := _icon_button("menu", Vector2(138, 52), 32, Color("#e8f0ff"))
+	UIH.style_btn(mb, Color("#ffd98a"), 10, 8, 6)
 	mb.pressed.connect(_open_menu_page)
 	vb.add_child(mb)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 12)
-	vb.add_child(gap)
+
+	layer_toggle_btn = _big_button(Lang.layer_name(layer) + " ▾", Vector2(138, 44), 19)
+	UIH.style_btn(layer_toggle_btn, Color("#ffd98a"), 9, 10, 6, true)
+	layer_toggle_btn.pressed.connect(func() -> void:
+		_play("click")
+		layer_drawer.visible = not layer_drawer.visible
+		layer_toggle_btn.text = Lang.layer_name(layer) + (" ▴" if layer_drawer.visible else " ▾"))
+	vb.add_child(layer_toggle_btn)
+
+	layer_drawer = PanelContainer.new()
+	layer_drawer.visible = false
+	layer_drawer.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.94), Color(0.32, 0.42, 0.56, 0.72), 1, 10, 6, 6))
+	vb.add_child(layer_drawer)
+	var lvb := VBoxContainer.new()
+	lvb.add_theme_constant_override("separation", 5)
+	layer_drawer.add_child(lvb)
 	var lgroup := ButtonGroup.new()
 	for k in [4, 5, 1, 2, 0, 3]:
-		var lb := _big_button(Lang.layer_name(int(k)), Vector2(140, 60), 25)
+		var lb := _big_button(Lang.layer_name(int(k)), Vector2(126, 42), 19)
 		lb.toggle_mode = true
 		lb.button_group = lgroup
 		if k == 1:
 			lb.button_pressed = true
+		UIH.style_btn(lb, Color("#ffd98a"), 8, 8, 4, true)
 		lb.pressed.connect(_set_layer.bind(k))
 		layer_btns[k] = lb
 		var lic := IconDraw.new("lock", Color("#ffcf5a"))
 		lb.add_child(lic)
 		lic.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		lic.offset_left = -30.0
+		lic.offset_left = -26.0
 		lic.offset_top = 3.0
 		lic.offset_right = -3.0
-		lic.offset_bottom = 30.0
+		lic.offset_bottom = 26.0
 		lic.visible = false
 		lb.set_meta("lock", lic)
-		vb.add_child(lb)
-	var sgap := Control.new()
-	sgap.custom_minimum_size = Vector2(0, 8)
-	vb.add_child(sgap)
-	sub_btn = _big_button(Lang.t("Sub-View", "ใต้ผิว"), Vector2(140, 60), 25)   # โหมดมองท่อน้ำ รางรถไฟ ใต้อาคารและถนน
+		lvb.add_child(lb)
+
+	sub_btn = _big_button(Lang.t("Sub-View", "ใต้ผิว"), Vector2(138, 44), 19)   # โหมดมองท่อน้ำ รางรถไฟ ใต้อาคารและถนน
 	sub_btn.toggle_mode = true
+	UIH.style_btn(sub_btn, Color("#7fd6cf"), 9, 10, 6, true)
 	sub_btn.pressed.connect(_toggle_sub_view)
 	vb.add_child(sub_btn)
 
-	# บนกลางขวา: เป้าหมายเควสต์ข้อถัดไป (กดเพื่อดูทั้งหมด)
+	# บนกลางขวา: กล่องเควสต์กะทัดรัด (ซ่อนวิธีทำไว้จนกว่าจะกด) + แถบควบคุมเวลา
 	var rbox := VBoxContainer.new()
+	rbox.add_theme_constant_override("separation", 6)
 	ui_root.add_child(rbox)
+	hud_rbox = rbox
 	rbox.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	rbox.offset_left = -520.0
-	rbox.offset_right = -160.0
+	rbox.offset_left = -496.0
+	rbox.offset_right = -158.0
 	rbox.offset_top = 10.0
 	rbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tracker_panel = PanelContainer.new()
+	tracker_panel.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.88), Color(1.0, 0.85, 0.54, 0.55), 1, 10, 12, 7, 3))
 	rbox.add_child(tracker_panel)
+	var tracker_outer := VBoxContainer.new()
+	tracker_outer.add_theme_constant_override("separation", 5)
+	tracker_panel.add_child(tracker_outer)
 	var th := HBoxContainer.new()
 	th.add_theme_constant_override("separation", 8)
-	tracker_panel.add_child(th)
+	tracker_outer.add_child(th)
 	var qi := IconDraw.new("quest", Color("#ffd24a"))
-	qi.custom_minimum_size = Vector2(36, 36)
+	qi.custom_minimum_size = Vector2(28, 28)
 	qi.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	th.add_child(qi)
-	var tvb := VBoxContainer.new()
-	tvb.add_theme_constant_override("separation", 4)
-	th.add_child(tvb)
 	tracker_label = Label.new()
-	tracker_label.add_theme_font_size_override("font_size", 22)
-	tracker_label.custom_minimum_size = Vector2(330, 0)
+	tracker_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tracker_label.add_theme_font_size_override("font_size", 17)
+	tracker_label.add_theme_color_override("font_color", Color("#eaf1fa"))
 	tracker_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tvb.add_child(tracker_label)
+	th.add_child(tracker_label)
+	_ignore_mouse(th)
+	_make_tappable(th, _open_quests)
+	tracker_hint_btn = _big_button("วิธีทำ ▾", Vector2(88, 28), 13)
+	tracker_hint_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UIH.style_btn(tracker_hint_btn, Color("#7fd6cf"), 6, 6, 2)
+	tracker_hint_btn.pressed.connect(func() -> void:
+		_play("click")
+		tracker_hint_open = not tracker_hint_open
+		_update_tracker())
+	tracker_hint_btn.visible = false
+	var hint_row := HBoxContainer.new()
+	hint_row.alignment = BoxContainer.ALIGNMENT_END
+	hint_row.add_child(tracker_hint_btn)
+	tracker_outer.add_child(hint_row)
 	tracker_hint = Label.new()
-	tracker_hint.add_theme_font_size_override("font_size", 19)
+	tracker_hint.add_theme_font_size_override("font_size", 15)
 	tracker_hint.add_theme_color_override("font_color", Color("#bfe6ff"))
-	tracker_hint.custom_minimum_size = Vector2(330, 0)
+	tracker_hint.custom_minimum_size = Vector2(290, 0)
 	tracker_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tracker_hint.visible = false
-	tvb.add_child(tracker_hint)
-	_ignore_mouse(tracker_panel)
-	_make_tappable(tracker_panel, _open_quests)
+	tracker_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tracker_outer.add_child(tracker_hint)
 
+	var time_wrap := PanelContainer.new()
+	time_wrap.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.88), Color(0.32, 0.42, 0.56, 0.65), 1, 9, 6, 4))
+	ui_root.add_child(time_wrap)
+	time_wrap.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	time_wrap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	time_wrap.offset_right = -156.0
+	time_wrap.offset_top = 10.0
+	time_wrap_ref = time_wrap
 	var time_bar := HBoxContainer.new()
-	time_bar.add_theme_constant_override("separation", 6)
+	time_bar.add_theme_constant_override("separation", 5)
 	time_bar.alignment = BoxContainer.ALIGNMENT_END
-	rbox.add_child(time_bar)
+	time_wrap.add_child(time_bar)
 	var mk_tbtn := func(key: String, icon_k: String, cb: Callable) -> void:
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(54, 46)
+		b.custom_minimum_size = Vector2(46, 38)
 		b.focus_mode = Control.FOCUS_NONE
+		UIH.style_btn(b, Color("#ffd98a"), 7, 4, 4)
 		var ic := IconDraw.new(icon_k, Color.WHITE)
 		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		ic.offset_left = 10
@@ -5111,23 +6567,7 @@ func _build_ui() -> void:
 	ui.add_child(flash)
 	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	# แท็บหมวดสิ่งก่อสร้าง (ซ้าย)
-	var cb := VBoxContainer.new()
-	cb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	cb.add_theme_constant_override("separation", 2)
-	lbox.add_child(cb)
-	var cgroup := ButtonGroup.new()
-	for ci in CATEGORIES.size():
-		var tb := _big_button(Lang.cat_name(CATEGORIES[ci][0]), Vector2(150, 40), 20)
-		tb.toggle_mode = true
-		tb.button_group = cgroup
-		if ci == 0:
-			tb.button_pressed = true
-		tb.pressed.connect(_set_category.bind(ci))
-		cb.add_child(tb)
-		cat_tabs.append(tb)
-
-	# แถบเครื่องมือด้านล่าง: [เลื่อนดู] [ปุ่มภาพโมเดลตามหมวด (เลื่อนได้)] [รื้อ]
+	# แถบเครื่องมือด้านล่าง: [เลื่อนดู] [ปุ่มภาพโมเดลตามหมวด (เลื่อนได้)] [อัปเกรด] [รื้อ]
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 8)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -5138,9 +6578,39 @@ func _build_ui() -> void:
 	bar.offset_left = 6.0
 	bar.offset_right = -6.0
 	var group := ButtonGroup.new()
-	var pan_b := _tool_button(Defs.PAN, Lang.t("Pan", "เลื่อนดู"), "", "pan", group)
-	pan_b.button_pressed = true
-	bar.add_child(pan_b)
+	# ปุ่มก่อสร้าง (ไอคอนค้อน) มุมซ้ายล่าง — กดเพื่อเปิด/ปิดเมนูหมวดและแถบสิ่งปลูกสร้าง
+	cat_toggle_btn = Button.new()
+	cat_toggle_btn.custom_minimum_size = Vector2(142, 138)
+	cat_toggle_btn.focus_mode = Control.FOCUS_NONE
+	UIH.style_btn(cat_toggle_btn, Color("#ffd98a"), 10, 6, 4)
+	var b_vb := VBoxContainer.new()
+	b_vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	b_vb.add_theme_constant_override("separation", 2)
+	cat_toggle_btn.add_child(b_vb)
+	var b_ic := IconDraw.new("build", Color("#ffd98a"))
+	b_ic.custom_minimum_size = Vector2(56, 56)
+	b_ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b_vb.add_child(b_ic)
+	var b_nl := Label.new()
+	b_nl.text = Lang.t("Build", "ก่อสร้าง")
+	b_nl.add_theme_font_size_override("font_size", 18)
+	b_nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b_nl.clip_text = true
+	b_nl.custom_minimum_size = Vector2(130, 0)
+	b_nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b_vb.add_child(b_nl)
+	cat_toggle_btn.set_meta("nl", b_nl)
+	cat_toggle_btn.pressed.connect(func() -> void:
+		_play("click")
+		cat_drawer.visible = not cat_drawer.visible
+		if tool_sc != null:
+			tool_sc.visible = cat_drawer.visible or (cur_tool != Defs.PAN and cur_tool != Defs.BULLDOZE)
+		if bar_spacer != null and tool_sc != null:
+			bar_spacer.visible = not tool_sc.visible)
+	bar.add_child(cat_toggle_btn)
+
 	var sc := ScrollContainer.new()
 	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -5158,9 +6628,22 @@ func _build_ui() -> void:
 			var b := _tool_button(t, nm, pr, "", group)
 			hb.add_child(b)
 			cat_btns[ci].append(b)
-	bar.add_child(_tool_button(Defs.UPGRADE, Lang.t("Upgrade", "อัปเกรด"), "", "upgrade", group))
-	bar.add_child(_tool_button(Defs.BULLDOZE, Lang.t("Bulldoze", "รื้อ"), "", "bulldoze", group))
+
+	bar_spacer = Control.new()
+	bar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(bar_spacer)
+
+	# ปุ่มเลื่อนดู (แว่นขยาย) มุมขวาล่างสุด
+	var pan_b := _tool_button(Defs.PAN, Lang.t("Pan", "เลื่อนดู"), "", "pan", group)
+	pan_b.button_pressed = true
+	bar.add_child(pan_b)
+
 	_set_category(0)
+	if tool_sc != null:
+		tool_sc.visible = false
+	if bar_spacer != null:
+		bar_spacer.visible = true
 
 
 # ================================================================ หน้าต่างการทูต การค้าระหว่างประเทศ & ป้องกันประเทศ
@@ -5326,6 +6809,7 @@ func _refresh_diplo() -> void:
 		row.add_child(bp)
 		row.add_child(br)
 		diplo_list.add_child(card)
+	_scale_fonts_in(diplo_list, modal_font_scale)
 
 
 func _toggle_sim_pause() -> void:
@@ -5350,7 +6834,8 @@ func _sync_time_btns() -> void:
 
 func _apply_lang() -> void:
 	if menu_sub_lbl != null:
-		menu_sub_lbl.text = Lang.t("Six-Layer City Builder", "นครหกชั้น")
+		menu_sub_lbl.text = "Six-Layer City Builder"
+		menu_sub_lbl.visible = not Lang.is_th()
 	if menu_tag_lbl != null:
 		menu_tag_lbl.text = Lang.t("Moon / Atmosphere / Ground / Water / Underground / Underwater", "ดวงจันทร์ / บรรยากาศ / พื้นดิน / พื้นน้ำ / ใต้ดิน / ใต้น้ำ  บนโลกใบเดียว")
 	if menu_buttons.has("back"):
@@ -5360,15 +6845,22 @@ func _apply_lang() -> void:
 	if menu_info != null:
 		menu_info.text = Lang.t("Normal: Start $5000, disasters & insurance  ·  Sandbox: Unlimited money, no disasters", "ปกติ: เงินเริ่ม $5000 มีภัยพิบัติและประกัน  ·  Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ")
 	if lang_btn_menu != null:
-		lang_btn_menu.text = Lang.toggle_label()
+		lang_btn_menu.select(1 if Lang.is_th() else 0)
 	if lang_btn_page != null:
-		lang_btn_page.text = Lang.toggle_label()
+		lang_btn_page.select(1 if Lang.is_th() else 0)
 	if menu_page_title != null:
 		menu_page_title.text = Lang.t("Menu", "เมนู")
 	for ci in mini(cat_tabs.size(), CATEGORIES.size()):
 		(cat_tabs[ci] as Button).text = Lang.cat_name(CATEGORIES[ci][0])
+	if cat_toggle_btn != null and cur_cat >= 0 and cur_cat < CATEGORIES.size():
+		if cat_toggle_btn.has_meta("nl"):
+			(cat_toggle_btn.get_meta("nl") as Label).text = Lang.cat_name(CATEGORIES[cur_cat][0])
+		else:
+			cat_toggle_btn.text = Lang.cat_name(CATEGORIES[cur_cat][0])
 	for k in layer_btns:
 		(layer_btns[k] as Button).text = Lang.layer_name(int(k))
+	if layer_toggle_btn != null:
+		layer_toggle_btn.text = Lang.layer_name(layer) + (" ▴" if (layer_drawer != null and layer_drawer.visible) else " ▾")
 	if sub_btn != null:
 		sub_btn.text = Lang.t("Sub-View", "ใต้ผิว")
 	if tool_btns.has(Defs.PAN):
@@ -5379,9 +6871,69 @@ func _apply_lang() -> void:
 		_set_tool_text(tool_btns[Defs.BULLDOZE], Lang.t("Bulldoze", "รื้อ"), "")
 	if tool_btns.has(Defs.PLANT):
 		_set_tool_text(tool_btns[Defs.PLANT], Lang.t("Plant Tree", "ปลูกต้นไม้"), "$%d" % Defs.PLANT_COST)
+	_refresh_region_ui()
 	_menu_refresh()
 	_update_locks()
 	_update_tracker()
 	_refresh_text()
 	if diplo_root != null and diplo_root.visible:
 		_refresh_diplo()
+
+
+func _on_globe_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton:
+		var mb := e as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			globe_dragging = mb.pressed
+			globe_last_pos = mb.position
+	elif e is InputEventMouseMotion and globe_dragging:
+		var mm := e as InputEventMouseMotion
+		globe_yaw += mm.relative.x * 0.012
+		globe_pitch = clampf(globe_pitch + mm.relative.y * 0.010, -1.1, 1.1)
+		globe_target_yaw = globe_yaw
+		globe_target_pitch = globe_pitch
+	elif e is InputEventScreenTouch:
+		var st := e as InputEventScreenTouch
+		globe_dragging = st.pressed
+		globe_last_pos = st.position
+	elif e is InputEventScreenDrag and globe_dragging:
+		var sd := e as InputEventScreenDrag
+		globe_yaw += sd.relative.x * 0.012
+		globe_pitch = clampf(globe_pitch + sd.relative.y * 0.010, -1.1, 1.1)
+		globe_target_yaw = globe_yaw
+		globe_target_pitch = globe_pitch
+
+
+func _select_region(rid: String) -> void:
+	if not Regions.DATA.has(rid):
+		rid = "coastal"
+	selected_region = rid
+	var cfg: Dictionary = Regions.get_cfg(rid)
+	# หมุนลูกโลกให้หมุดของภูมิภาคหันเข้าหากล้อง (+Z)
+	globe_target_yaw = -deg_to_rad(90.0 - float(cfg["lon"]))
+	globe_target_pitch = deg_to_rad(float(cfg["lat"]))
+	if in_menu and not menu_from_game and city != null and city.region != rid:
+		city.region = rid
+		city.generate(12345)
+		_rebuild_world()
+	_refresh_region_ui()
+
+
+func _refresh_region_ui() -> void:
+	if region_name_lbl == null:
+		return
+	var th := Lang.is_th()
+	if region_hint_lbl != null:
+		region_hint_lbl.text = Lang.t("Spin Globe · Select Region", "หมุนลูกโลก · เลือกภูมิภาค")
+	for rid in region_btns:
+		var rb: Button = region_btns[rid]
+		var is_sel: bool = (str(rid) == selected_region)
+		rb.text = ("▶ " if is_sel else "") + Regions.r_name(str(rid), th)
+		rb.modulate = Color(1.0, 0.96, 0.78, 1.0) if is_sel else Color(0.82, 0.88, 0.96, 0.85)
+	for rid in globe_pins:
+		var pin: MeshInstance3D = globe_pins[rid]
+		var active_p: bool = (str(rid) == selected_region)
+		pin.scale = Vector3.ONE * (1.65 if active_p else 0.95)
+	region_name_lbl.text = "%s  %s (%s)" % [Regions.r_name(selected_region, th), Regions.diff_stars(selected_region), Regions.r_diff(selected_region, th)]
+	region_desc_lbl.text = Regions.r_desc(selected_region, th)
+	region_meta_lbl.text = Regions.r_mods(selected_region, th) + "\n" + Lang.t("Start: Pick an empty slot → Normal / Sandbox", "เข้าแมพนี้: กด ปกติ / Sandbox ในช่องว่างทางขวา")

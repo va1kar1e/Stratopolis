@@ -296,7 +296,7 @@ static func cylinder(st: SurfaceTool, base: Vector3, r: float, h: float, col: Co
 
 
 # kind: 0 = พื้นถ้ำใต้ดิน, 1 = พื้นดิน, 2 = เกาะลอยฟ้า
-static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArray()) -> ArrayMesh:
+static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArray(), region: String = "coastal") -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
@@ -315,22 +315,31 @@ static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArra
 			if kind == 0:
 				col = Color(0.27 + chk, 0.24 + chk, 0.22 + chk) * (0.92 + rng.randf() * 0.08)
 			elif kind == 2:
-				col = Color(0.12 + chk, 0.46 + chk, 0.74 + chk) * (0.93 + rng.randf() * 0.1)   # ผิวทะเล
+				col = (Color(0.34 + chk, 0.60 + chk, 0.82 + chk) if region == "arctic" else Color(0.12 + chk, 0.46 + chk, 0.74 + chk)) * (0.93 + rng.randf() * 0.1)   # ผิวทะเล
 			else:
-				col = Color(0.24 + chk, 0.42 + chk + rng.randf() * 0.05, 0.20 + chk * 0.5)
+				if region == "arctic":
+					col = Color(0.88 + chk * 0.8, 0.93 + chk * 0.6, 0.98 + chk * 0.2) * (0.96 + rng.randf() * 0.04)   # หิมะขาวล้วน
+				else:
+					col = Color(0.24 + chk, 0.42 + chk + rng.randf() * 0.05, 0.20 + chk * 0.5)
 			if kind == 4:
 				if terr.size() == n * n and terr[z * n + x] == Defs.T_DOME:
 					col = Color(0.70 + chk, 0.73 + chk, 0.78 + chk) * (0.97 + rng.randf() * 0.03)   # พื้นปูใต้โดม
 				else:
 					col = Color(0.47 + chk, 0.46 + chk, 0.48 + chk) * (0.9 + rng.randf() * 0.12)   # ผิวฝุ่นดวงจันทร์
 			if kind == 3:
-				col = Color(0.10 + chk, 0.30 + chk, 0.48 + chk) * (0.93 + rng.randf() * 0.1)   # พื้นทะเลลึก
+				col = (Color(0.14 + chk, 0.36 + chk, 0.56 + chk) if region == "arctic" else Color(0.10 + chk, 0.30 + chk, 0.48 + chk)) * (0.93 + rng.randf() * 0.1)   # พื้นทะเลลึก
 			if kind == 1 and terr.size() == n * n and terr[z * n + x] == Defs.T_SAND:
-				col = Color(0.86 + chk, 0.78 + chk, 0.55 + chk * 0.6) * (0.95 + rng.randf() * 0.05)   # ชายหาด
+				if region == "arctic":
+					col = Color(0.84 + chk * 0.6, 0.90 + chk * 0.5, 0.96 + chk * 0.2) * (0.95 + rng.randf() * 0.05)   # หิมะอัดแน่นริมฝั่ง
+				else:
+					col = Color(0.86 + chk, 0.78 + chk, 0.55 + chk * 0.6) * (0.95 + rng.randf() * 0.05)   # ชายหาด
 			if kind == 3 and terr.size() == n * n and terr[z * n + x] == Defs.T_LAND:
 				col = Color(0.36 + chk, 0.29 + chk, 0.2 + chk) * (0.92 + rng.randf() * 0.08)   # ใต้แผ่นดิน
 			elif terr.size() == n * n and terr[z * n + x] == Defs.T_WATER:
-				col = Color(0.13 + chk, 0.40 + chk, 0.70 + chk) * (0.93 + rng.randf() * 0.1)
+				if region == "arctic":
+					col = Color(0.64 + chk * 0.9, 0.83 + chk * 0.6, 0.96) * (0.94 + rng.randf() * 0.06)   # ผิวน้ำแข็ง
+				else:
+					col = Color(0.13 + chk, 0.40 + chk, 0.70 + chk) * (0.93 + rng.randf() * 0.1)
 			if terr.size() == n * n and terr[z * n + x] == Defs.T_LAND:
 				continue   # ช่องที่ไม่ใช่โซนของชั้นนี้ (ใต้ดินใต้ผืนน้ำ / ใต้น้ำใต้แผ่นดิน)
 			_quad(st, Vector3(x, 0, z), Vector3(x + 1, 0, z), Vector3(x + 1, 0, z + 1), Vector3(x, 0, z + 1), col, Vector3.UP)
@@ -341,7 +350,19 @@ static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArra
 				cylinder(st, cp, cr * 0.55, 0.02, col.darkened(0.34), 9)
 				if rng.randf() < 0.6:
 					pyramid(st, cp + Vector3(cr * 0.9, 0, 0), 0.12, 0.1, 0.1, col.lightened(0.12))
-			if kind == 1 and terr.size() == n * n and terr[z * n + x] == Defs.T_GRASS and rng.randf() < 0.24:
+			if kind == 1 and region == "arctic" and terr.size() == n * n and terr[z * n + x] == Defs.T_WATER and rng.randf() < 0.22:
+				# ลายประกาย/รอยแตกน้ำแข็งบางๆ บนผิวน้ำแข็ง
+				var ip := Vector3(x + rng.randf_range(0.12, 0.7), 0.004, z + rng.randf_range(0.12, 0.7))
+				var iw := rng.randf_range(0.18, 0.34)
+				_quad(st, ip, ip + Vector3(iw, 0, 0.02), ip + Vector3(iw, 0, 0.06), ip + Vector3(0, 0, 0.04), Color(0.88, 0.96, 1.0), Vector3.UP)
+			if kind == 1 and region == "arctic" and terr.size() == n * n and terr[z * n + x] == Defs.T_GRASS and rng.randf() < 0.16:
+				# เนินหิมะเล็กๆ / ก้อนน้ำแข็ง แทนกอหญ้าและดอกไม้
+				var sp := Vector3(x + rng.randf_range(0.18, 0.82), 0, z + rng.randf_range(0.18, 0.82))
+				if rng.randf() < 0.65:
+					pyramid(st, sp, 0.18, 0.14, rng.randf_range(0.05, 0.09), Color(0.95, 0.98, 1.0))
+				else:
+					pyramid(st, sp, 0.13, 0.11, rng.randf_range(0.06, 0.10), Color(0.72, 0.82, 0.91))
+			elif kind == 1 and terr.size() == n * n and terr[z * n + x] == Defs.T_GRASS and rng.randf() < 0.24:
 				var gp := Vector3(x + rng.randf_range(0.15, 0.85), 0, z + rng.randf_range(0.15, 0.85))
 				var gr := rng.randf()
 				if gr < 0.6:   # กอหญ้า
@@ -356,7 +377,7 @@ static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArra
 				else:   # ก้อนหินเล็ก
 					pyramid(st, gp, 0.12, 0.1, 0.07, Color(0.55, 0.54, 0.52) * rng.randf_range(0.9, 1.1))
 	# ฐานต้องต่ำกว่าพื้นเล็กน้อย ไม่งั้นหน้าบนซ้อนกับพื้น (z-fighting)
-	var base_col := Color(0.45, 0.33, 0.24)
+	var base_col := Color(0.56, 0.65, 0.75) if (region == "arctic" and kind == 1) else Color(0.45, 0.33, 0.24)
 	if kind == 3:
 		base_col = Color(0.07, 0.14, 0.22)
 	elif kind == 0:
@@ -383,9 +404,16 @@ static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArra
 
 
 # ต้นไม้ low-poly: ลำต้น + กรวยสองชั้น
-static func _tree(st: SurfaceTool, p: Vector3, sc: float, rng: RandomNumberGenerator) -> void:
+static func _tree(st: SurfaceTool, p: Vector3, sc: float, rng: RandomNumberGenerator, arctic: bool = false) -> void:
 	var trunk := Color("#6b4a32") * rng.randf_range(0.85, 1.1)
 	trunk.a = 1.0
+	if arctic:   # สนขั้วโลกคลุมหิมะขาว
+		var sp := Color(0.20 + rng.randf() * 0.05, 0.35 + rng.randf() * 0.05, 0.40 + rng.randf() * 0.05)
+		box(st, p + Vector3(0, 0.07 * sc, 0), Vector3(0.07 * sc, 0.14 * sc, 0.07 * sc), trunk.darkened(0.15))
+		pyramid(st, p + Vector3(0, 0.1 * sc, 0), 0.4 * sc, 0.4 * sc, 0.28 * sc, sp)
+		pyramid(st, p + Vector3(0, 0.25 * sc, 0), 0.3 * sc, 0.3 * sc, 0.26 * sc, Color(0.62, 0.76, 0.84))
+		pyramid(st, p + Vector3(0, 0.39 * sc, 0), 0.22 * sc, 0.22 * sc, 0.24 * sc, Color(0.93, 0.97, 1.0))
+		return
 	var g := Color(0.16 + rng.randf() * 0.08, 0.42 + rng.randf() * 0.14, 0.2 + rng.randf() * 0.06)
 	var kind := rng.randi() % 6
 	if kind == 5:   # ใบไม้ผลัดสี (ส้ม/เหลือง) ให้ป่าไม่เขียวจืดเป็นสีเดียว
@@ -407,7 +435,7 @@ static func _tree(st: SurfaceTool, p: Vector3, sc: float, rng: RandomNumberGener
 
 # ภูมิประเทศทั้งชั้นรวมเป็นเมชเดียว: ต้นไม้ ภูเขา แหล่งแร่ (น้ำ = สีของพื้น)
 # terr/types = ข้อมูลของชั้นนั้น (n*n) kind = ชั้น (0 ใต้ดิน) ผิวที่ 2 = ผลึกแร่เรืองแสง
-static func terrain_mesh(terr: PackedByteArray, types: PackedInt32Array, n: int, kind: int, planted: PackedByteArray = PackedByteArray()) -> ArrayMesh:
+static func terrain_mesh(terr: PackedByteArray, types: PackedInt32Array, n: int, kind: int, planted: PackedByteArray = PackedByteArray(), region: String = "coastal", x0: int = 0, z0: int = 0, x1: int = -1, z1: int = -1) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var win := SurfaceTool.new()
@@ -415,8 +443,10 @@ static func terrain_mesh(terr: PackedByteArray, types: PackedInt32Array, n: int,
 	var any := false
 	var has_win := false
 	var rng := RandomNumberGenerator.new()
-	for z in n:
-		for x in n:
+	var xe := n if x1 < 0 else mini(n, x1)
+	var ze := n if z1 < 0 else mini(n, z1)
+	for z in range(maxi(0, z0), ze):
+		for x in range(maxi(0, x0), xe):
 			var i := z * n + x
 			var tr := terr[i]
 			if tr == Defs.T_GRASS or tr == Defs.T_WATER or tr == Defs.T_LAND or tr == Defs.T_SAND or tr == Defs.T_DOME:
@@ -430,7 +460,7 @@ static func terrain_mesh(terr: PackedByteArray, types: PackedInt32Array, n: int,
 				Defs.T_TREES:
 					for k in 3:
 						var p := c + Vector3(rng.randf_range(-0.28, 0.28), 0, rng.randf_range(-0.28, 0.28))
-						_tree(st, p, rng.randf_range(0.8, 1.25), rng)
+						_tree(st, p, rng.randf_range(0.8, 1.25), rng, region == "arctic")
 					if planted.size() == n * n and planted[i] == 1:
 						# ต้นไม้ที่ผู้เล่นปลูก: มีดอกไม้ที่โคนต้น
 						for k in 3:
@@ -438,11 +468,14 @@ static func terrain_mesh(terr: PackedByteArray, types: PackedInt32Array, n: int,
 							box(st, fp, Vector3(0.06, 0.06, 0.06), [Color("#f06292"), Color("#ffd54f"), Color("#fafafa")][k])
 				Defs.T_MOUNTAIN:
 					var h := rng.randf_range(0.7, 1.5)
-					var rock := Color(0.46, 0.43, 0.41) * rng.randf_range(0.85, 1.1)
+					var is_arc := region == "arctic"
+					var rock := (Color(0.62, 0.70, 0.80) if is_arc else Color(0.46, 0.43, 0.41)) * rng.randf_range(0.85, 1.1)
 					rock.a = 1.0
 					pyramid(st, c, 1.06, 1.06, h, rock)
 					pyramid(st, c + Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2)), 0.6, 0.6, h * 0.55, rock.darkened(0.12))
-					if h > 1.1:
+					if is_arc:
+						pyramid(st, c + Vector3(0, h * 0.48, 0), 1.06 * 0.52, 1.06 * 0.52, h * 0.52, Color(0.93, 0.97, 1.0))
+					elif h > 1.1:
 						pyramid(st, c + Vector3(0, h * 0.66, 0), 1.06 * 0.34, 1.06 * 0.34, h * 0.34, Color(0.94, 0.96, 1.0))
 					for k in 2:   # ก้อนหินกระจายที่เชิงเขา
 						var bp := c + Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))

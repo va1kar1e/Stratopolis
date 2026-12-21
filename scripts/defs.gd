@@ -98,7 +98,7 @@ const INFO_BASE := {
 	HIGHWAY: {"name": "ทางหลวง", "cost": 65, "upkeep": 0.6},
 	EXPRESSWAY: {"name": "ทางด่วน", "cost": 140, "upkeep": 1.2},
 	HOUSE: {"name": "บ้าน", "cost": 150, "power": 8.0, "water": 6.0, "waste": 5.0, "pop": 4},
-	SHOP: {"name": "ร้านค้า", "cost": 300, "power": 15.0, "water": 8.0, "waste": 9.0},
+	SHOP: {"name": "ร้านค้า", "cost": 300, "power": 16.0, "water": 10.0, "waste": 9.0},
 	POWER: {"name": "โรงไฟฟ้า", "cost": 1200, "supply": 120.0, "upkeep": 8.0},
 	WATER: {"name": "ปั๊มน้ำ", "cost": 800, "supply": 100.0, "upkeep": 5.0},
 	LANDFILL: {"name": "ที่ฝังกลบ", "cost": 600, "supply": 100.0, "radius": 9, "upkeep": 4.0},
@@ -121,8 +121,8 @@ const INFO_BASE := {
 	WIND: {"name": "กังหันลม", "cost": 700, "supply": 45.0, "upkeep": 1.2},
 	CLOUDWATER: {"name": "เก็บน้ำจากเมฆ", "cost": 600, "supply": 70.0, "upkeep": 3.0},
 	RECYCLE: {"name": "รีไซเคิล", "cost": 800, "supply": 90.0, "radius": 9, "upkeep": 6.0},
-	CONDO: {"name": "คอนโดจรวด", "cost": 450, "power": 14.0, "water": 10.0, "waste": 8.0, "pop": 8},
-	MALL: {"name": "สกายมอลล์", "cost": 900, "power": 30.0, "water": 14.0, "waste": 16.0, "upkeep": 8.0, "shop_w": 2.2},
+	CONDO: {"name": "คอนโดจรวด", "cost": 450, "power": 18.0, "water": 12.0, "waste": 10.0, "pop": 8},
+	MALL: {"name": "สกายมอลล์", "cost": 900, "power": 32.0, "water": 16.0, "waste": 16.0, "upkeep": 8.0, "shop_w": 2.2},
 	HOTEL: {"name": "โรงแรมฟ้า", "cost": 1100, "power": 20.0, "water": 12.0, "waste": 10.0, "upkeep": 9.0, "tourism": 40.0},
 	PORT: {"name": "ท่าเรือ", "cost": 1800, "power": 14.0, "water": 3.0, "waste": 6.0, "upkeep": 40.0, "export_cap": 60.0},
 	HELIPAD: {"name": "ลานจอด ฮ", "cost": 900, "power": 6.0, "water": 2.0, "waste": 3.0, "upkeep": 7.0, "tourism": 14.0},
@@ -171,7 +171,7 @@ const INFO_BASE := {
 	AQUARIUM: {"name": "พิพิธภัณฑ์สัตว์น้ำ", "cost": 1500, "power": 16.0, "water": 10.0, "waste": 8.0, "upkeep": 10.0, "tourism": 42.0},
 	OBSERVATORY: {"name": "หอดูดาวอวกาศ", "cost": 2600, "power": 20.0, "water": 8.0, "waste": 6.0, "upkeep": 12.0, "tourism": 36.0, "skill": 20},
 	SHUTTLEPORT: {"name": "ท่ารับส่ง (เรือ/ยาน)", "cost": 1800, "power": 16.0, "water": 4.0, "waste": 6.0, "upkeep": 14.0},
-	FACTORY: {"name": "โรงถลุงแร่", "cost": 1400, "power": 30.0, "water": 12.0, "waste": 14.0, "upkeep": 12.0, "process": 25.0, "skill": 15},
+	FACTORY: {"name": "โรงถลุงแร่", "cost": 1400, "power": 42.0, "water": 22.0, "waste": 22.0, "upkeep": 12.0, "process": 25.0, "skill": 15},
 }
 
 # สิ่งปลูกสร้างที่แต่ละชั้นสร้างได้ (0 = ใต้ดิน, 1 = พื้นดิน, 2 = ชั้นฟ้า)

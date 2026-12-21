@@ -2,6 +2,7 @@ extends RefCounted
 # แกนจำลองเมือง: กริด + ไฟฟ้า(ตู้ไฟ+สายใต้ดิน) + ประปา(ท่อ) + ขยะ + จราจร + เศรษฐกิจ (ไม่ยุ่งกับกราฟิก)
 
 const Defs = preload("res://scripts/defs.gd")
+const Regions = preload("res://scripts/regions.gd")
 const N := 96
 const NN := N * N
 const LAYERS := 6          # 0 = ใต้ดิน, 1 = พื้นดิน, 2 = ลอยฟ้า, 3 = ใต้น้ำ, 4 = ดวงจันทร์, 5 = ชั้นบรรยากาศ
@@ -57,17 +58,25 @@ var links_vert: Array = []    # Vector2i(ลิฟต์ชั้นล่าง
 var by_metro := PackedByteArray()
 var last_placed: Array = []   # ช่องที่เพิ่งวาง/รื้อ (ลิฟต์ทะลุหลายชั้น)
 var last_removed: Array = []
+var region: String = "coastal"     # ภูมิภาคของเมือง (Regions.DATA)
 var terrain := PackedByteArray()   # ภูมิประเทศของแต่ละช่อง (Defs.T_*)
 var terrain_dirty := false         # ภูมิประเทศเปลี่ยน -> ให้วาดใหม่
 var terrain_dirty_mask := 0        # บิตของชั้นที่ต้องวาดภูมิประเทศใหม่ (วาดเฉพาะชั้นที่เปลี่ยน)
+var terrain_dirty_chunks: Array = [{}, {}, {}, {}, {}, {}]   # Vector2i(cx, cz) ต่อชั้น (16x16)
 
 
 func _td(i: int) -> void:
+	var k := lk(i)
+	var rem := i % NN
+	var cx := (rem % N) >> 4
+	var cz := (rem / N) >> 4
 	terrain_dirty = true
-	terrain_dirty_mask |= 1 << lk(i)
+	terrain_dirty_mask |= 1 << k
+	(terrain_dirty_chunks[k] as Dictionary)[Vector2i(cx, cz)] = true
 
 var planted := PackedByteArray()   # ต้นไม้ที่ผู้เล่นปลูก (นับเป็นพื้นที่สีเขียว)
 var sewage_ok := PackedByteArray()
+var comm_ok := PackedByteArray()
 var herd := {}
 var insurance := 0       # 0 ไม่มี, 1 พื้นฐาน, 2 พรีเมียม
 var tax_res := 9         # ภาษีที่อยู่อาศัย (%)
@@ -103,7 +112,7 @@ func _init() -> void:
 	pipe.resize(CELLS); pipe.fill(0)
 	sewer.resize(CELLS); sewer.fill(0)
 	rail.resize(CELLS); rail.fill(0)
-	road_ok.resize(CELLS); power_ok.resize(CELLS); water_ok.resize(CELLS)
+	road_ok.resize(CELLS); power_ok.resize(CELLS); water_ok.resize(CELLS); comm_ok.resize(CELLS)
 	waste_ok.resize(CELLS); active.resize(CELLS); by_metro.resize(CELLS)
 	terrain.resize(CELLS); planted.resize(CELLS); sewage_ok.resize(CELLS)
 	generate(randi())
@@ -127,7 +136,7 @@ func to_dict() -> Dictionary:
 	var hd := {}
 	for i in herd:
 		hd[str(i)] = herd[i]
-	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list(), "nations": nations, "missile_stock": missile_stock, "diplo_raid_t": diplo_raid_t, "intercept_n": intercept_n, "retal_n": retal_n}
+	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list(), "nations": nations, "missile_stock": missile_stock, "diplo_raid_t": diplo_raid_t, "intercept_n": intercept_n, "retal_n": retal_n, "region": region}
 
 
 # แปลงลำดับช่องของเซฟ (แผนที่ขนาด n_old, จำนวนชั้น layers_in) เป็นลำดับช่องของแผนที่ปัจจุบัน
@@ -303,6 +312,9 @@ func from_dict(d: Dictionary) -> bool:
 	money = float(d.get("money", 5000.0))
 	sandbox = bool(d.get("sandbox", false))
 	weird_n = int(d.get("weird_n", 0))
+	region = str(d.get("region", "coastal"))
+	if not Regions.DATA.has(region):
+		region = "coastal"
 	peak_pop = int(d.get("peak_pop", 0))
 	unlocked = []
 	var ul = d.get("unlocked")
@@ -535,6 +547,79 @@ func generate(seed_value: int) -> void:
 					var si := idx(x, z, 1)
 					terrain[si] = Defs.T_WATER
 					planted[si] = 0
+	# ปรับภูมิประเทศเฉพาะภูมิภาค (coastal ใช้รูปแบบชายฝั่งเดิม)
+	if region != "coastal":
+		var cx_mid := float(N) * 0.5
+		var cz_mid := float(N) * 0.5
+		for z in N:
+			for x in N:
+				var ri := idx(x, z, 1)
+				var dx := float(x) - cx_mid
+				var dz := float(z) - cz_mid
+				var dist_c := sqrt(dx * dx + dz * dz)
+				var vn := h.get_noise_2d(x, z)
+				var fn := f.get_noise_2d(x, z)
+				var on := o.get_noise_2d(x, z)
+				planted[ri] = 0
+				match region:
+					"island":
+						var elev := (1.0 - dist_c / (float(N) * 0.42)) + vn * 0.65
+						var sat_d := sqrt((float(x) - cx_mid * 0.55) * (float(x) - cx_mid * 0.55) + (float(z) - cz_mid * 1.45) * (float(z) - cz_mid * 1.45))
+						var elev2 := (1.0 - sat_d / (float(N) * 0.22)) + vn * 0.45
+						var em := maxf(elev, elev2)
+						if em < 0.24:
+							terrain[ri] = Defs.T_WATER
+						elif em < 0.34:
+							terrain[ri] = Defs.T_SAND
+						elif em > 0.88:
+							terrain[ri] = Defs.T_ORE if on > 0.22 else Defs.T_MOUNTAIN
+						elif fn > 0.14:
+							terrain[ri] = Defs.T_TREES
+						else:
+							terrain[ri] = Defs.T_GRASS
+						if dist_c <= 4.5:
+							terrain[ri] = Defs.T_GRASS
+					"highland":
+						# ป่าและภูเขา ไม่มีทะเลเลย: มีแม่น้ำคดเคี้ยวและทะเลสาบสำหรับประมงน้ำจืด
+						terrain[ri] = Defs.T_GRASS
+						if vn > 0.22:
+							terrain[ri] = Defs.T_ORE if on > 0.15 else Defs.T_MOUNTAIN
+						elif fn > -0.02:
+							terrain[ri] = Defs.T_TREES
+						var r1 := base_z + sin(x * 0.22 + phase) * 8.0
+						var r2 := cx_mid + cos(z * 0.19 + phase * 0.7) * 7.0
+						var lake_d := sqrt((float(x) - (cx_mid + 12.0)) * (float(x) - (cx_mid + 12.0)) + (float(z) - (cz_mid - 10.0)) * (float(z) - (cz_mid - 10.0)))
+						if absf(float(z) - r1) < 1.35 or absf(float(x) - r2) < 1.05 or lake_d < 5.2:
+							terrain[ri] = Defs.T_WATER
+						if dist_c <= 4.5:
+							terrain[ri] = Defs.T_GRASS
+					"desert":
+						# ทะเลทรายกว้าง + โอเอซิสกลางแผนที่ + ขอบทะเลเล็กน้อยด้านตะวันออก
+						terrain[ri] = Defs.T_SAND
+						if vn > 0.36:
+							terrain[ri] = Defs.T_ORE if on > 0.2 else Defs.T_MOUNTAIN
+						if dist_c < 3.6:
+							terrain[ri] = Defs.T_WATER
+						elif dist_c < 6.8:
+							terrain[ri] = Defs.T_TREES if (fn > 0.12 and dist_c > 4.4) else Defs.T_GRASS
+						elif dist_c < 9.5 and fn > 0.25:
+							terrain[ri] = Defs.T_GRASS
+						var coast_depth := float(N) * 0.11 + sea.get_noise_2d(x, z) * 3.0
+						if float(N - 1 - x) < coast_depth:
+							terrain[ri] = Defs.T_WATER
+					"arctic":
+						# ขั้วโลกเหนือติดทะเล: ฝั่งเหนือเป็นทะเลน้ำแข็ง ฝั่งใต้เป็นภูเขาแร่และที่ราบหนาว
+						var ice_sea := float(N) * 0.28 + sea.get_noise_2d(x, z) * 5.5
+						if float(z) < ice_sea:
+							terrain[ri] = Defs.T_WATER
+						elif vn > 0.24:
+							terrain[ri] = Defs.T_ORE if on > 0.12 else Defs.T_MOUNTAIN
+						elif fn > 0.22:
+							terrain[ri] = Defs.T_TREES
+						else:
+							terrain[ri] = Defs.T_GRASS
+						if dist_c <= 4.5:
+							terrain[ri] = Defs.T_GRASS
 	# ใต้น้ำ: แร่ น้ำมัน ก๊าซธรรมชาติ และฝูงปลา
 	var oil := FastNoiseLite.new()
 	oil.seed = seed_value + 303
@@ -1448,10 +1533,11 @@ func _covered(list: Array, x: int, z: int, k: int, r: int) -> bool:
 func _supply(i: int) -> float:
 	var t := type[i]
 	var v: float = Defs.INFO[t]["supply"] * lvm(i)
+	var rcfg: Dictionary = Regions.get_cfg(region)
 	if t == Defs.WIND:
-		v *= 1.0 + 0.3 * float(lk(i) == 2)   # ลมชั้นฟ้าแรงกว่า
+		v *= (1.0 + 0.3 * float(lk(i) == 2)) * float(rcfg.get("wind_mult", 1.0))   # ลมชั้นฟ้าแรงกว่า
 	if t == Defs.SOLAR:
-		v *= daylight * float(Defs.SOLAR_LAYER[lk(i)])
+		v *= daylight * float(Defs.SOLAR_LAYER[lk(i)]) * float(rcfg.get("solar_mult", 1.0))
 	# แผงโซลาร์อวกาศ: แดดตลอด 24 ชม. ไม่ขึ้นกับกลางวัน/กลางคืน
 	if fx.has("solar") and (lk(i) == 1 or lk(i) == 2):
 		v *= Defs.SOLAR_STORM_FACTOR   # พายุสุริยะ: โครงข่ายบนผิวดิน/ฟ้าอ่อนแรง
@@ -1704,7 +1790,7 @@ func tick(economy: bool = true) -> void:
 		_advance_fx()
 	var n := CELLS
 	_build_occ()
-	road_ok.fill(0); power_ok.fill(0); water_ok.fill(0); sewage_ok.fill(0)
+	road_ok.fill(0); power_ok.fill(0); water_ok.fill(0); sewage_ok.fill(0); comm_ok.fill(0)
 	waste_ok.fill(0); active.fill(0); traffic.fill(0); by_metro.fill(0)
 	links_power = []
 	links_water = []
@@ -1721,17 +1807,27 @@ func tick(economy: bool = true) -> void:
 	var upkeep := 0.0
 	var fiber_n := 0
 	var sewer_n := 0
-	for fi in CELLS:
+	var up_fiber := float(Defs.INFO[Defs.FIBER].get("upkeep", 0.0))
+	var up_pipe := float(Defs.INFO[Defs.PIPE].get("upkeep", 0.0))
+	var up_sewer := float(Defs.INFO[Defs.SEWER].get("upkeep", 0.0))
+	var up_track := float(Defs.INFO[Defs.TRACK].get("upkeep", 0.0))
+	var up_mtrack := float(Defs.INFO[Defs.MTRACK].get("upkeep", 0.0))
+	var pipe_n := 0
+	var track_n := 0
+	var mtrack_n := 0
+	for fi in n:
 		if fiber[fi] > 0:
 			fiber_n += 1
-			upkeep += float(Defs.INFO[Defs.FIBER].get("upkeep", 0.0))
 		if pipe[fi] == 1:
-			upkeep += float(Defs.INFO[Defs.PIPE].get("upkeep", 0.0))
+			pipe_n += 1
 		if sewer[fi] == 1:
 			sewer_n += 1
-			upkeep += float(Defs.INFO[Defs.SEWER].get("upkeep", 0.0))
-		if rail[fi] != 0:
-			upkeep += float(Defs.INFO[Defs.TRACK if rail[fi] == 1 else Defs.MTRACK].get("upkeep", 0.0))
+		var rf := rail[fi]
+		if rf == 1:
+			track_n += 1
+		elif rf == 2:
+			mtrack_n += 1
+	upkeep += fiber_n * up_fiber + pipe_n * up_pipe + sewer_n * up_sewer + track_n * up_track + mtrack_n * up_mtrack
 	var asset_value := 0.0
 	var upg2 := 0
 	var buried_n := 0
@@ -1858,10 +1954,27 @@ func tick(economy: bool = true) -> void:
 	var active_fact := []
 	var active_svc := []
 	var active_work := []
+	var comm_srcs: Array = []
+	var fiber_srcs: Array = []
+	for ci in occ:
+		var ct_i := type[ci]
+		if ct_i == Defs.CELLTOWER or ct_i == Defs.BASESTATION or ct_i == Defs.SATSTATION:
+			comm_srcs.append(Vector3i(lx(ci), lz(ci), lk(ci)))
+	for fi in CELLS:
+		if fiber[fi] > 0:
+			fiber_srcs.append(Vector3i(lx(fi), lz(fi), lk(fi)))
+	var need_comm := is_unlocked(Defs.FIBER)
 	for i in cons:
 		var covered_w := _covered(landfills, lx(i), lz(i), lk(i), rad)
 		waste_ok[i] = 1 if (covered_w and waste_ratio >= 0.8) else 0
-		if power_ok[i] and water_ok[i] and waste_ok[i] and not fires.has(i) and not floods.has(i):
+		var cx_i := lx(i)
+		var cz_i := lz(i)
+		var ck_i := lk(i)
+		var has_c := _covered(fiber_srcs, cx_i, cz_i, ck_i, 6) or _covered(comm_srcs, cx_i, cz_i, ck_i, 9)
+		comm_ok[i] = 1 if has_c else 0
+		var ti_chk := type[i]
+		var req_comm_ok := (not need_comm) or (comm_ok[i] == 1) or (not (is_home(ti_chk) or is_shopish(ti_chk) or ti_chk == Defs.FACTORY))
+		if power_ok[i] and water_ok[i] and waste_ok[i] and req_comm_ok and not fires.has(i) and not floods.has(i):
 			active[i] = 1
 			var ti := type[i]
 			if is_home(ti): active_houses.append(i)
@@ -2277,6 +2390,8 @@ func is_unlocked(t: int) -> bool:
 
 
 func is_zone_unlocked(k: int) -> bool:
+	if not Regions.has_sea(region) and (k == 2 or k == 3):
+		return false
 	return sandbox or not Defs.ZONE_UNLOCKS.has(k) or zones_unlocked.has(k)
 
 
