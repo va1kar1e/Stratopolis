@@ -51,7 +51,12 @@ const T_OIL := 5      # แหล่งน้ำมัน (ใต้น้ำ)
 const T_GAS := 6      # แหล่งก๊าซธรรมชาติ (ใต้น้ำ)
 const T_SCHOOL := 7   # ฝูงปลาทะเล (ใต้น้ำ)
 const T_LAND := 8     # ชั้นใต้น้ำ: ช่องที่อยู่ใต้แผ่นดิน (ไม่ใช่ผืนน้ำ) สร้างไม่ได้
-const TERRAIN_NAMES := ["ที่ว่าง", "ป่าไม้", "แม่น้ำ/ทะเล", "ภูเขา", "แหล่งแร่", "แหล่งน้ำมัน", "แหล่งก๊าซธรรมชาติ", "ฝูงปลาทะเล"]
+const T_DOME := 10    # ชั้นดวงจันทร์: เขตใต้โดมครอบ (อากาศหายใจได้ สร้างที่อยู่อาศัย/ร้านค้า/บริการได้)
+const DOME_C := 48    # โดมทรงกลมอยู่กลางแมพ: จุดศูนย์กลาง (DOME_C, DOME_C) รัศมี DOME_R ช่อง ส่วนนอกวงเป็นพื้นผิวเปิดโล่ง/อวกาศ
+const DOME_R := 28
+const T_MAX := 10
+const T_SAND := 9     # ชั้นพื้นดิน: ชายหาด (ทรายริมน้ำ) สร้างได้เหมือนที่ว่าง และเป็นที่ตั้งของสิ่งปลูกสร้างริมหาด
+const TERRAIN_NAMES := ["ที่ว่าง", "ป่าไม้", "แม่น้ำ/ทะเล", "ภูเขา", "แหล่งแร่", "แหล่งน้ำมัน", "แหล่งก๊าซธรรมชาติ", "ฝูงปลาทะเล", "ใต้แผ่นดิน", "ชายหาด", "เขตโดม"]
 const BRIDGE_TYPES := [ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, PIPE, TRACK, POLE, MTRACK]   # สร้างบนน้ำได้เป็นสะพาน (ราคา x3)
 const WATER_BUILD := [PORT, LIFT, SOLAR, WIND, FISHERY, HYDRO]   # สิ่งก่อสร้างที่ลอยบนน้ำได้
 const BRIDGE_MULT := 3.0
@@ -61,9 +66,10 @@ const LUMBER_MIN := 3      # ต้องมีต้นไม้ในรัศ
 const FISH_R := 2
 const FISH_MIN := 3        # ต้องมีน้ำในรัศมีอย่างน้อย
 const UNDERGROUND_ORE_BONUS := 1.5
-const PAN := 100
-const BULLDOZE := 101
-const PLANT := 102     # เครื่องมือปลูกต้นไม้
+const PAN := 9000       # (เครื่องมือ: เลขสูงกว่าแคตตาล็อก 100+ จะได้ไม่ชนกับ id สิ่งปลูกสร้าง)
+const BULLDOZE := 9001
+const PLANT := 9002     # เครื่องมือปลูกต้นไม้
+const UPGRADE := 9003   # เครื่องมืออัปเกรดสิ่งปลูกสร้าง
 
 const ROAD_CAP := 8          # รถ/เที่ยวต่อช่องถนนก่อนจะติด
 const TICK_SECONDS := 3.0
@@ -76,7 +82,8 @@ const DEBT_RATE := 0.012     # ดอกเบี้ยต่อรอบ
 const LOAN_STEP := 5000
 const BUD_COSTS := {"edu": 0.12, "safe": 0.0003, "env": 0.08}   # ต่อประชากร / ต่อมูลค่าอาคาร
 # โซนเฉพาะ: สิ่งปลูกสร้างที่ต้องอยู่ใกล้ภูมิประเทศบางแบบ [ภูมิประเทศ, รัศมี, จำนวนช่องขั้นต่ำ, ข้อความ]
-const ZONE_RULES := {
+const Catalog = preload("res://scripts/catalog.gd")
+const ZONE_RULES_BASE := {
 	BEACHRESORT: [2, 2, 5, "รีสอร์ทชายหาดต้องอยู่ติดน้ำ (ในรัศมี 2 ช่องมีน้ำ 5+ ช่อง)"],
 	SKIRESORT: [3, 3, 4, "รีสอร์ทสกีต้องอยู่ใกล้ภูเขา (ในรัศมี 3 ช่องมีภูเขา 4+ ช่อง)"],
 	CRYSTALCAVE: [4, 3, 3, "ถ้ำคริสตัลต้องอยู่ใกล้เส้นแร่ใต้ดิน (ในรัศมี 3 ช่องมีแร่ 3+ ช่อง)"],
@@ -84,7 +91,7 @@ const ZONE_RULES := {
 	OBSERVATORY: [4, 3, 2, "หอดูดาวต้องอยู่ใกล้ก้อนดาวเคราะห์น้อย (ในรัศมี 3 ช่องมีก้อนแร่ 2+ ช่อง)"],
 }
 
-const INFO := {
+const INFO_BASE := {
 	ROAD: {"name": "ถนน", "cost": 20, "upkeep": 0.2},
 	LANE: {"name": "ถนนลูกรัง", "cost": 8, "upkeep": 0.1},
 	CURVE: {"name": "ทางโค้ง", "cost": 30, "upkeep": 0.25},
@@ -131,12 +138,17 @@ const INFO := {
 	DEEPFISH: {"name": "ประมงทะเล", "cost": 900, "power": 12.0, "water": 5.0, "waste": 8.0, "upkeep": 7.0, "skill": 15},
 	FIRESTATION: {"name": "สถานีดับเพลิง", "cost": 700, "upkeep": 6.0},
 	SCHOOL: {"name": "โรงเรียน", "cost": 600, "upkeep": 22.0},
+	FIBER: {"name": "เสา Fiber", "cost": 25, "upkeep": 0.25},
+	CELLTOWER: {"name": "เสาสัญญาณ", "cost": 450, "upkeep": 4.0, "comm": {"r": 7}},
+	BASESTATION: {"name": "สถานีรับส่งสัญญาณ", "cost": 1400, "upkeep": 12.0, "comm": {"r": 13}},
+	TELCO: {"name": "บริษัทโทรศัพท์", "cost": 2200, "upkeep": 30.0, "comm": {"r": 4, "cap": 400.0}},
+	SATSTATION: {"name": "สถานีดาวเทียม", "cost": 6000, "upkeep": 60.0, "skill": 20, "comm": {"r": 22, "cap": 500.0, "sat": true}},
 	UNIVERSITY: {"name": "มหาวิทยาลัย", "cost": 2400, "upkeep": 80.0, "skill": 10},
 	WARNCENTER: {"name": "ศูนย์เตือนภัย", "cost": 1200, "upkeep": 10.0, "skill": 20},
-	SPACEHAB: {"name": "โมดูลที่พักอวกาศ", "cost": 900, "power": 24.0, "water": 14.0, "waste": 10.0, "pop": 16},
+	SPACEHAB: {"name": "โมดูลที่พักจันทร์", "cost": 900, "power": 24.0, "water": 14.0, "waste": 10.0, "pop": 16},
 	SOLARARRAY: {"name": "แผงโซลาร์อวกาศ", "cost": 900, "supply": 160.0, "upkeep": 2.0},
-	ICEPLANT: {"name": "โรงน้ำแข็งอวกาศ", "cost": 1100, "supply": 140.0, "upkeep": 6.0},
-	ASTEROIDMINE: {"name": "เหมืองดาวเคราะห์น้อย", "cost": 3000, "power": 30.0, "water": 6.0, "waste": 10.0, "upkeep": 25.0, "skill": 30},
+	ICEPLANT: {"name": "โรงน้ำแข็งจันทร์", "cost": 1100, "supply": 140.0, "upkeep": 6.0},
+	ASTEROIDMINE: {"name": "เหมืองแร่หายาก", "cost": 3000, "power": 30.0, "water": 6.0, "waste": 10.0, "upkeep": 25.0, "skill": 30},
 	LAUNCHPAD: {"name": "ฐานปล่อยจรวด", "cost": 3500, "power": 40.0, "water": 12.0, "waste": 16.0, "upkeep": 35.0, "export_cap": 120.0, "skill": 40},
 	BEACHRESORT: {"name": "รีสอร์ทชายหาด", "cost": 1600, "power": 18.0, "water": 12.0, "waste": 10.0, "upkeep": 10.0, "tourism": 45.0},
 	SKIRESORT: {"name": "รีสอร์ทสกีภูเขา", "cost": 2200, "power": 22.0, "water": 14.0, "waste": 10.0, "upkeep": 14.0, "tourism": 55.0},
@@ -144,24 +156,26 @@ const INFO := {
 	CRYSTALCAVE: {"name": "ถ้ำคริสตัล", "cost": 1400, "power": 14.0, "water": 6.0, "waste": 6.0, "upkeep": 8.0, "tourism": 38.0},
 	AQUARIUM: {"name": "พิพิธภัณฑ์สัตว์น้ำ", "cost": 1500, "power": 16.0, "water": 10.0, "waste": 8.0, "upkeep": 10.0, "tourism": 42.0},
 	OBSERVATORY: {"name": "หอดูดาวอวกาศ", "cost": 2600, "power": 20.0, "water": 8.0, "waste": 6.0, "upkeep": 12.0, "tourism": 36.0, "skill": 20},
-	SHUTTLEPORT: {"name": "ท่ายานรับส่ง", "cost": 1800, "power": 16.0, "water": 4.0, "waste": 6.0, "upkeep": 14.0},
+	SHUTTLEPORT: {"name": "ท่ารับส่ง (เรือ/ยาน)", "cost": 1800, "power": 16.0, "water": 4.0, "waste": 6.0, "upkeep": 14.0},
 	FACTORY: {"name": "โรงถลุงแร่", "cost": 1400, "power": 30.0, "water": 12.0, "waste": 14.0, "upkeep": 12.0, "process": 25.0, "skill": 15},
 }
 
 # สิ่งปลูกสร้างที่แต่ละชั้นสร้างได้ (0 = ใต้ดิน, 1 = พื้นดิน, 2 = ชั้นฟ้า)
-const LAYER_ALLOWED := [
-	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, CONDO, MALL, SHUTTLEPORT, POLE, PIPE, WIND, SOLAR, CLOUDWATER, RECYCLE, WASTEWATER, PARK, HOTEL, HELIPAD, AIRFIELD, AIRPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY],
-	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, AQUARIUM, POLE, PIPE, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY],
-	[ROAD, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, LIFT, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY],
+const LAYER_ALLOWED_BASE := [
+	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO, SATSTATION],
 ]
 const LAYER_BLURB := [
 	"ใต้ดิน (ใต้แผ่นดิน): เหมือง โรงถลุง ที่ฝังกลบ ความร้อนใต้พิภพ ที่พักใต้ดิน",
 	"พื้นดิน: บ้าน ฟาร์ม โรงไม้ ท่าประมง โรงไฟฟ้า ปั๊มน้ำ",
-	"ชั้นฟ้า: คอนโดจรวด สกายมอลล์ โรงแรม สนามบิน กังหันลม โซลาร์",
+	"พื้นน้ำ (แมพทะเลผิวน้ำ): บ้านลอยน้ำ ตลาดน้ำ โรงแรม ท่าเรือสินค้า กังหันลม โซลาร์ ลานเรือบิน (ต่อกับพื้นดินด้วยลิฟต์)",
 	"ใต้น้ำ (ใต้ผืนน้ำ): โดมใต้น้ำ กังหันน้ำ กลั่นน้ำ ฟาร์มทะเล ประมงทะเล แท่นน้ำมัน แท่นก๊าซ เหมืองใต้ทะเล",
 	"อวกาศ: สถานีอวกาศ โมดูลที่พัก แผงโซลาร์ โรงน้ำแข็ง เหมืองดาวเคราะห์น้อย ฐานปล่อยจรวด (ต่อขึ้นจากชั้นฟ้าด้วยลิฟต์)",
+	"ชั้นบรรยากาศ: เมืองลอยบนพื้นตารางกระจกใส บ้านฟอง ท่าเรือเหาะ ฟาร์มเมฆ ศูนย์พยากรณ์ (ต่อลงมาด้วยลิฟต์ที่ชั้นฟ้า)",
 ]
 const HOVER_TYPES := [SPACEHAB, SOLARARRAY, CONDO, MALL, HOTEL, HELIPAD, AIRFIELD, AIRPORT, WIND, CLOUDWATER, RECYCLE, SOLAR, PARK, WASTEWATER, STATION, MSTATION]
 # --- ชั้นใต้น้ำ (ชั้นแยก ระดับความลึกเท่าชั้นใต้ดิน) ---
@@ -182,6 +196,11 @@ const HYDRO := 51         # โซนเฉพาะ: บนผืนน้ำ (
 const CRYSTALCAVE := 52   # โซนเฉพาะ: ใกล้เส้นแร่ใต้ดิน
 const AQUARIUM := 53      # โซนเฉพาะ: ใกล้ฝูงปลาใต้ทะเล
 const OBSERVATORY := 54   # โซนเฉพาะ: ใกล้ก้อนดาวเคราะห์น้อย
+const CELLTOWER := 62     # เสาสัญญาณมือถือ
+const BASESTATION := 63   # สถานีรับส่งสัญญาณ (ไกลกว่าเสา)
+const TELCO := 64         # บริษัทโทรศัพท์ (ชุมสาย: รับสมาชิก เก็บค่าบริการ)
+const SATSTATION := 65    # สถานีดาวเทียม (ครอบคลุมทุกชั้น)
+const FIBER := 9004       # เครื่องมือวางเสา/สาย Fiber (เป็นชั้นข้อมูลแยก วางทับเสาไฟได้)
 const SHUTTLEPORT := 55   # ท่ายานอวกาศรับส่ง (ระบบขนส่งข้ามชั้น: พื้นดิน/ฟ้า/อวกาศ)
 const HELIPAD := 60       # ลานจอดเฮลิคอปเตอร์ (ชั้นฟ้า: ท่องเที่ยว VIP)
 const AIRFIELD := 61      # ลานเครื่องบิน (ชั้นฟ้า: ส่งออกเล็ก + นับเป็นสนามบินให้โรงแรม x1.5)
@@ -245,14 +264,6 @@ const WEIRD_FX_NAMES := {"solar": "พายุสุริยะ", "comet": "�
 const SOLAR_STORM_FACTOR := 0.35   # กำลังผลิตไฟชั้นพื้นดิน/ฟ้าระหว่างพายุสุริยะ (ใต้ดิน/ใต้น้ำปลอดภัย)
 # ระบบเควสต์: m = ตัวชี้วัด (ดู City.quest_value) t = เป้าหมาย r = รางวัลเงิน
 const BASE_QUESTS := [
-	{"id": "road10", "tier": 1, "name": "ปูทางเมือง", "desc": "สร้างถนนอย่างน้อย 10 ช่อง", "m": "road", "t": 10, "r": 300},
-	{"id": "house3", "tier": 1, "name": "บ้านหลังแรก", "desc": "สร้างที่อยู่อาศัย 3 หลัง", "m": "house", "t": 3, "r": 400},
-	{"id": "power1", "tier": 1, "name": "ไฟฟ้าสว่างไสว", "desc": "สร้างแหล่งผลิตไฟฟ้า 1 แห่ง", "m": "power", "t": 1, "r": 300},
-	{"id": "water1", "tier": 1, "name": "น้ำสะอาด", "desc": "สร้างแหล่งน้ำ 1 แห่ง", "m": "water", "t": 1, "r": 300},
-	{"id": "pop20", "tier": 1, "name": "เมืองเล็กๆ", "desc": "มีประชากร 20 คน", "m": "pop", "t": 20, "r": 600},
-	{"id": "shop3", "tier": 2, "name": "ย่านการค้า", "desc": "สร้างร้านค้า 3 แห่ง", "m": "shop", "t": 3, "r": 500},
-	{"id": "ins1", "tier": 2, "name": "ซื้อความมั่นใจ", "desc": "ทำประกันภัยอย่างน้อยแผนพื้นฐาน", "m": "ins", "t": 1, "r": 600},
-	{"id": "school1", "tier": 2, "name": "โรงเรียนแห่งแรก", "desc": "สร้างโรงเรียน 1 แห่ง", "m": "school", "t": 1, "r": 800},
 	{"id": "pop60", "tier": 2, "name": "ชุมชนเติบโต", "desc": "มีประชากร 60 คน", "m": "pop", "t": 60, "r": 1000},
 	{"id": "skill25", "tier": 2, "name": "คนมีความรู้", "desc": "ทักษะประชากรถึง 25 (ประชากร ≥ 40)", "m": "skill", "t": 25, "p": 40, "r": 1500},
 	{"id": "clean30", "tier": 2, "name": "พลังงานสะอาด", "desc": "สัดส่วนไฟสะอาดถึง 30% (ประชากร ≥ 10)", "m": "clean", "t": 30, "p": 10, "r": 1500},
@@ -263,7 +274,7 @@ const BASE_QUESTS := [
 	{"id": "transit20", "tier": 3, "name": "คนเมืองเดินทางด้วยราง", "desc": "ผู้โดยสารรถไฟรวม 20 คน", "m": "transit", "t": 20, "r": 2500},
 	{"id": "dis3", "tier": 3, "name": "ผ่านวิกฤต", "desc": "ผ่านภัยพิบัติ 3 ครั้ง", "m": "disasters", "t": 3, "r": 3000},
 	{"id": "skill50", "tier": 3, "name": "แรงงานมีฝีมือ", "desc": "ทักษะประชากรถึง 50 (ประชากร ≥ 100)", "m": "skill", "t": 50, "p": 100, "r": 3500},
-	{"id": "sky5", "tier": 4, "name": "เมืองบนฟ้า", "desc": "สร้างอาคารบนชั้นฟ้า 5 หลัง", "m": "layer2", "t": 5, "r": 4000},
+	{"id": "sky5", "tier": 4, "name": "เมืองกลางทะเล", "desc": "สร้างอาคารบนพื้นน้ำ 5 หลัง", "m": "layer2", "t": 5, "r": 4000},
 	{"id": "under5", "tier": 4, "name": "เมืองใต้ดิน", "desc": "สร้างอาคารใต้ดิน 5 หลัง", "m": "layer0", "t": 5, "r": 4000},
 	{"id": "sea5", "tier": 4, "name": "เมืองใต้น้ำ", "desc": "สร้างอาคารใต้น้ำ 5 หลัง", "m": "layer3", "t": 5, "r": 4000},
 	{"id": "skill75", "tier": 4, "name": "สังคมแห่งปัญญา", "desc": "ทักษะประชากรถึง 75 (ประชากร ≥ 200)", "m": "skill", "t": 75, "p": 200, "r": 6000},
@@ -320,12 +331,13 @@ const POLLUTION_FINE := 0.5              # ค่าปรับต่อหน�
 
 
 # ชั้นของเมือง: 0 = ใต้ดิน, 1 = พื้นดิน, 2 = ลอยฟ้า
-const LAYERS := 5
-const LAYER_NAMES := ["ใต้ดิน", "พื้นดิน", "ชั้นฟ้า", "ใต้น้ำ", "อวกาศ"]
-const LAYER_Y := [-8.0, 0.0, 8.0, -8.0, 26.0]   # ใต้น้ำอยู่ระดับเดียวกับใต้ดิน (ใต้ดินอยู่ใต้แผ่นดิน ใต้น้ำอยู่ใต้ผืนน้ำ)
+const LAYERS := 6
+const LAYER_NAMES := ["ใต้ดิน", "พื้นดิน", "พื้นน้ำ", "ใต้น้ำ", "ดวงจันทร์", "ชั้นบรรยากาศ"]
+const LAYER_Y := [-8.0, 0.0, 4.0, -22.0, 26.0, 17.0]   # ใต้น้ำอยู่ระดับเดียวกับใต้ดิน (ใต้ดินอยู่ใต้แผ่นดิน ใต้น้ำอยู่ใต้ผืนน้ำ)
 const UW_OFFSET := 0.0                     # ชั้นใต้น้ำอยู่ตำแหน่งเดียวกับชั้นใต้ดิน (ใต้ผืนน้ำ) ไม่ต้องเลื่อนตำแหน่ง
-const LAYER_COST := [1.3, 1.0, 1.5, 1.4, 2.0]     # ตัวคูณราคาก่อสร้างของแต่ละชั้น
+const LAYER_COST := [1.3, 1.0, 1.5, 1.4, 2.0, 1.8]     # ตัวคูณราคาก่อสร้างของแต่ละชั้น
 const SKY_POP_BONUS := 1.25             # คนบนฟ้าจ่ายภาษีมากกว่า
+const ATMO_POP_BONUS := 1.3             # ชั้นบรรยากาศ: จ่ายภาษีมากกว่าชั้นฟ้าเล็กน้อย
 const SPACE_POP_BONUS := 1.4            # คนบนสถานีอวกาศจ่ายภาษีมากสุด
 const STATION_R2 := 9                   # บ้าน/ร้านต้องอยู่ห่างสถานีไม่เกิน 3 ช่อง
 const STATION_CAP := 30                 # ผู้โดยสาร (หลังคาเรือน) ต่อสถานี
@@ -338,8 +350,15 @@ const ATTACH_R2 := 2      # อาคารต้องอยู่ติดเ�
 
 
 # ---------------------------------------------------------------- สร้างรายการเควสต์ (200+ ข้อ) จากแม่แบบ
-const QUEST_CATS := ["เมือง", "การศึกษา", "สิ่งแวดล้อม", "สิ่งก่อสร้าง", "เศรษฐกิจ", "ภัยพิบัติ/แปลก", "หลายชั้น"]
-const QUEST_VER := 8     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
+const QUEST_CATS := ["เมือง", "การศึกษา", "สิ่งแวดล้อม", "สิ่งก่อสร้าง", "เศรษฐกิจ", "ภัยพิบัติ/แปลก", "หลายชั้น", "บทสอน"]
+const CAT_GUIDE := 7
+const QUEST_VER := 13     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
+
+static var CAT: Dictionary = _build_cat()
+static var INFO: Dictionary = _build_info()
+static var LAYER_ALLOWED: Array = _build_allowed()
+static var UNLOCKS: Dictionary = _build_unlocks()
+static var ZONE_RULES: Dictionary = _build_rules()
 
 static var QUESTS: Array = _make_quests()
 
@@ -355,13 +374,153 @@ static func _cat_of(m: String) -> int:
 		return 0
 	if m == "repaid":
 		return 4
-	if m == "export" or m == "retail" or m == "tourism" or m == "produced" or m == "transit" or m == "shuttle" or m == "smelted" or m == "asset" or m == "trade_n" or m == "sites":
+	if m == "export" or m == "retail" or m == "tourism" or m == "produced" or m == "transit" or m == "shuttle" or m == "smelted" or m == "asset" or m == "trade_n" or m == "sites" or m == "upgraded" or m == "upgraded3" or m == "buried" or m == "signal" or m == "subs" or m == "fiber" or m == "sats":
 		return 4
 	if m == "disasters" or m == "ins" or m == "claims" or m == "weird":
 		return 5
 	if m.begins_with("layer"):
 		return 6
 	return 3
+
+
+# ปลดล็อกสิ่งปลูกสร้างด้วยความสำเร็จ (โหมดปกติ; Sandbox ปลดล็อกทุกอย่าง) "pop" = ประชากรสูงสุดที่เคยมี  "q" = เควสต์ที่ต้องทำสำเร็จ
+# สิ่งที่ไม่อยู่ในตารางนี้ (ถนน บ้าน ร้านค้า ไฟ น้ำ ที่ฝังกลบ สวน โซลาร์ ดับเพลิง โรงเรียน ลิฟต์ ฯลฯ) ใช้ได้ตั้งแต่ต้น เพื่อให้บทสอนเล่นได้ครบ
+const UNLOCKS_BASE := {
+	BUNKER: {"pop": 40}, CONDO: {"pop": 60}, MALL: {"pop": 150}, SEADOME: {"pop": 80}, SPACEHAB: {"pop": 300},
+	HOTEL: {"pop": 80}, HELIPAD: {"pop": 250}, BEACHRESORT: {"pop": 100}, SKIRESORT: {"pop": 100},
+	CRYSTALCAVE: {"pop": 100}, AQUARIUM: {"pop": 100}, OBSERVATORY: {"pop": 300},
+	WIND: {"pop": 30}, HYDRO: {"pop": 40}, GEOTHERMAL: {"pop": 120}, TIDAL: {"pop": 120}, SOLARARRAY: {"pop": 250},
+	CLOUDWATER: {"pop": 80}, DESAL: {"pop": 80}, ICEPLANT: {"pop": 200}, RECYCLE: {"pop": 100},
+	CURVE: {"pop": 30}, HIGHWAY: {"pop": 80}, EXPRESSWAY: {"pop": 200},
+	STATION: {"pop": 100}, TRACK: {"pop": 100}, MSTATION: {"pop": 400}, MTRACK: {"pop": 400}, SHUTTLEPORT: {"pop": 300},
+	WARNCENTER: {"q": "tu_fire"}, UNIVERSITY: {"pop": 150, "q": "tu_school"},
+	LUMBER: {"pop": 25}, FISHERY: {"pop": 25}, FARM: {"pop": 25}, MINE: {"pop": 30}, FACTORY: {"pop": 60}, EXPORT: {"pop": 70}, PORT: {"pop": 100},
+	SEAFARM: {"pop": 120}, DEEPFISH: {"pop": 150}, OILRIG: {"pop": 200}, GASRIG: {"pop": 200},
+	FIBER: {"pop": 60}, CELLTOWER: {"pop": 60}, BASESTATION: {"pop": 150}, TELCO: {"pop": 100}, SATSTATION: {"pop": 350},
+	AIRFIELD: {"pop": 300}, AIRPORT: {"pop": 400}, ASTEROIDMINE: {"pop": 350}, LAUNCHPAD: {"pop": 500},
+}
+
+
+# ---- รวมข้อมูลฐานกับแคตตาล็อกสิ่งปลูกสร้างเสริม (catalog.gd) ----
+
+
+static func _build_cat() -> Dictionary:
+	var c := {}
+	for d in Catalog.items():
+		c[d["id"]] = d
+	return c
+
+
+static func _build_info() -> Dictionary:
+	var o: Dictionary = INFO_BASE.duplicate(true)
+	for d in Catalog.items():
+		o[d["id"]] = Catalog.info_of(d)
+	return o
+
+
+static func _build_allowed() -> Array:
+	var a: Array = []
+	for l in LAYER_ALLOWED_BASE:
+		a.append(l.duplicate())
+	for d in Catalog.items():
+		a[int(d["layer"])].append(d["id"])
+	return a
+
+
+static func _build_unlocks() -> Dictionary:
+	var u: Dictionary = UNLOCKS_BASE.duplicate(true)
+	for d in Catalog.items():
+		if int(d["unlock"]) > 0:
+			u[d["id"]] = {"pop": int(d["unlock"])}
+	return u
+
+
+static func _build_rules() -> Dictionary:
+	var r: Dictionary = ZONE_RULES_BASE.duplicate(true)
+	for d in Catalog.items():
+		if d.has("rule"):
+			r[d["id"]] = d["rule"]
+	return r
+
+
+# ดวงจันทร์: อาคารที่ต้องอยู่ใต้โดมกลางแมพ (ที่อยู่อาศัย ร้านค้า ท่องเที่ยว บริการ สิ่งแวดล้อม) / อาคารที่ต้องอยู่นอกโดม
+static var DOME_ONLY: Dictionary = _build_dome_only()
+const OPEN_ONLY := {45: true, 47: true, 48: true, 65: true}   # แผงโซลาร์ เหมืองแร่หายาก ฐานปล่อยจรวด
+
+
+static func _build_dome_only() -> Dictionary:
+	var o := {}
+	for d in Catalog.items():
+		if int(d["layer"]) == 4 and ["home", "shop", "tour", "svc", "eco"].has(d["kind"]):
+			o[d["id"]] = true
+	o[SPACEHAB] = true
+	o[HOTEL] = true
+	o[PARK] = true
+	o[SCHOOL] = true
+	o[UNIVERSITY] = true
+	return o
+
+
+# เครื่องมือชั้นใต้ผิว (วางใต้อาคาร/ถนนได้ เก็บเป็นชั้นข้อมูลแยก ไม่ใช่อาคาร): ท่อน้ำ รางรถไฟ รางแม่เหล็ก
+static func is_sub(t: int) -> bool:
+	return t == PIPE or t == TRACK or t == MTRACK
+
+
+static func is_cat(t: int) -> bool:
+	return CAT.has(t)
+
+
+# ปลดล็อกโซน (ชั้น): เริ่มต้นมีพื้นดินกับใต้ดิน ส่วนพื้นน้ำ ใต้น้ำ ชั้นบรรยากาศ ดวงจันทร์ ต้องมีประชากรสูงสุดตามกำหนด
+const ZONE_UNLOCKS := {
+	2: {"pop": 60},            # พื้นน้ำ (แมพทะเลแยกจากพื้นดิน ต่อด้วยลิฟต์)
+	3: {"pop": 80},            # ใต้น้ำ
+	4: {"pop": 300},           # ดวงจันทร์
+	5: {"pop": 200},           # ชั้นบรรยากาศ
+}
+const ZONE_NAMES := {2: "พื้นน้ำ", 3: "ใต้น้ำ", 4: "ดวงจันทร์", 5: "ชั้นบรรยากาศ"}
+
+
+static func zone_text(k: int) -> String:
+	var c: Dictionary = ZONE_UNLOCKS.get(k, {})
+	var parts := []
+	if c.has("pop"):
+		parts.append("มีประชากรสูงสุด %d" % int(c["pop"]))
+	if c.has("q"):
+		parts.append("ทำเควสต์ '%s'" % quest_name(str(c["q"])))
+	return " และ ".join(parts)
+
+
+static func zone_short(k: int) -> String:
+	var c: Dictionary = ZONE_UNLOCKS.get(k, {})
+	if c.has("pop"):
+		return "ปชก. %d" % int(c["pop"])
+	return "เควสต์"
+
+
+static func quest_name(id: String) -> String:
+	for q in QUESTS:
+		if q["id"] == id:
+			return str(q["name"])
+	return id
+
+
+# เงื่อนไขปลดล็อกแบบข้อความเต็ม เช่น "ประชากรสูงสุด 80" / "เควสต์ 'ดับไฟ'"
+static func unlock_text(t: int) -> String:
+	var c: Dictionary = UNLOCKS.get(t, {})
+	var parts := []
+	if c.has("pop"):
+		parts.append("มีประชากรสูงสุด %d" % int(c["pop"]))
+	if c.has("q"):
+		parts.append("ทำเควสต์ '%s'" % quest_name(str(c["q"])))
+	return " และ ".join(parts)
+
+
+# แบบสั้นบนปุ่ม
+static func unlock_short(t: int) -> String:
+	var c: Dictionary = UNLOCKS.get(t, {})
+	if c.has("pop"):
+		return "ปชก. %d" % int(c["pop"])
+	return "เควสต์"
 
 
 # เควสต์ที่ใช้ได้ในโหมดนั้น (Sandbox เงินไม่จำกัด/ไม่ใช้ประกัน จึงตัดเควสต์เงินและประกันออก)
@@ -375,8 +534,57 @@ static func _r50(x: float) -> int:
 	return int(round(x / 50.0)) * 50
 
 
+# บทสอนเล่นเกม: เรียงลำดับตั้งแต่ถนนสายแรกจนเมืองเริ่มโต แต่ละข้อมีคำแนะนำวิธีทำ (แสดงในกล่องเป้าหมายมุมขวาบน)
+# ผ่านการจำลองแล้ว: ทำตามลำดับนี้ใช้เงินราว $3,500 จากเงินเริ่มต้น $5,000 และมีรายได้เป็นบวกเมื่อมีบ้าน 4 หลัง + ร้านค้า 1 ร้าน
+static func _guide_quests() -> Array:
+	var g := [
+		["road", "ปูถนนสายแรก", "สร้างถนนติดกัน 9 ช่อง", "road", 9, 200,
+			"แตะหมวด 'ก่อสร้าง' ด้านซ้าย เลือก 'ถนน' แล้วลากนิ้วเป็นเส้นตรงบนพื้นหญ้า (ช่องเป็นสีเหลือง) แล้วกด 'ยืนยัน' ที่แถบกลางล่าง  ·  สองนิ้ว: ซูมและหมุนกล้อง"],
+		["house", "บ้านหลังแรก", "สร้างบ้าน 1 หลังติดถนน", "house", 1, 200,
+			"เลือก 'บ้าน' แตะช่องข้างถนนเพื่อดูราคา แล้วแตะช่องเดิมซ้ำเพื่อสร้าง  ·  บ้านต้องติดถนนเสมอ  ·  เว้นช่องว่างไว้ 1 ช่องระหว่างบ้านสำหรับเสาไฟ"],
+		["power", "โรงไฟฟ้า", "สร้างโรงไฟฟ้า 1 แห่ง ($1,200)", "power", 1, 300,
+			"โรงไฟฟ้าอยู่หมวด 'สาธารณูปโภค' วางไว้ปลายแถวบ้าน  ·  ไฟไม่ไปถึงบ้านเอง ต้องต่อเสาไฟในขั้นถัดไป"],
+		["pole", "ลากสายไฟ", "สร้างเสาไฟ 3 ต้น", "t%d" % POLE, 3, 150,
+			"วางเสาไฟให้ต่อกันจากโรงไฟฟ้ามาทางบ้าน  ·  เสาห่างกันไม่เกิน 3 ช่อง และบ้านต้องอยู่ติดเสา (รวมแนวทแยง)  ·  ลากเลือกหลายช่องแล้วยืนยันครั้งเดียวได้"],
+		["water", "น้ำประปา", "สร้างปั๊มน้ำ 1 แห่ง ($800)", "water", 1, 300,
+			"ปั๊มน้ำอยู่หมวด 'สาธารณูปโภค' วางไว้ปลายแถวบ้านอีกด้าน  ·  ต้องมีท่อน้ำเชื่อมถึงทุกบ้าน"],
+		["pipe", "วางท่อน้ำ", "สร้างท่อน้ำ 8 ช่อง", "t%d" % PIPE, 8, 150,
+			"ท่อน้ำต้องวางต่อเนื่องติดกัน ห้ามเว้น เริ่มจากปั๊มน้ำไปจนติดบ้านทุกหลัง  ·  แตะบ้านดู ถ้าขาดจะขึ้น 'ไม่มีน้ำ'"],
+		["landfill", "กำจัดขยะ", "สร้างที่ฝังกลบ 1 แห่ง ($600)", "t%d" % LANDFILL, 1, 300,
+			"ที่ฝังกลบรับขยะจากอาคารในรัศมี 9 ช่อง ไม่ต้องต่อท่อ  ·  วางใกล้บ้านได้เลย"],
+		["shop", "ร้านค้าแห่งแรก", "สร้างร้านค้า 1 แห่ง", "shop", 1, 300,
+			"คนจะย้ายเข้าก็ต่อเมื่อมีร้านค้าที่ถนนเชื่อมถึงบ้าน  ·  ร้านค้าต้องมี ถนน ไฟ น้ำ ที่ทิ้งขยะ ครบเหมือนบ้าน"],
+		["pop4", "มีคนย้ายเข้า", "ประชากรถึง 4 คน", "pop", 4, 400,
+			"แตะบ้านหรือร้านค้าเพื่อดูว่าขาดอะไร (ไม่มีไฟ / ไม่มีน้ำ / ไม่มีที่ทิ้งขยะ / ไม่ติดถนน) แล้วต่อเพิ่ม  ·  ประชากรจ่ายภาษีทุก 3 วินาที (1 รอบ)"],
+		["house4", "ขยายชุมชน", "สร้างบ้านรวม 4 หลัง", "house", 4, 300,
+			"บ้านใหม่ต้องติดถนน ติดเสาไฟ และติดท่อน้ำ  ·  แต่ละหลังจ่ายภาษีคืนทุนภายในไม่กี่นาที"],
+		["income", "รายได้เป็นบวก", "รายได้สุทธิถึง $15 ต่อรอบ", "income", 15, 400,
+			"ดูตัวเลขใต้ไอคอนเงินที่มุมซ้ายบน (กำไรต่อรอบ)  ·  ติดลบให้เพิ่มบ้านหรือร้านค้า  ·  แตะแถบสถานะเพื่อดูรายละเอียดทั้งหมด"],
+		["pop24", "ชุมชนแรก", "ประชากรถึง 24 คน", "pop", 24, 500,
+			"โรงไฟฟ้า 1 แห่งรองรับบ้านราว 15 หลัง และปั๊มน้ำราว 16 หลัง  ·  ถ้าไฟหรือน้ำเต็มให้สร้างโรงไฟฟ้า/ปั๊มน้ำเพิ่ม"],
+		["park", "สวนสาธารณะ", "สร้างสวน 1 แห่ง ($250)", "t%d" % PARK, 1, 300,
+			"สวนอยู่หมวด 'สิ่งแวดล้อม'  ·  บ้านในรัศมี 4 ช่องจ่ายภาษีเพิ่ม 15% และเมืองสะอาดขึ้น"],
+		["shop3", "ย่านการค้า", "สร้างร้านค้ารวม 3 แห่ง", "shop", 3, 400,
+			"ร้านค้ามากขึ้นรองรับคนได้มากขึ้น  ·  ร้านที่ไม่มีลูกค้าเสียค่าดูแลเปล่า สร้างให้พอดีกับจำนวนบ้าน"],
+		["ins", "ซื้อความมั่นใจ", "ทำประกันภัยอย่างน้อยแผนพื้นฐาน", "ins", 1, 400,
+			"กดปุ่ม ≡ มุมขวาบน เลือก 'ประกัน' กดวนเปลี่ยนแผน  ·  เบี้ยหักทุกรอบ แต่ได้เงินคืนเมื่อเกิดภัยพิบัติ"],
+		["fire", "ป้องกันภัย", "สร้างสถานีดับเพลิง 1 แห่ง", "t%d" % FIRESTATION, 1, 400,
+			"สถานีดับเพลิงอยู่หมวด 'บริการ' ดับไฟในรัศมี 8 ช่อง  ·  ภัยพิบัติเริ่มเกิดเมื่อมีประชากร 20 คนขึ้นไป"],
+		["school", "โรงเรียนแห่งแรก", "สร้างโรงเรียน 1 แห่ง", "school", 1, 600,
+			"โรงเรียนอยู่หมวด 'บริการ' เพิ่มทักษะประชากรทำให้ภาษีสูงขึ้น  ·  ค่าดูแลสูง ($22 ต่อรอบ) ควรสร้างเมื่อรายได้ต่อรอบเกิน $40"],
+		["solar", "พลังงานสะอาด", "สร้างโซลาร์เซลล์ 2 แห่ง", "t%d" % SOLAR, 2, 500,
+			"โซลาร์ผลิตไฟเฉพาะกลางวัน (กลางคืนไม่ผลิต) ต้องต่อเสาไฟเหมือนโรงไฟฟ้า  ·  ช่วยเพิ่มสัดส่วนไฟสะอาด  ·  ทำข้อนี้สำเร็จแล้วจะปลดล็อกโซนชั้นฟ้า"],
+		["sky", "ออกสู่ทะเล", "สร้างอาคารบนพื้นน้ำ 1 หลัง", "layer2", 1, 600,
+			"โซนพื้นน้ำปลดล็อกแล้ว: กดปุ่ม 'พื้นน้ำ' ด้านขวา แมพทะเลแยกจากพื้นดิน  ·  ต่อกับพื้นดินด้วยลิฟต์ (วางลิฟต์บนพื้นดินแล้วจะโผล่ในทุกแมพที่ปลดล็อก)  ·  ใต้น้ำเป็นแมพของตัวเอง มีฝูงปลา น้ำมัน ก๊าซ"],
+	]
+	var out: Array = []
+	for e in g:
+		out.append({"id": "tu_" + e[0], "name": e[1], "desc": e[2], "m": e[3], "t": e[4], "r": e[5], "hint": e[6], "tier": 0, "cat": CAT_GUIDE, "guide": true})
+	return out
+
+
 static func _make_quests() -> Array:
-	var q: Array = []
+	var q: Array = _guide_quests()
 	for b in BASE_QUESTS:
 		var d: Dictionary = b.duplicate()
 		d["cat"] = _cat_of(d["m"])
@@ -422,6 +630,13 @@ static func _make_quests() -> Array:
 	# บันไดตัวชี้วัด [ตัวชี้วัด, [เป้าหมาย], ชื่อ, คำอธิบาย, รางวัลเริ่มต้น, ตัวคูณประชากรขั้นต่ำ]
 	var met := [
 		["pop", [30, 100, 250, 500, 800, 1200, 1600, 2000], "ประชากร %d", "มีประชากรถึง %d คน", 400.0, 0.0],
+		["upgraded", [1, 3, 8, 15, 30], "อัปเกรด %d", "มีอาคารระดับ 2 ขึ้นไป %d หลัง (ใช้เครื่องมือ 'อัปเกรด')", 500.0, 0.0],
+		["upgraded3", [1, 5, 15], "ระดับสูงสุด %d", "มีอาคารระดับ 3 %d หลัง", 900.0, 0.0],
+		["signal", [20, 50, 80, 95], "สัญญาณ %d%%", "สัญญาณครอบคลุมประชากร %d%%", 600.0, 0.0],
+		["subs", [100, 400, 1000, 2500], "สมาชิก %d", "มีผู้ใช้บริการโทรศัพท์ %d คน", 700.0, 0.0],
+		["fiber", [10, 40, 120], "ใยแก้ว %d", "วางเสา Fiber %d ต้น", 350.0, 0.0],
+		["sats", [1, 2], "ดาวเทียม %d", "มีสถานีดาวเทียม %d แห่ง", 1500.0, 0.0],
+		["buried", [5, 20, 60, 150], "ฝังสายไฟ %d", "ฝังเสาไฟลงใต้ดิน %d ต้น (เครื่องมือ 'อัปเกรด' ที่เสาไฟ)", 400.0, 0.0],
 		["income", [50, 100, 200, 400, 800, 1500, 3000, 6000], "กำไร $%d/รอบ", "รายได้สุทธิถึง $%d ต่อรอบ", 500.0, 0.0],
 		["money", [10000, 25000, 50000, 100000, 250000], "เงินสะสม $%d", "มีเงินสะสมถึง $%d", 500.0, 0.0],
 		["skill", [10, 20, 35, 40, 60, 70, 85, 90, 95], "ทักษะ %d", "ทักษะประชากรถึง %d", 600.0, 3.0],
@@ -436,9 +651,10 @@ static func _make_quests() -> Array:
 		["weird", [1, 3, 6, 10, 20], "เรื่องแปลก %d", "เจอเหตุการณ์แปลกประหลาด %d ครั้ง (ยูเอฟโอ อุกกาบาต ฯลฯ)", 600.0, 0.0],
 		["claims", [100, 500, 1500, 5000], "เคลมประกัน $%d", "ได้รับเงินเคลมประกันสะสม $%d", 400.0, 0.0],
 		["layer0", [1, 3, 10, 15, 25, 40], "ใต้ดิน %d", "มีอาคารใต้ดิน %d หลัง", 600.0, 0.0],
-		["layer2", [1, 3, 10, 15, 25, 40], "ฟ้า %d", "มีอาคารบนชั้นฟ้า %d หลัง", 700.0, 0.0],
+		["layer2", [1, 3, 10, 15, 25, 40], "พื้นน้ำ %d", "มีอาคารบนพื้นน้ำ %d หลัง", 700.0, 0.0],
 		["layer3", [1, 3, 10, 15, 25, 40], "ใต้น้ำ %d", "มีอาคารใต้น้ำ %d หลัง", 700.0, 0.0],
-		["layer4", [1, 3, 10, 15, 25, 40], "อวกาศ %d", "มีอาคารในอวกาศ %d หลัง", 900.0, 0.0],
+		["layer4", [1, 3, 10, 15, 25, 40], "ดวงจันทร์ %d", "มีอาคารบนดวงจันทร์ %d หลัง", 900.0, 0.0],
+		["layer5", [1, 3, 10, 15, 25, 40], "บรรยากาศ %d", "มีอาคารบนชั้นบรรยากาศ %d หลัง", 800.0, 0.0],
 		["shuttle", [10, 40, 100, 200], "ผู้โดยสารยาน %d", "ผู้โดยสารยานอวกาศรับส่ง %d คน", 800.0, 0.0],
 		["smelted", [10, 30, 80, 150], "ถลุงแร่ %d", "ถลุงแร่ได้ %d หน่วยต่อรอบ", 700.0, 0.0],
 		["asset", [5000, 20000, 50000, 100000, 250000, 500000], "ทรัพย์สิน $%d", "มูลค่าอาคารทั้งเมืองถึง $%d", 500.0, 0.0],
@@ -457,9 +673,10 @@ static func _make_quests() -> Array:
 		["disasters", [30, 50], "รอดภัยพิบัติ %d", "ผ่านภัยพิบัติ %d ครั้ง", 700.0, 0.0],
 		["weird", [30, 50], "เรื่องแปลก %d", "เจอเหตุการณ์แปลกประหลาด %d ครั้ง", 600.0, 0.0],
 		["layer0", [60, 80, 120], "ใต้ดิน %d", "มีอาคารใต้ดิน %d หลัง", 600.0, 0.0],
-		["layer2", [60, 80, 120], "ฟ้า %d", "มีอาคารบนชั้นฟ้า %d หลัง", 700.0, 0.0],
+		["layer2", [60, 80, 120], "พื้นน้ำ %d", "มีอาคารบนพื้นน้ำ %d หลัง", 700.0, 0.0],
 		["layer3", [60, 80, 120], "ใต้น้ำ %d", "มีอาคารใต้น้ำ %d หลัง", 700.0, 0.0],
-		["layer4", [60, 80, 120], "อวกาศ %d", "มีอาคารในอวกาศ %d หลัง", 900.0, 0.0],
+		["layer4", [60, 80, 120], "ดวงจันทร์ %d", "มีอาคารบนดวงจันทร์ %d หลัง", 900.0, 0.0],
+		["layer5", [60, 80, 120], "บรรยากาศ %d", "มีอาคารบนชั้นบรรยากาศ %d หลัง", 800.0, 0.0],
 	]
 	var seen := {}
 	for e in met:
@@ -484,3 +701,60 @@ static func _make_quests() -> Array:
 			q.append({"id": "g_%s_%d" % [m, v], "name": e[2] % v, "desc": desc, "m": m, "t": v, "p": p,
 				"r": _r50(float(e[4]) * pow(1.45, base_i + i)), "cat": _cat_of(m)})
 	return q
+
+# ร้านค้าพื้นฐาน 4 แบบ (หน้าตาตามตำแหน่งที่วาง): ชื่อ + สินค้าที่ขาย
+const SHOP_KINDS := ["ซูเปอร์มาร์เก็ต (ขายของใช้ในบ้าน)", "ร้านอาหาร (ขายอาหารและเครื่องดื่ม)", "ร้านเครื่องมือ (ขายเครื่องมือและวัสดุ)", "ร้านแฟชั่น/ไอที (ขายเสื้อผ้าและอุปกรณ์)"]
+static func shop_variant(seed_value: int) -> int:
+	var h: int = (absi(seed_value) * 2654435761) & 0xFFFFFFFF
+	h = (h ^ (h >> 15)) & 0xFFFFFFFF
+	h = (h * 2246822519) & 0xFFFFFFFF
+	return (h >> 13) % 4
+
+# เวอร์ชันรูปแบบเซฟ: 7 = เพิ่มระดับอัปเกรด (levels); 6 = เลย์เอาต์ 6 ชั้นใหม่ (ชั้น 2 พื้นน้ำ). เซฟเก่ากว่านี้ถูกย้ายอัตโนมัติตอนโหลด
+const SAVE_VERSION := 7
+
+
+# ---- ระบบอัปเกรดสิ่งปลูกสร้าง (ระดับ 1-3) ----
+const LV_MAX := 3
+const LV_MULT := [1.0, 1.7, 2.8]      # ผลผลิต/ความจุ/ผู้อยู่อาศัย/รายได้ ตามระดับ
+const LV_RADIUS := [1.0, 1.4, 1.8]      # รัศมีครอบคลุม (โรงเรียน ดับเพลิง สวน ที่ฝังกลบ โรงบำบัด ศูนย์เตือนภัย) ตามระดับ
+const LV_UPKEEP := [1.0, 1.2, 1.45]   # ค่าบำรุงโตช้ากว่าผลประโยชน์
+const LV_COST := [0.7, 1.3]           # ค่าอัปเกรดเป็นสัดส่วนของราคาสร้าง (ระดับ 1->2, 2->3)
+const TELCO_FEE := 0.55                 # ค่าบริการต่อผู้ใช้ต่อรอบ
+const SIGNAL_SAT := 8.0                  # ความพึงพอใจ +สูงสุด เมื่อสัญญาณครอบคลุมทั้งเมือง
+const SIGNAL_COM := 0.12                 # รายได้ค้าขาย +สูงสุด เมื่อสัญญาณครอบคลุมทั้งเมือง
+const FIBER_BURY := 2.5                  # ค่าฝังสาย Fiber = ราคาสาย x เท่านี้
+const FIBER_UPKEEP_BURIED := 0.12
+const POLE_BURY_MULT := 3.0              # ค่าฝังสายไฟต่อต้น = ราคาเสา x เท่านี้
+const BURY_SAT := 0.2                    # ความพึงพอใจ +ต่อต้นที่ฝัง (สูงสุด 6)
+const BURY_ECO := 0.15                   # ดัชนีสิ่งแวดล้อม +ต่อต้น (สูงสุด 6)
+const BURY_TOUR := 0.005                 # รายได้ท่องเที่ยว +ต่อต้น (สูงสุด 15%)
+const LV3_POP := 80                   # ระดับ 3 ต้องเคยมีประชากรสูงสุดถึงเท่านี้
+const LV_NAMES := ["ระดับ 1", "ระดับ 2", "ระดับ 3"]
+
+
+static func upgradable(t: int) -> bool:
+	if t == NONE or is_road(t) or t == PIPE or t == TRACK or t == MTRACK:
+		return false
+	return INFO.has(t)
+
+
+# เสาไฟอัปเกรดได้ระดับเดียว = ฝังสายไฟลงใต้ดิน
+static func max_level(t: int) -> int:
+	return 2 if t == POLE else LV_MAX
+
+
+# ข้อความอธิบายผลประโยชน์ของการอัปเกรดเป็นระดับ nl (2 หรือ 3)
+static func upgrade_blurb(t: int, nlv: int) -> String:
+	var m: float = LV_MULT[nlv - 1]
+	if t == POLE:
+		return "ฝังสายไฟลงใต้ดิน (ฝังทั้งแนวที่ต่อกัน) ไฟยังต่อกันเหมือนเดิม  ·  เมืองสวยขึ้น: ความพึงพอใจ สิ่งแวดล้อม และท่องเที่ยวเพิ่มตามจำนวนที่ฝัง"
+	if t == LIFT:
+		return "รถและยานวิ่งผ่านลิฟต์ได้" if nlv == 2 else "ลิฟต์ความจุสูงสุด รถ/ยานผ่านได้เต็มที่"
+	if t == TELCO or t == SATSTATION:
+		return "ผู้ใช้สูงสุด x%.1f  ·  ครอบคลุมไกลขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [m, LV_RADIUS[nlv - 1], LV_UPKEEP[nlv - 1]]
+	if t == CELLTOWER or t == BASESTATION:
+		return "ครอบคลุมไกลขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [LV_RADIUS[nlv - 1], LV_UPKEEP[nlv - 1]]
+	if t == SCHOOL or t == UNIVERSITY or t == FIRESTATION or t == WARNCENTER or t == PARK or t == LANDFILL or t == WASTEWATER:
+		return "ครอบคลุมไกลขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [LV_RADIUS[nlv - 1], LV_UPKEEP[nlv - 1]]
+	return "ผลผลิต/ความจุ/รายได้ x%.1f  ·  ค่าบำรุง x%.2f  ·  หน้าตาเปลี่ยน" % [m, LV_UPKEEP[nlv - 1]]

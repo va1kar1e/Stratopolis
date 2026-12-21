@@ -70,6 +70,136 @@ static func _arc_ring(st: SurfaceTool, pivot: Vector3, r0: float, r1: float, a0:
 		_quad(st, pivot + d0 * r0 + yy, pivot + d0 * r1 + yy, pivot + d1 * r1 + yy, pivot + d1 * r0 + yy, col, Vector3.UP)
 
 
+# ถนนใต้น้ำ: ท่อกระจกทรงกระบอกวางบนพื้นทรายใต้ทะเล (กระจกโปร่งใสเป็นพื้นผิวที่ 3) มีโดมกระจกที่ทางแยก/ปลายทาง ซี่โครงโลหะ และไฟรางเรืองแสง
+static func _road_tube(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, mask: int, space: bool = false) -> void:
+	var sand := Color(0.75, 0.69, 0.50)
+	var asph := Color(0.19, 0.25, 0.32)
+	var rib := Color(0.78, 0.84, 0.90)
+	var gcol := Color(0.45, 0.80, 1.0, 0.26)
+	if space:   # ท่อแคปซูลอวกาศ: ฐานโลหะเข้ม พื้นเทา โครงขาว กระจกฟ้าใส
+		sand = Color(0.20, 0.22, 0.30)
+		asph = Color(0.30, 0.33, 0.42)
+		rib = Color(0.93, 0.95, 0.99)
+		gcol = Color(0.55, 0.85, 1.0, 0.22)
+	var rx := 0.34
+	var ry := 0.30
+	var y0 := 0.05
+	var n := (mask & 1) != 0
+	var e := (mask & 2) != 0
+	var s := (mask & 4) != 0
+	var w := (mask & 8) != 0
+	box(st, Vector3(0, 0.02, 0), Vector3(1.0, 0.04, 1.0), sand)               # พื้นทรายใต้ทะเล
+	box(st, Vector3(0, 0.045, 0), Vector3(0.64, 0.03, 0.64), asph)             # พื้นถนนในท่อ
+	var dirs := [[n, 0.0, -1.0], [e, 1.0, 0.0], [s, 0.0, 1.0], [w, -1.0, 0.0]]
+	var arms := 0
+	for d in dirs:
+		if not d[0]:
+			continue
+		arms += 1
+		var along_z: bool = d[1] == 0.0
+		var cx: float = d[1] * 0.25
+		var cz: float = d[2] * 0.25
+		box(st, Vector3(d[1] * 0.405, 0.045, d[2] * 0.405), Vector3(0.64 if along_z else 0.19, 0.03, 0.19 if along_z else 0.64), asph)
+		box(st, Vector3(cx, 0.062, cz), Vector3(0.03 if along_z else 0.26, 0.008, 0.26 if along_z else 0.03), Color(0.85, 0.95, 1.0))   # เส้นกลาง
+		for sd in [-0.27, 0.27]:   # ไฟรางข้างท่อ (เรืองแสง)
+			box(win, Vector3(cx + (sd if along_z else 0.0), 0.075, cz + (0.0 if along_z else sd)), Vector3(0.025 if along_z else 0.3, 0.02, 0.3 if along_z else 0.025), Color.WHITE)
+		for k in 8:   # ผนังกระจกครึ่งทรงกระบอก
+			var a0 := PI * k / 8.0
+			var a1 := PI * (k + 1) / 8.0
+			var am := (a0 + a1) * 0.5
+			var p0 := Vector3(cos(a0) * rx, y0 + sin(a0) * ry, 0.0)
+			var p1 := Vector3(cos(a1) * rx, y0 + sin(a1) * ry, 0.0)
+			if along_z:
+				_quad(glass, Vector3(p0.x, p0.y, d[2] * 0.5), Vector3(p1.x, p1.y, d[2] * 0.5), Vector3(p1.x, p1.y, 0.0), Vector3(p0.x, p0.y, 0.0), gcol, Vector3(cos(am), sin(am), 0.0))
+			else:
+				_quad(glass, Vector3(d[1] * 0.5, p0.y, p0.x), Vector3(d[1] * 0.5, p1.y, p1.x), Vector3(0.0, p1.y, p1.x), Vector3(0.0, p0.y, p0.x), gcol, Vector3(0.0, sin(am), cos(am)))
+		for k in 6:   # ซี่โครงโลหะที่ขอบช่อง
+			var a := PI * (k + 0.5) / 6.0
+			var rp := Vector3(cos(a) * rx, y0 + sin(a) * ry, 0.0)
+			if along_z:
+				box(st, Vector3(rp.x, rp.y, d[2] * 0.47), Vector3(0.045, 0.045, 0.045), rib)
+			else:
+				box(st, Vector3(d[1] * 0.47, rp.y, rp.x), Vector3(0.045, 0.045, 0.045), rib)
+		for sd in [-rx, rx]:   # รางล่าง
+			box(st, Vector3(cx + (sd if along_z else 0.0), 0.07, cz + (0.0 if along_z else sd)), Vector3(0.04 if along_z else 0.5, 0.04, 0.5 if along_z else 0.04), rib)
+	var straight := arms == 2 and ((n and s) or (e and w))
+	if not straight:   # โดมกระจกกลางช่อง (ทางแยก โค้ง ปลายตัน)
+		for j in 3:
+			var ph0 := (PI * 0.5) * j / 3.0
+			var ph1 := (PI * 0.5) * (j + 1) / 3.0
+			var pm := (ph0 + ph1) * 0.5
+			for k in 10:
+				var t0 := TAU * k / 10.0
+				var t1 := TAU * (k + 1) / 10.0
+				var tm := (t0 + t1) * 0.5
+				var q00 := Vector3(cos(ph0) * cos(t0) * rx, y0 + sin(ph0) * ry, cos(ph0) * sin(t0) * rx)
+				var q01 := Vector3(cos(ph0) * cos(t1) * rx, y0 + sin(ph0) * ry, cos(ph0) * sin(t1) * rx)
+				var q11 := Vector3(cos(ph1) * cos(t1) * rx, y0 + sin(ph1) * ry, cos(ph1) * sin(t1) * rx)
+				var q10 := Vector3(cos(ph1) * cos(t0) * rx, y0 + sin(ph1) * ry, cos(ph1) * sin(t0) * rx)
+				_quad(glass, q00, q01, q11, q10, gcol, Vector3(cos(pm) * cos(tm), sin(pm), cos(pm) * sin(tm)))
+		box(win, Vector3(0, 0.075, 0), Vector3(0.1, 0.02, 0.1), Color.WHITE)
+
+
+# ถนนมาตรฐานที่รู้ว่าต่อกับช่องข้างเคียงด้านไหน: ขอบทาง/ไหล่ทาง + ผิวถนน + เส้นแบ่งเลน + ทางม้าลายที่สี่แยก
+# style = ชั้น: 1 พื้นดิน (ทางเท้า) 0 ใต้ดิน (อุโมงค์หินโคมไฟสีส้ม) 3 ใต้น้ำ (พื้นทรายโคมไฟฟ้า) คืนค่า true ถ้ามีโคมไฟ (พื้นผิวเรืองแสง)
+static func _road_std(st: SurfaceTool, win: SurfaceTool, mask: int, style: int, lamp: bool) -> bool:
+	var side := Color(0.74, 0.74, 0.71)
+	var asph := Color(0.27, 0.28, 0.32)
+	var line := Color(0.95, 0.88, 0.52)
+	var zebra := Color(0.93, 0.93, 0.9)
+	var lamp_col := Color.WHITE
+	if style == 0:
+		side = Color(0.30, 0.25, 0.22)
+		asph = Color(0.20, 0.21, 0.25)
+		line = Color(0.97, 0.76, 0.26)
+		zebra = Color(0.97, 0.76, 0.26)
+	elif style == 3:
+		side = Color(0.75, 0.69, 0.50)
+		asph = Color(0.21, 0.29, 0.37)
+		line = Color(0.80, 0.95, 1.0)
+		zebra = Color(0.85, 0.97, 1.0)
+	var n := (mask & 1) != 0
+	var e := (mask & 2) != 0
+	var s := (mask & 4) != 0
+	var w := (mask & 8) != 0
+	var arms := int(n) + int(e) + int(s) + int(w)
+	box(st, Vector3(0, 0.025, 0), Vector3(1.0, 0.05, 1.0), side)                  # ไหล่ทาง/ทางเท้า
+	box(st, Vector3(0, 0.03, 0), Vector3(0.62, 0.06, 0.62), asph)                 # ผิวถนนตรงกลาง
+	var dirs := [[n, 0.0, -1.0], [e, 1.0, 0.0], [s, 0.0, 1.0], [w, -1.0, 0.0]]
+	for d in dirs:
+		if d[0]:
+			var cx: float = d[1] * 0.405
+			var cz: float = d[2] * 0.405
+			box(st, Vector3(cx, 0.03, cz), Vector3(0.62 if d[1] == 0.0 else 0.19, 0.06, 0.62 if d[2] == 0.0 else 0.19), asph)
+	var straight_ns := n and s and not e and not w
+	var straight_ew := e and w and not n and not s
+	if straight_ns:
+		box(st, Vector3(0, 0.065, 0), Vector3(0.035, 0.012, 0.42), line)
+	elif straight_ew:
+		box(st, Vector3(0, 0.065, 0), Vector3(0.42, 0.012, 0.035), line)
+	elif arms >= 3:
+		for d in dirs:   # ทางม้าลายที่ทางแยก
+			if d[0]:
+				for k in [-0.225, -0.075, 0.075, 0.225]:
+					var bx: float = d[1] * 0.4 + (k if d[1] == 0.0 else 0.0)
+					var bz: float = d[2] * 0.4 + (k if d[2] == 0.0 else 0.0)
+					box(st, Vector3(bx, 0.065, bz), Vector3(0.06 if d[1] == 0.0 else 0.1, 0.012, 0.06 if d[2] == 0.0 else 0.1), zebra)
+	elif arms >= 1:   # ปลายตัน/โค้ง: เส้นกลางสั้นๆ ตามแขนที่ต่อ
+		for d in dirs:
+			if d[0]:
+				box(st, Vector3(d[1] * 0.3, 0.065, d[2] * 0.3), Vector3(0.035 if d[1] == 0.0 else 0.3, 0.012, 0.035 if d[2] == 0.0 else 0.3), line)
+	if not lamp:
+		return false
+	if style == 1:
+		box(st, Vector3(0.43, 0.1, 0.43), Vector3(0.04, 0.2, 0.04), Color(0.3, 0.3, 0.33))
+		box(st, Vector3(0.43, 0.22, 0.43), Vector3(0.1, 0.03, 0.1), Color(0.35, 0.35, 0.38))
+		box(win, Vector3(0.43, 0.2, 0.43), Vector3(0.07, 0.03, 0.07), lamp_col)
+	else:   # อุโมงค์/ใต้น้ำ: ไฟฝังข้างทาง
+		box(win, Vector3(0.44, 0.065, 0.44), Vector3(0.07, 0.03, 0.07), lamp_col)
+		box(win, Vector3(-0.44, 0.065, -0.44), Vector3(0.07, 0.03, 0.07), lamp_col)
+	return true
+
+
 # ถนนทุกแบบใช้ mask เพื่อดูว่าต่อกับช่องข้างเคียงด้านไหน: bit0=N(-z) bit1=E(+x) bit2=S(+z) bit3=W(-x)
 static func _road_curve(st: SurfaceTool, mask: int) -> void:
 	var asph := Color(0.30, 0.31, 0.36)
@@ -174,17 +304,29 @@ static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArra
 	for z in n:
 		for x in n:
 			var chk := 0.035 if (x + z) % 2 == 0 else 0.0   # ลายหมากรุกจางๆ ให้เห็นช่องกริด
+			if kind == 5:
+				# ชั้นบรรยากาศ: ตารางกระจกใส (ไม่ใช่พื้นดิน) พื้นจางมาก เส้นกริดเรืองฟ้า
+				_quad(st, Vector3(x, 0, z), Vector3(x + 1, 0, z), Vector3(x + 1, 0, z + 1), Vector3(x, 0, z + 1), Color(0.70, 0.88, 1.0, 0.07 + chk), Vector3.UP)
+				var lc := Color(0.78, 0.94, 1.0, 0.55)
+				_quad(st, Vector3(x, 0.004, z), Vector3(x + 1, 0.004, z), Vector3(x + 1, 0.004, z + 0.04), Vector3(x, 0.004, z + 0.04), lc, Vector3.UP)
+				_quad(st, Vector3(x, 0.004, z), Vector3(x + 0.04, 0.004, z), Vector3(x + 0.04, 0.004, z + 1), Vector3(x, 0.004, z + 1), lc, Vector3.UP)
+				continue
 			var col: Color
 			if kind == 0:
 				col = Color(0.27 + chk, 0.24 + chk, 0.22 + chk) * (0.92 + rng.randf() * 0.08)
 			elif kind == 2:
-				col = Color(0.66 + chk, 0.80 + chk, 0.72 + chk) * (0.95 + rng.randf() * 0.05)
+				col = Color(0.12 + chk, 0.46 + chk, 0.74 + chk) * (0.93 + rng.randf() * 0.1)   # ผิวทะเล
 			else:
 				col = Color(0.24 + chk, 0.42 + chk + rng.randf() * 0.05, 0.20 + chk * 0.5)
 			if kind == 4:
-				col = Color(0.20 + chk * 1.4, 0.22 + chk * 1.4, 0.32 + chk * 1.6) * (0.96 + rng.randf() * 0.04)   # แผ่นโครงสถานีอวกาศ
+				if terr.size() == n * n and terr[z * n + x] == Defs.T_DOME:
+					col = Color(0.70 + chk, 0.73 + chk, 0.78 + chk) * (0.97 + rng.randf() * 0.03)   # พื้นปูใต้โดม
+				else:
+					col = Color(0.47 + chk, 0.46 + chk, 0.48 + chk) * (0.9 + rng.randf() * 0.12)   # ผิวฝุ่นดวงจันทร์
 			if kind == 3:
 				col = Color(0.10 + chk, 0.30 + chk, 0.48 + chk) * (0.93 + rng.randf() * 0.1)   # พื้นทะเลลึก
+			if kind == 1 and terr.size() == n * n and terr[z * n + x] == Defs.T_SAND:
+				col = Color(0.86 + chk, 0.78 + chk, 0.55 + chk * 0.6) * (0.95 + rng.randf() * 0.05)   # ชายหาด
 			if kind == 3 and terr.size() == n * n and terr[z * n + x] == Defs.T_LAND:
 				col = Color(0.36 + chk, 0.29 + chk, 0.2 + chk) * (0.92 + rng.randf() * 0.08)   # ใต้แผ่นดิน
 			elif terr.size() == n * n and terr[z * n + x] == Defs.T_WATER:
@@ -192,6 +334,13 @@ static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArra
 			if terr.size() == n * n and terr[z * n + x] == Defs.T_LAND:
 				continue   # ช่องที่ไม่ใช่โซนของชั้นนี้ (ใต้ดินใต้ผืนน้ำ / ใต้น้ำใต้แผ่นดิน)
 			_quad(st, Vector3(x, 0, z), Vector3(x + 1, 0, z), Vector3(x + 1, 0, z + 1), Vector3(x, 0, z + 1), col, Vector3.UP)
+			if kind == 4 and terr.size() == n * n and terr[z * n + x] == Defs.T_GRASS and rng.randf() < 0.1:
+				var cp := Vector3(x + rng.randf_range(0.3, 0.7), 0.004, z + rng.randf_range(0.3, 0.7))
+				var cr := rng.randf_range(0.18, 0.36)
+				cylinder(st, cp, cr, 0.012, col.darkened(0.22), 9)       # หลุมอุกกาบาต
+				cylinder(st, cp, cr * 0.55, 0.02, col.darkened(0.34), 9)
+				if rng.randf() < 0.6:
+					pyramid(st, cp + Vector3(cr * 0.9, 0, 0), 0.12, 0.1, 0.1, col.lightened(0.12))
 			if kind == 1 and terr.size() == n * n and terr[z * n + x] == Defs.T_GRASS and rng.randf() < 0.24:
 				var gp := Vector3(x + rng.randf_range(0.15, 0.85), 0, z + rng.randf_range(0.15, 0.85))
 				var gr := rng.randf()
@@ -213,12 +362,12 @@ static func ground(n: int, kind: int = 1, terr: PackedByteArray = PackedByteArra
 	elif kind == 0:
 		base_col = Color(0.16, 0.14, 0.13)
 	elif kind == 2:
-		base_col = Color(0.85, 0.88, 0.92)
+		base_col = Color(0.06, 0.2, 0.36)
 	elif kind == 4:
 		base_col = Color(0.10, 0.11, 0.17)
-	if kind != 3:   # ชั้นใต้น้ำใช้ฐานเดียวกับชั้นใต้ดิน (ระดับเดียวกัน)
+	if kind != 3 and kind != 5:   # ชั้นใต้น้ำใช้ฐานเดียวกับชั้นใต้ดิน (ระดับเดียวกัน)
 		box(st, Vector3(n * 0.5, -0.32, n * 0.5), Vector3(n + 0.2, 0.6, n + 0.2), base_col)
-	if kind == 2:
+	if kind == 99:   # (เลิกใช้: เกาะลอยฟ้าใต้พื้นเป็นหินคว่ำ ตอนนี้ชั้น 2 เป็นทะเล)
 		# ใต้เกาะลอยฟ้า: ก้อนหินคว่ำเป็นพีระมิดกลับหัว
 		var h := n * 0.22
 		var apex := Vector3(n * 0.5, -0.62 - h, n * 0.5)
@@ -270,7 +419,7 @@ static func terrain_mesh(terr: PackedByteArray, types: PackedInt32Array, n: int,
 		for x in n:
 			var i := z * n + x
 			var tr := terr[i]
-			if tr == Defs.T_GRASS or tr == Defs.T_WATER or tr == Defs.T_LAND:
+			if tr == Defs.T_GRASS or tr == Defs.T_WATER or tr == Defs.T_LAND or tr == Defs.T_SAND or tr == Defs.T_DOME:
 				continue
 			if types[i] != Defs.NONE:
 				continue   # มีสิ่งก่อสร้างอยู่ (เช่นเหมืองบนแร่) ไม่ต้องวาดภูมิประเทศทับ
@@ -322,6 +471,11 @@ static func terrain_mesh(terr: PackedByteArray, types: PackedInt32Array, n: int,
 						for k in 5:
 							var ch := rng.randf_range(0.2, 0.55)
 							box(win, c + Vector3(rng.randf_range(-0.28, 0.28), 0.1 + ch * 0.5, rng.randf_range(-0.28, 0.28)), Vector3(0.1, ch, 0.1), Color.WHITE)
+					elif kind == 4:   # แร่หายากบนดวงจันทร์: ก้อนหินมืด + ผลึกม่วง/ฟ้าเรืองแสง
+						pyramid(st, c, 0.9, 0.9, rng.randf_range(0.3, 0.5), Color(0.3, 0.29, 0.33))
+						for k in 5:
+							var ch := rng.randf_range(0.2, 0.5)
+							box(win, c + Vector3(rng.randf_range(-0.3, 0.3), 0.1 + ch * 0.5, rng.randf_range(-0.3, 0.3)), Vector3(0.1, ch, 0.1), Color(0.8, 0.65, 1.0) if k % 2 == 0 else Color(0.55, 0.95, 1.0))
 					else:
 						pyramid(st, c, 1.0, 1.0, rng.randf_range(0.5, 0.75), Color(0.37, 0.34, 0.33))
 						for k in 4:
@@ -612,33 +766,17 @@ static func person(col: Color) -> ArrayMesh:
 
 # ท่อแคปซูลทางเดินบนสถานีอวกาศ (โดมใส) mask: 1 = เหนือ(z-), 2 = ตะวันออก(x+), 4 = ใต้(z+), 8 = ตะวันตก(x-)
 static func capsule(mask: int) -> ArrayMesh:
+	# ท่อกระจกใสบนสถานีอวกาศ: เห็นยานและนักบินอวกาศที่วิ่งอยู่ข้างใน (พื้นผิว 0 ตัวโครง 1 ไฟ 2 กระจก)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var win := SurfaceTool.new()
 	win.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var glass := Color(0.40, 0.74, 0.95)
-	var frame := Color(0.93, 0.95, 0.99)
-	var floor_c := Color(0.30, 0.33, 0.42)
-	box(st, Vector3(0, 0.02, 0), Vector3(0.64, 0.04, 0.64), floor_c)
-	cylinder(st, Vector3(0, 0.04, 0), 0.33, 0.2, glass, 8)
-	cone(st, Vector3(0, 0.24, 0), 0.33, 0.16, frame, 8, true)
-	cylinder(win, Vector3(0, 0.12, 0), 0.335, 0.05, Color.WHITE, 8)
-	var dirs := [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)]
-	for d in 4:
-		if (mask & (1 << d)) == 0:
-			continue
-		var dir: Vector3 = dirs[d]
-		var along := Vector3(absf(dir.x), 0, absf(dir.z))
-		var perp := Vector3(absf(dir.z), 0, absf(dir.x))
-		var mid := dir * 0.42
-		box(st, mid + Vector3(0, 0.02, 0), along * 0.3 + perp * 0.5 + Vector3(0, 0.04, 0), floor_c)
-		for sgn in [-1.0, 1.0]:
-			box(st, mid + perp * 0.26 * sgn + Vector3(0, 0.17, 0), along * 0.3 + perp * 0.03 + Vector3(0, 0.26, 0), glass)
-			box(win, mid + perp * 0.277 * sgn + Vector3(0, 0.2, 0), along * 0.24 + perp * 0.012 + Vector3(0, 0.06, 0), Color.WHITE)
-			box(st, dir * 0.5 + perp * 0.27 * sgn + Vector3(0, 0.17, 0), along * 0.04 + perp * 0.05 + Vector3(0, 0.28, 0), frame)
-		box(st, mid + Vector3(0, 0.31, 0), along * 0.3 + perp * 0.56 + Vector3(0, 0.04, 0), frame)
+	var glass := SurfaceTool.new()
+	glass.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_road_tube(st, win, glass, mask, true)
 	var mesh := st.commit()
 	win.commit(mesh)
+	glass.commit(mesh)
 	return mesh
 
 
@@ -750,7 +888,501 @@ static func train() -> ArrayMesh:
 	return st.commit()
 
 
-static func build(t: int, seed_value: int) -> ArrayMesh:
+# ================================================================ ตัวสร้างโมเดลสิ่งปลูกสร้างเสริม (catalog.gd) แบบพารามิเตอร์
+# แต่ละชั้นมีชุดสีและฐานต่างกัน แต่ละชนิดมีรูปทรง (motif) ที่ต่างกันตามลำดับในกลุ่มชั้น+ชนิด
+const TH := {
+	1: {"walls": ["#f3e9d2", "#cfe3f1", "#f3cfd0", "#e8c88f", "#d9e2c5", "#f1f1f1"], "roofs": ["#b5523b", "#5b6b7a", "#8a4a2d", "#4f7a4a", "#6a4b3a"], "acc": ["#e0463a", "#3a7ad1", "#f0b429", "#2fa36b", "#9b59b6"]},
+	2: {"walls": ["#ffffff", "#e6f4ff", "#fff3e0", "#e8f7f1"], "roofs": ["#e8573c", "#2c7fb8", "#f2a93b", "#1f9d8a"], "acc": ["#ff7a59", "#ffd166", "#4dd0e1", "#9ee493"]},
+	0: {"walls": ["#6a5f55", "#7a6c5e", "#5a524c", "#85705a"], "roofs": ["#3d3631", "#4a3f36", "#2f2b28"], "acc": ["#ffb347", "#ff8a3d", "#ffd27a", "#d9a05b"]},
+	3: {"walls": ["#eaf7f5", "#cfeff0", "#f0e6d6", "#d8e8f7"], "roofs": ["#3fb6b0", "#5aa9d6", "#e07a8f", "#f0b45a"], "acc": ["#ff7a8a", "#ffd166", "#4dd0e1", "#a5d6a7"]},
+	5: {"walls": ["#ffffff", "#eaf6ff", "#fdeff7", "#f1f9e8"], "roofs": ["#8fd3ff", "#c9a8ff", "#ffc2d9", "#ffe08a"], "acc": ["#4dd0e1", "#ff8fb1", "#ffd166", "#a5e6a0"]},
+	4: {"walls": ["#e6e6ea", "#d4d6dc", "#c4c8d2", "#efe9dc"], "roofs": ["#5a6278", "#7a8196", "#4a5166", "#9aa0b0"], "acc": ["#ff8a3d", "#4dc3ff", "#ffd166", "#b58cff"]},
+}
+const WHITE_LIGHT := Color(1, 1, 1)
+
+
+static func _pc(th: Dictionary, key: String, n: int) -> Color:
+	var a: Array = th[key]
+	return Color.html(a[n % a.size()])
+
+
+# โดมกระจกครึ่งทรงกลม (พื้นผิวกระจกโปร่งใส) ครอบอาคารใต้น้ำ/อวกาศ
+static func _glass_dome(glass: SurfaceTool, r: float, h: float, col: Color, y0: float = 0.04) -> void:
+	for j in 3:
+		var ph0 := (PI * 0.5) * j / 3.0
+		var ph1 := (PI * 0.5) * (j + 1) / 3.0
+		var pm := (ph0 + ph1) * 0.5
+		for k in 10:
+			var t0 := TAU * k / 10.0
+			var t1 := TAU * (k + 1) / 10.0
+			var tm := (t0 + t1) * 0.5
+			var q00 := Vector3(cos(ph0) * cos(t0) * r, y0 + sin(ph0) * h, cos(ph0) * sin(t0) * r)
+			var q01 := Vector3(cos(ph0) * cos(t1) * r, y0 + sin(ph0) * h, cos(ph0) * sin(t1) * r)
+			var q11 := Vector3(cos(ph1) * cos(t1) * r, y0 + sin(ph1) * h, cos(ph1) * sin(t1) * r)
+			var q10 := Vector3(cos(ph1) * cos(t0) * r, y0 + sin(ph1) * h, cos(ph1) * sin(t0) * r)
+			_quad(glass, q00, q01, q11, q10, col, Vector3(cos(pm) * cos(tm), sin(pm), cos(pm) * sin(tm)))
+
+
+# พืชตามชั้น: ต้นไม้ / เห็ด / ปะการังสาหร่าย / ต้นไม้โดม
+static func _plant(st: SurfaceTool, p: Vector3, sc: float, layer: int, rng: RandomNumberGenerator) -> void:
+	if layer == 0:
+		cylinder(st, p, 0.025 * sc, 0.1 * sc, Color("#e8dcc4"), 5)
+		cone(st, p + Vector3(0, 0.1 * sc, 0), 0.09 * sc, 0.07 * sc, Color.from_hsv(rng.randf_range(0.0, 0.12), 0.5, 0.85), 6, true)
+	elif layer == 3:
+		var cc := Color.from_hsv(rng.randf_range(0.9, 1.05) - floorf(rng.randf_range(0.9, 1.05)), 0.55, 0.95)
+		cone(st, p, 0.06 * sc, 0.26 * sc, cc, 5, true)
+		cone(st, p + Vector3(0.07 * sc, 0, 0.03 * sc), 0.04 * sc, 0.16 * sc, cc.lightened(0.15), 5, true)
+	elif layer == 4:
+		cylinder(st, p, 0.02 * sc, 0.08 * sc, Color("#7a5a3a"), 5)
+		cone(st, p + Vector3(0, 0.07 * sc, 0), 0.12 * sc, 0.16 * sc, Color("#49c46b"), 6, true)
+	else:
+		_tree(st, p, sc * 0.8, rng)
+
+
+static func _cat_base(st: SurfaceTool, win: SurfaceTool, layer: int, wide: bool = true) -> void:
+	if layer == 2:      # เกาะลอย: จานลอยสีขาว + ท้องกรวยสีฟ้า + ไฟท้อง
+		cylinder(st, Vector3(0, 0, 0), 0.47, 0.06, Color("#f2f6fa"), 10)
+		cone(st, Vector3(0, 0, 0), 0.4, 0.2, Color("#7fd4e6"), 10, false)
+		box(win, Vector3(0, -0.12, 0), Vector3(0.1, 0.03, 0.1), WHITE_LIGHT)
+	elif layer == 0:    # ถ้ำ: แท่นหิน + ไฟสีส้มที่ขอบ
+		box(st, Vector3(0, 0.03, 0), Vector3(0.98, 0.06, 0.98), Color("#3a3430"))
+		box(win, Vector3(0, 0.065, 0.47), Vector3(0.7, 0.012, 0.03), WHITE_LIGHT)
+	elif layer == 3:    # พื้นทะเล: แท่นทราย
+		box(st, Vector3(0, 0.02, 0), Vector3(0.98, 0.04, 0.98), Color("#c9b98a"))
+	elif layer == 4:    # ดวงจันทร์: แท่นคอนกรีตเทา + แถบไฟน้ำเงิน
+		box(st, Vector3(0, 0.025, 0), Vector3(0.98, 0.05, 0.98), Color("#8a8f9c"))
+		box(win, Vector3(0, 0.055, 0.47), Vector3(0.8, 0.012, 0.03), WHITE_LIGHT)
+	else:               # พื้นดิน: ลานปูนบางๆ
+		box(st, Vector3(0, 0.012, 0), Vector3(0.94, 0.024, 0.94), Color("#cfcdc3"))
+
+
+# แถบหน้าต่างเรืองแสงตามชั้น (หน้า +z และ +x)
+static func _win_strips(win: SurfaceTool, w: float, d: float, y0: float, fh: float, floors: int) -> void:
+	for f in floors:
+		var y := y0 + fh * (f + 0.55)
+		box(win, Vector3(0, y, d * 0.5 + 0.004), Vector3(w * 0.78, fh * 0.34, 0.012), WHITE_LIGHT)
+		box(win, Vector3(w * 0.5 + 0.004, y, 0), Vector3(0.012, fh * 0.34, d * 0.78), WHITE_LIGHT)
+
+
+static func _cat_home(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: Dictionary, th: Dictionary) -> void:
+	var layer: int = d["layer"]
+	var n: int = d["n"]
+	var s: float = float(d["stat"])
+	var f := clampi(int(1.0 + log(maxf(s, 1.0) / 1.5) * 1.6), 1, 14)
+	var maxh := 0.5 if layer == 3 else (1.35 if layer == 4 else (0.8 if layer == 0 else 1.9))
+	var fh := minf(0.19, maxh / f)
+	var w := clampf(0.78 - f * 0.03, 0.42, 0.78)
+	var dd := clampf(w * (0.8 + 0.1 * (n % 3)), 0.4, 0.8)
+	var wall := _pc(th, "walls", n)
+	var roof := _pc(th, "roofs", n * 3 + 1)
+	var acc := _pc(th, "acc", n)
+	var y := 0.05
+	var tiers := 1 if f <= 5 else (2 if f <= 9 else 3)
+	var per := int(ceil(float(f) / tiers))
+	var fl_left := f
+	var tw := w
+	var tdp := dd
+	for t in tiers:
+		var fc := mini(per, fl_left)
+		if fc <= 0:
+			break
+		box(st, Vector3(0, y + fc * fh * 0.5, 0), Vector3(tw, fc * fh, tdp), wall.darkened(0.04 * t))
+		_win_strips(win, tw, tdp, y, fh, fc)
+		if n % 3 == 0 and fc >= 2:   # ระเบียง
+			for q in range(1, fc, 2):
+				box(st, Vector3(0, y + fh * q, tdp * 0.5 + 0.03), Vector3(tw * 0.9, 0.025, 0.06), acc)
+		y += fc * fh
+		fl_left -= fc
+		tw *= 0.74
+		tdp *= 0.74
+	# หลังคา
+	var rt := n % 5
+	var topw := tw / 0.74
+	var topd := tdp / 0.74
+	if rt == 0:
+		box(st, Vector3(0, y + 0.02, 0), Vector3(topw + 0.04, 0.04, topd + 0.04), roof)
+	elif rt == 1:
+		pyramid(st, Vector3(0, y, 0), topw + 0.06, topd + 0.06, 0.16 + 0.02 * mini(f, 4), roof)
+	elif rt == 2:
+		pyramid(st, Vector3(0, y, 0), topw + 0.08, topd + 0.08, 0.1, roof)
+		box(st, Vector3(0, y + 0.02, 0), Vector3(topw, 0.04, topd), wall)
+	elif rt == 3:
+		cone(st, Vector3(0, y, 0), minf(topw, topd) * 0.55, 0.16, roof, 8, true)
+	else:
+		box(st, Vector3(0, y + 0.02, 0), Vector3(topw + 0.04, 0.04, topd + 0.04), roof)
+		cylinder(st, Vector3(topw * 0.25, y + 0.04, 0), 0.03, 0.12, acc, 5)
+	if layer == 2 and f >= 3:   # เสาอากาศ
+		cylinder(st, Vector3(0, y, 0), 0.012, 0.2, Color("#cfd8e6"), 4)
+		box(win, Vector3(0, y + 0.21, 0), Vector3(0.04, 0.04, 0.04), WHITE_LIGHT)
+	if layer == 0:   # ท่อระบายอากาศ
+		cylinder(st, Vector3(-w * 0.3, y, dd * 0.2), 0.04, 0.12, Color("#55504b"), 5)
+	box(st, Vector3(0, 0.09, dd * 0.5 + 0.005), Vector3(0.12, 0.08, 0.012), Color("#5a4636"))   # ประตู
+	if layer == 3:
+		_glass_dome(glass, 0.47, minf(0.95, maxh + 0.25), Color(0.55, 0.85, 1.0, 0.11))
+
+
+static func _cat_shop(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: Dictionary, th: Dictionary) -> void:
+	var layer: int = d["layer"]
+	var n: int = d["n"]
+	var s: float = float(d["stat"])
+	var big := s >= 2.5
+	var w := 0.82 if big else 0.7
+	var dd := 0.62 if big else 0.5
+	var h := 0.55 if big else (0.28 + 0.06 * minf(s, 2.0))
+	if layer == 3 or layer == 4:
+		h = minf(h, 0.38)
+	var wall := _pc(th, "walls", n + 1)
+	var acc := _pc(th, "acc", n)
+	var acc2 := _pc(th, "acc", n + 2)
+	box(st, Vector3(0, 0.05 + h * 0.5, -0.04), Vector3(w, h, dd), wall)
+	box(st, Vector3(0, 0.05 + h + 0.015, -0.04), Vector3(w + 0.05, 0.03, dd + 0.05), _pc(th, "roofs", n))
+	for k in 4:   # ผ้าใบกันสาดลายสลับสี
+		box(st, Vector3(-w * 0.375 + w * 0.25 * k, 0.05 + h * 0.62, dd * 0.5 - 0.02 + 0.07), Vector3(w * 0.25, 0.03, 0.18), acc if k % 2 == 0 else acc2)
+	box(win, Vector3(0, 0.05 + h * 0.3, dd * 0.5 - 0.04 + 0.006), Vector3(w * 0.7, h * 0.25, 0.012), WHITE_LIGHT)
+	box(st, Vector3(0, 0.05 + h + 0.1, -0.04), Vector3(w * 0.5, 0.1, 0.05), acc)   # ป้ายร้าน
+	box(win, Vector3(0, 0.05 + h + 0.1, -0.04 + 0.027), Vector3(w * 0.4, 0.05, 0.01), WHITE_LIGHT)
+	if big:
+		box(st, Vector3(w * 0.3, 0.05 + h + 0.2, -0.04), Vector3(0.1, 0.3, 0.1), _pc(th, "roofs", n + 2))
+	if n % 2 == 0:
+		cylinder(st, Vector3(w * 0.42, 0.05, dd * 0.5 + 0.06), 0.045, 0.12, Color("#8a5a2b"), 5)   # โต๊ะ/ถัง
+	if layer == 3:
+		_glass_dome(glass, 0.47, 0.6, Color(0.55, 0.85, 1.0, 0.11))
+
+
+static func _cat_tour(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: Dictionary, th: Dictionary) -> void:
+	var layer: int = d["layer"]
+	var n: int = d["n"]
+	var m: int = (d["motif"] + n) % 8
+	var wall := _pc(th, "walls", n)
+	var roof := _pc(th, "roofs", n + 2)
+	var acc := _pc(th, "acc", n)
+	var acc2 := _pc(th, "acc", n + 1)
+	match m:
+		0:   # ชิงช้าสวรรค์
+			cylinder(st, Vector3(0, 0.05, 0), 0.03, 0.5, Color("#8d9099"), 5)
+			for k in 12:
+				var a := TAU * k / 12.0
+				box(st, Vector3(cos(a) * 0.32, 0.55 + sin(a) * 0.32, 0), Vector3(0.07, 0.07, 0.05), acc if k % 2 == 0 else acc2)
+			box(st, Vector3(0, 0.55, 0), Vector3(0.64, 0.025, 0.025), Color("#cfd3da"))
+			box(st, Vector3(0, 0.55, 0), Vector3(0.025, 0.64, 0.025), Color("#cfd3da"))
+			box(win, Vector3(0, 0.55, 0.03), Vector3(0.06, 0.06, 0.02), WHITE_LIGHT)
+		1:   # เจดีย์/หอซ้อนชั้น
+			for k in 4:
+				var wd := 0.6 - 0.12 * k
+				box(st, Vector3(0, 0.12 + 0.2 * k, 0), Vector3(wd, 0.14, wd), wall)
+				pyramid(st, Vector3(0, 0.19 + 0.2 * k, 0), wd + 0.16, wd + 0.16, 0.09, roof)
+			cylinder(st, Vector3(0, 0.95, 0), 0.015, 0.14, Color("#f0c040"), 4)
+			box(win, Vector3(0, 0.12, 0.31), Vector3(0.14, 0.1, 0.012), WHITE_LIGHT)
+		2:   # อาคารโดม
+			box(st, Vector3(0, 0.2, 0), Vector3(0.7, 0.3, 0.7), wall)
+			cone(st, Vector3(0, 0.35, 0), 0.34, 0.3, roof, 10, true)
+			cylinder(st, Vector3(0, 0.65, 0), 0.012, 0.18, acc, 4)
+			box(win, Vector3(0, 0.2, 0.355), Vector3(0.4, 0.12, 0.012), WHITE_LIGHT)
+		3:   # หอคอยสูง
+			cone(st, Vector3(0, 0.05, 0), 0.2, 0.55, wall, 6, true)
+			cylinder(st, Vector3(0, 0.6, 0), 0.22, 0.09, acc, 8)
+			cone(st, Vector3(0, 0.69, 0), 0.14, 0.4, roof, 6, true)
+			box(win, Vector3(0, 0.645, 0), Vector3(0.46, 0.03, 0.46), WHITE_LIGHT)
+		4:   # ซุ้มประตู + รูปปั้น
+			for sx in [-0.3, 0.3]:
+				box(st, Vector3(sx, 0.3, 0), Vector3(0.14, 0.5, 0.2), wall)
+			box(st, Vector3(0, 0.6, 0), Vector3(0.8, 0.12, 0.24), roof)
+			cylinder(st, Vector3(0, 0.66, 0), 0.05, 0.22, acc, 6)
+			cone(st, Vector3(0, 0.88, 0), 0.07, 0.1, acc2, 6, true)
+			box(win, Vector3(0, 0.12, 0), Vector3(0.4, 0.02, 0.02), WHITE_LIGHT)
+		5:   # เต็นท์การแสดง
+			pyramid(st, Vector3(0, 0.3, 0), 0.8, 0.8, 0.4, acc)
+			pyramid(st, Vector3(0, 0.3, 0), 0.82, 0.82, 0.2, acc2)
+			box(st, Vector3(0, 0.17, 0), Vector3(0.7, 0.26, 0.7), wall)
+			for sx in [-0.36, 0.36]:
+				cylinder(st, Vector3(sx, 0.05, 0.36), 0.012, 0.32, Color("#e8e8e8"), 4)
+				box(st, Vector3(sx, 0.4, 0.36), Vector3(0.1, 0.06, 0.012), acc)
+			box(win, Vector3(0, 0.15, 0.355), Vector3(0.3, 0.18, 0.012), WHITE_LIGHT)
+		6:   # พิพิธภัณฑ์ขั้นบันได + เสา
+			box(st, Vector3(0, 0.1, 0), Vector3(0.9, 0.1, 0.7), Color("#d9d4c8"))
+			box(st, Vector3(0, 0.2, 0), Vector3(0.74, 0.12, 0.56), wall)
+			for k in 4:
+				cylinder(st, Vector3(-0.27 + 0.18 * k, 0.26, 0.2), 0.035, 0.3, Color("#f4f1ea"), 6)
+			pyramid(st, Vector3(0, 0.56, 0.1), 0.8, 0.34, 0.2, roof)
+			box(win, Vector3(0, 0.3, 0.1), Vector3(0.5, 0.1, 0.012), WHITE_LIGHT)
+		_:   # ลานน้ำพุ/สระ
+			box(st, Vector3(0, 0.06, 0), Vector3(0.88, 0.07, 0.88), wall)
+			box(st, Vector3(0, 0.1, 0), Vector3(0.72, 0.03, 0.72), Color("#4aa8e0"))
+			cylinder(st, Vector3(0, 0.1, 0), 0.07, 0.2, Color("#cfd3da"), 6)
+			cone(st, Vector3(0, 0.3, 0), 0.1, 0.12, Color("#a9e0ff"), 6, true)
+			for k in 4:
+				var a := TAU * k / 4.0 + 0.4
+				box(st, Vector3(cos(a) * 0.36, 0.13, sin(a) * 0.36), Vector3(0.08, 0.08, 0.08), acc)
+	if layer == 3:
+		_glass_dome(glass, 0.48, 0.95, Color(0.55, 0.85, 1.0, 0.1))
+
+
+static func _cat_svc(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: Dictionary, th: Dictionary) -> void:
+	var layer: int = d["layer"]
+	var n: int = d["n"]
+	var m: int = (d["motif"] + n) % 6
+	var wall := _pc(th, "walls", n)
+	var acc := _pc(th, "acc", n)
+	match m:
+		0:   # โรงพยาบาล: ตัวตึกขาว + กากบาทแดง
+			box(st, Vector3(0, 0.3, 0), Vector3(0.8, 0.5, 0.6), Color("#f4f6f8"))
+			box(st, Vector3(0.36, 0.55, 0), Vector3(0.18, 0.3, 0.5), Color("#dfe6ef"))
+			box(st, Vector3(0, 0.3, 0.305), Vector3(0.22, 0.07, 0.012), Color("#e0463a"))
+			box(st, Vector3(0, 0.3, 0.305), Vector3(0.07, 0.22, 0.012), Color("#e0463a"))
+			box(win, Vector3(-0.22, 0.3, 0.305), Vector3(0.22, 0.2, 0.012), WHITE_LIGHT)
+			box(win, Vector3(0.22, 0.3, 0.305), Vector3(0.18, 0.2, 0.012), WHITE_LIGHT)
+		1:   # สถานีตำรวจ: ตัวตึกน้ำเงิน + ไฟวับ
+			box(st, Vector3(0, 0.22, 0), Vector3(0.8, 0.34, 0.6), Color("#3a5fa8"))
+			box(st, Vector3(0, 0.42, 0), Vector3(0.84, 0.06, 0.64), Color("#2a3f6f"))
+			box(st, Vector3(0, 0.5, 0), Vector3(0.1, 0.08, 0.1), Color("#e0463a"))
+			box(win, Vector3(0, 0.56, 0), Vector3(0.07, 0.05, 0.07), WHITE_LIGHT)
+			box(win, Vector3(0, 0.22, 0.305), Vector3(0.5, 0.12, 0.012), WHITE_LIGHT)
+		2:   # ห้องสมุด/ศูนย์ความรู้: เสา + หน้าจั่ว
+			box(st, Vector3(0, 0.12, 0), Vector3(0.84, 0.14, 0.64), Color("#d9d4c8"))
+			box(st, Vector3(0, 0.3, -0.04), Vector3(0.66, 0.26, 0.5), wall)
+			for k in 5:
+				cylinder(st, Vector3(-0.28 + 0.14 * k, 0.19, 0.24), 0.028, 0.3, Color("#f4f1ea"), 6)
+			pyramid(st, Vector3(0, 0.5, 0.1), 0.8, 0.5, 0.18, acc)
+			box(win, Vector3(0, 0.32, 0.215), Vector3(0.4, 0.1, 0.012), WHITE_LIGHT)
+		3:   # สถานีกู้ภัย: ตัวตึกแดง + หอสูง
+			box(st, Vector3(-0.08, 0.24, 0), Vector3(0.62, 0.38, 0.6), Color("#c8372d"))
+			box(st, Vector3(0.34, 0.45, 0), Vector3(0.2, 0.8, 0.2), Color("#a52b23"))
+			for k in 2:
+				box(st, Vector3(-0.26 + 0.3 * k, 0.17, 0.305), Vector3(0.22, 0.22, 0.012), Color("#e8e8e8"))
+			box(win, Vector3(0.34, 0.88, 0), Vector3(0.14, 0.05, 0.14), WHITE_LIGHT)
+		4:   # ศูนย์ชุมชน: อาคารต่ำกว้าง + โดมเล็ก
+			box(st, Vector3(0, 0.2, 0), Vector3(0.86, 0.26, 0.6), wall)
+			cone(st, Vector3(0, 0.33, 0), 0.24, 0.22, acc, 8, true)
+			box(st, Vector3(0, 0.34, 0), Vector3(0.9, 0.04, 0.64), _pc(th, "roofs", n))
+			box(win, Vector3(0, 0.2, 0.305), Vector3(0.6, 0.12, 0.012), WHITE_LIGHT)
+		_:   # ศูนย์ควบคุม: หอ + จานดาวเทียม
+			box(st, Vector3(0, 0.15, 0), Vector3(0.7, 0.2, 0.6), wall)
+			cylinder(st, Vector3(0, 0.25, 0), 0.1, 0.6, Color("#cfd8e6"), 6)
+			cone(st, Vector3(0.0, 0.85, 0), 0.22, 0.16, Color("#e8ecf4"), 10, false)
+			cylinder(st, Vector3(0, 0.85, 0), 0.015, 0.2, acc, 4)
+			box(win, Vector3(0, 0.15, 0.305), Vector3(0.5, 0.1, 0.012), WHITE_LIGHT)
+	if layer == 3:
+		_glass_dome(glass, 0.48, 0.95, Color(0.55, 0.85, 1.0, 0.1))
+
+
+static func _cat_eco(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: Dictionary, th: Dictionary, rng: RandomNumberGenerator) -> void:
+	var layer: int = d["layer"]
+	var n: int = d["n"]
+	var m: int = (d["motif"] + n) % 5
+	var acc := _pc(th, "acc", n)
+	var base_c := Color("#4f9a43") if layer == 1 else (Color("#6aa860") if layer == 2 else (Color("#4a4034") if layer == 0 else (Color("#c9b98a") if layer == 3 else Color("#2b3350"))))
+	box(st, Vector3(0, 0.02, 0), Vector3(0.96, 0.04, 0.96), base_c)
+	match m:
+		0:   # แปลงปลูก
+			for r in 3:
+				box(st, Vector3(0, 0.07, -0.3 + 0.3 * r), Vector3(0.8, 0.06, 0.16), Color("#6b4a2f") if layer != 3 else Color("#3d7a6a"))
+				for k in 5:
+					_plant(st, Vector3(-0.32 + 0.16 * k, 0.1, -0.3 + 0.3 * r), 0.5, layer, rng)
+		1:   # ป่า/กลุ่มต้นไม้
+			for k in 7:
+				_plant(st, Vector3(rng.randf_range(-0.34, 0.34), 0.04, rng.randf_range(-0.34, 0.34)), rng.randf_range(0.8, 1.3), layer, rng)
+		2:   # บึง/บ่อ
+			box(st, Vector3(0, 0.05, 0), Vector3(0.62, 0.03, 0.62), Color("#4aa8e0"))
+			for k in 6:
+				var a := TAU * k / 6.0
+				_plant(st, Vector3(cos(a) * 0.4, 0.04, sin(a) * 0.4), 0.9, layer, rng)
+			box(st, Vector3(0, 0.07, 0), Vector3(0.12, 0.03, 0.12), acc)
+		3:   # เรือนกระจก
+			box(st, Vector3(0, 0.08, 0), Vector3(0.74, 0.08, 0.58), Color("#d9d4c8"))
+			box(glass, Vector3(0, 0.3, 0), Vector3(0.7, 0.34, 0.54), Color(0.6, 0.9, 1.0, 0.28))
+			pyramid(glass, Vector3(0, 0.47, 0), 0.72, 0.56, 0.14, Color(0.6, 0.9, 1.0, 0.28))
+			for k in 4:
+				_plant(st, Vector3(-0.24 + 0.16 * k, 0.12, 0.0), 0.7, layer, rng)
+		_:   # สวนขั้นบันได
+			for k in 3:
+				var wd := 0.9 - 0.25 * k
+				box(st, Vector3(0, 0.07 + 0.09 * k, 0), Vector3(wd, 0.08, wd), Color("#5a8a40") if layer == 1 else base_c.lightened(0.1 * k))
+				_plant(st, Vector3(0.1 * k, 0.12 + 0.09 * k, 0.1), 0.8, layer, rng)
+	box(win, Vector3(0.44, 0.06, 0.44), Vector3(0.05, 0.05, 0.05), WHITE_LIGHT)
+	if layer == 3:
+		_glass_dome(glass, 0.47, 0.55, Color(0.55, 0.85, 1.0, 0.1))
+
+
+static func _cat_hub(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: Dictionary, th: Dictionary) -> void:
+	var layer: int = d["layer"]
+	var n: int = d["n"]
+	var m: int = (d["motif"] + n) % 3
+	var acc := _pc(th, "acc", n)
+	var wall := _pc(th, "walls", n)
+	match m:
+		0:   # คลังสินค้า + เครน
+			box(st, Vector3(-0.1, 0.22, -0.12), Vector3(0.6, 0.32, 0.5), wall)
+			box(st, Vector3(-0.1, 0.4, -0.12), Vector3(0.64, 0.04, 0.54), _pc(th, "roofs", n))
+			box(st, Vector3(0.34, 0.4, 0.15), Vector3(0.06, 0.7, 0.06), acc)
+			box(st, Vector3(0.1, 0.75, 0.15), Vector3(0.6, 0.05, 0.06), acc)
+			box(win, Vector3(-0.1, 0.22, 0.14), Vector3(0.4, 0.1, 0.012), WHITE_LIGHT)
+		1:   # ลานตู้คอนเทนเนอร์
+			for r in 3:
+				for k in 3:
+					if (r + k) % 4 == 3:
+						continue
+					box(st, Vector3(-0.28 + 0.28 * k, 0.1 + 0.12 * (r % 2), -0.28 + 0.28 * r), Vector3(0.24, 0.1, 0.12), Color.from_hsv(float((n * 3 + r * 2 + k) % 10) / 10.0, 0.55, 0.85))
+			box(st, Vector3(0.38, 0.35, 0.38), Vector3(0.05, 0.6, 0.05), Color("#e0a030"))
+			box(win, Vector3(0.38, 0.66, 0.38), Vector3(0.06, 0.05, 0.06), WHITE_LIGHT)
+		_:   # ท่าเทียบ/จอดยานขนส่ง
+			cylinder(st, Vector3(0, 0.05, 0), 0.4, 0.06, Color("#6a7480"), 10)
+			cylinder(st, Vector3(0, 0.11, 0), 0.28, 0.02, acc, 10)
+			box(st, Vector3(-0.3, 0.2, -0.3), Vector3(0.2, 0.28, 0.2), wall)
+			box(win, Vector3(0, 0.125, 0), Vector3(0.18, 0.01, 0.18), WHITE_LIGHT)
+	if layer == 2:   # เสาผูกเรือเหาะ
+		cylinder(st, Vector3(-0.4, 0.05, 0.4), 0.02, 0.7, Color("#cfd8e6"), 4)
+	if layer == 3:
+		_glass_dome(glass, 0.48, 0.95, Color(0.55, 0.85, 1.0, 0.1))
+
+
+static func _cat_work(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: Dictionary, th: Dictionary) -> void:
+	var layer: int = d["layer"]
+	var n: int = d["n"]
+	var m: int = (d["motif"] + n) % 7
+	var wall := _pc(th, "walls", n)
+	var acc := _pc(th, "acc", n)
+	var s: float = float(d["stat"])
+	var maxh := 0.5 if layer == 3 else (1.3 if layer == 4 else (0.75 if layer == 0 else 1.5))
+	match m:
+		0:   # ตึกสำนักงานกระจก
+			var f := clampi(int(2.0 + s / 40.0), 2, 8)
+			var fh := minf(0.17, maxh / f)
+			box(st, Vector3(0, 0.05 + f * fh * 0.5, 0), Vector3(0.6, f * fh, 0.5), wall)
+			_win_strips(win, 0.6, 0.5, 0.05, fh, f)
+			box(st, Vector3(0, 0.05 + f * fh + 0.02, 0), Vector3(0.64, 0.04, 0.54), acc)
+		1:   # ห้องแล็บ: อาคาร + โดม + ถัง
+			box(st, Vector3(-0.1, 0.2, 0), Vector3(0.55, 0.3, 0.55), wall)
+			cone(st, Vector3(-0.1, 0.35, 0), 0.24, 0.2, acc, 10, true)
+			for k in 2:
+				cylinder(st, Vector3(0.3, 0.05, -0.18 + 0.36 * k), 0.09, 0.3, Color("#cfd8e6"), 8)
+			box(win, Vector3(-0.1, 0.2, 0.28), Vector3(0.4, 0.1, 0.012), WHITE_LIGHT)
+		2:   # โรงงาน: หลังคาฟันเลื่อย + ปล่อง
+			box(st, Vector3(0, 0.2, 0), Vector3(0.8, 0.28, 0.6), wall)
+			for k in 3:
+				pyramid(st, Vector3(-0.27 + 0.27 * k, 0.34, 0.0), 0.26, 0.62, 0.12, _pc(th, "roofs", n + k))
+			cylinder(st, Vector3(0.32, 0.34, -0.2), 0.05, 0.5, Color("#6a6460"), 6)
+			cylinder(st, Vector3(0.1, 0.34, -0.2), 0.04, 0.38, Color("#6a6460"), 6)
+			box(win, Vector3(0, 0.2, 0.305), Vector3(0.6, 0.08, 0.012), WHITE_LIGHT)
+		3:   # ศูนย์ข้อมูล: แถวตู้เซิร์ฟเวอร์ + ไฟสีฟ้า
+			box(st, Vector3(0, 0.18, 0), Vector3(0.82, 0.24, 0.6), Color("#3a4152"))
+			for k in 5:
+				box(win, Vector3(-0.32 + 0.16 * k, 0.2, 0.305), Vector3(0.08, 0.14, 0.012), WHITE_LIGHT)
+			for k in 2:
+				cylinder(st, Vector3(-0.2 + 0.4 * k, 0.3, -0.1), 0.1, 0.12, Color("#cfd8e6"), 8)
+		4:   # อู่ต่อ/เครนใหญ่
+			box(st, Vector3(-0.15, 0.17, 0), Vector3(0.55, 0.24, 0.6), wall)
+			box(st, Vector3(0.3, 0.45, 0.2), Vector3(0.06, 0.8, 0.06), acc)
+			box(st, Vector3(0.05, 0.85, 0.2), Vector3(0.6, 0.05, 0.06), acc)
+			box(st, Vector3(-0.1, 0.78, 0.2), Vector3(0.05, 0.2, 0.05), Color("#e0a030"))
+			box(win, Vector3(-0.15, 0.17, 0.305), Vector3(0.4, 0.08, 0.012), WHITE_LIGHT)
+		5:   # เครื่องปฏิกรณ์ฟิวชัน: วงแหวน + แกนเรืองแสง
+			cylinder(st, Vector3(0, 0.05, 0), 0.38, 0.05, Color("#6a7480"), 10)
+			for k in 12:
+				var a := TAU * k / 12.0
+				box(st, Vector3(cos(a) * 0.28, 0.24, sin(a) * 0.28), Vector3(0.1, 0.1, 0.1), acc if k % 3 == 0 else wall)
+			cylinder(st, Vector3(0, 0.1, 0), 0.09, 0.3, Color("#cfd8e6"), 8)
+			box(win, Vector3(0, 0.42, 0), Vector3(0.08, 0.06, 0.08), WHITE_LIGHT)
+		_:   # สำนักงานใหญ่: หอสูงขั้นบันได
+			var fh2 := minf(0.16, maxh / 9.0)
+			for k in 3:
+				var wd := 0.7 - 0.18 * k
+				box(st, Vector3(0, 0.05 + fh2 * 3 * k + fh2 * 1.5, 0), Vector3(wd, fh2 * 3, wd * 0.8), wall.darkened(0.05 * k))
+				_win_strips(win, wd, wd * 0.8, 0.05 + fh2 * 3 * k, fh2, 3)
+			cylinder(st, Vector3(0, 0.05 + fh2 * 9, 0), 0.012, 0.2, acc, 4)
+	if layer == 2:
+		cylinder(st, Vector3(0.4, 0.06, 0.4), 0.012, 0.3, Color("#cfd8e6"), 4)
+	if layer == 3:
+		_glass_dome(glass, 0.48, 0.95, Color(0.55, 0.85, 1.0, 0.1))
+
+
+
+# โดมทรงกลมกลางแมพดวงจันทร์: ซีกทรงกลมกระจกโปร่งใส (พื้นผิว 1) + ซี่โครงเส้นลองจิจูด (พื้นผิว 0)
+static func dome_shell(cx: float, cz: float, r: float, h: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gl := SurfaceTool.new()
+	gl.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings := 7
+	var segs := 28
+	var gcol := Color(0.62, 0.85, 1.0, 0.07)
+	for j in rings:
+		var p0 := (PI * 0.5) * j / rings
+		var p1 := (PI * 0.5) * (j + 1) / rings
+		for k in segs:
+			var t0 := TAU * k / segs
+			var t1 := TAU * (k + 1) / segs
+			var a := Vector3(cx + cos(p0) * cos(t0) * r, sin(p0) * h, cz + cos(p0) * sin(t0) * r)
+			var b := Vector3(cx + cos(p0) * cos(t1) * r, sin(p0) * h, cz + cos(p0) * sin(t1) * r)
+			var c := Vector3(cx + cos(p1) * cos(t1) * r, sin(p1) * h, cz + cos(p1) * sin(t1) * r)
+			var d := Vector3(cx + cos(p1) * cos(t0) * r, sin(p1) * h, cz + cos(p1) * sin(t0) * r)
+			_quad(gl, a, b, c, d, gcol, Vector3(cos((t0 + t1) * 0.5), 0.6, sin((t0 + t1) * 0.5)))
+	for m in 12:   # ซี่โครงลองจิจูด 12 เส้นจากฐานถึงยอด
+		var tm := TAU * m / 12.0
+		for j in rings * 2:
+			var p0 := (PI * 0.5) * j / (rings * 2)
+			var p1 := (PI * 0.5) * (j + 1) / (rings * 2)
+			var q0 := Vector3(cx + cos(p0) * cos(tm) * r, sin(p0) * h + 0.02, cz + cos(p0) * sin(tm) * r)
+			var q1 := Vector3(cx + cos(p1) * cos(tm) * r, sin(p1) * h + 0.02, cz + cos(p1) * sin(tm) * r)
+			ribbon(st, q0, q1, 0.2, Color("#e9eef5"))
+	for j in [2, 4]:   # วงแหวนละติจูด
+		var pr: float = (PI * 0.5) * j / rings
+		for k in segs:
+			var t0 := TAU * k / segs
+			var t1 := TAU * (k + 1) / segs
+			ribbon(st, Vector3(cx + cos(pr) * cos(t0) * r, sin(pr) * h + 0.02, cz + cos(pr) * sin(t0) * r), Vector3(cx + cos(pr) * cos(t1) * r, sin(pr) * h + 0.02, cz + cos(pr) * sin(t1) * r), 0.14, Color("#dfe6ef"))
+	var mesh := st.commit()
+	gl.commit(mesh)
+	return mesh
+
+
+# วงกำแพงขอบโดม: เสาโลหะ + แผ่นกระจกเตี้ย เห็นได้ทุกระยะซูม
+static func dome_wall(cx: float, cz: float, r: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gl := SurfaceTool.new()
+	gl.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var posts := int(TAU * r / 3.0)
+	for k in posts:
+		var t0 := TAU * k / posts
+		var t1 := TAU * (k + 1) / posts
+		var p0 := Vector3(cx + cos(t0) * r, 0, cz + sin(t0) * r)
+		var p1 := Vector3(cx + cos(t1) * r, 0, cz + sin(t1) * r)
+		box(st, p0 + Vector3(0, 0.7, 0), Vector3(0.14, 1.4, 0.14), Color("#e9eef5"))
+		box(st, p0 + Vector3(0, 1.45, 0), Vector3(0.22, 0.1, 0.22), Color("#4dc3ff"))
+		_quad(gl, p0 + Vector3(0, 0.05, 0), p1 + Vector3(0, 0.05, 0), p1 + Vector3(0, 1.35, 0), p0 + Vector3(0, 1.35, 0), Color(0.62, 0.85, 1.0, 0.16), Vector3(cos(t0), 0, sin(t0)))
+		ribbon(st, p0 + Vector3(0, 0.05, 0), p1 + Vector3(0, 0.05, 0), 0.26, Color("#b8c2d0"))
+	var mesh := st.commit()
+	gl.commit(mesh)
+	return mesh
+
+
+
+# สร้างโมเดลของรายการในแคตตาล็อก คืนค่า bit0 = มีพื้นผิวไฟ (เสมอ) bit1 = มีกระจก
+static func _cat_build(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, t: int, rng: RandomNumberGenerator) -> int:
+	var d: Dictionary = Defs.CAT[t]
+	var layer: int = d["layer"]
+	var th: Dictionary = TH[layer]
+	_cat_base(st, win, layer)
+	box(win, Vector3(0, 0.003, 0), Vector3(0.01, 0.006, 0.01), WHITE_LIGHT)   # ให้มีพื้นผิวเรืองแสงเสมอ (ลำดับพื้นผิวคงที่)
+	match d["kind"]:
+		"home": _cat_home(st, win, glass, d, th)
+		"shop": _cat_shop(st, win, glass, d, th)
+		"tour": _cat_tour(st, win, glass, d, th)
+		"svc": _cat_svc(st, win, glass, d, th)
+		"eco": _cat_eco(st, win, glass, d, th, rng)
+		"hub": _cat_hub(st, win, glass, d, th)
+		"work": _cat_work(st, win, glass, d, th)
+	var gl := 0
+	if layer == 3 or (d["kind"] == "eco" and d["motif"] % 5 == 3):
+		gl = 2
+	return 1 | gl
+
+
+static func build(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
+	if t == Defs.POLE and level >= 2:
+		return _buried_pole()
+	if t == Defs.FIBER:
+		return _fiber_mesh(seed_value, level)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
@@ -759,14 +1391,24 @@ static func build(t: int, seed_value: int) -> ArrayMesh:
 	var win := SurfaceTool.new()
 	win.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var has_win := false
+	var glass := SurfaceTool.new()   # พื้นผิวที่ 3 = กระจกโปร่งใส (ท่อถนนใต้น้ำ)
+	glass.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_glass := false
+	if Defs.is_cat(t):   # สิ่งปลูกสร้างจากแคตตาล็อก: ตัวสร้างแบบพารามิเตอร์
+		var fl := _cat_build(st, win, glass, t, rng)
+		var cm := st.commit()
+		win.commit(cm)
+		if (fl & 2) != 0:
+			glass.commit(cm)
+		return cm
 	match t:
-		Defs.ROAD:
-			box(st, Vector3(0, 0.03, 0), Vector3(0.98, 0.06, 0.98), Color(0.34, 0.35, 0.40))
-			box(st, Vector3(0, 0.065, 0), Vector3(0.12, 0.015, 0.12), Color(0.85, 0.85, 0.7))
-			if rng.randi() % 3 == 0:
-				box(st, Vector3(0.4, 0.14, 0.4), Vector3(0.03, 0.2, 0.03), Color(0.2, 0.2, 0.22))
-				box(win, Vector3(0.4, 0.27, 0.4), Vector3(0.08, 0.05, 0.08), Color.WHITE)
+		Defs.ROAD:   # seed: bit0-3 = ทิศที่ต่อ, bit4-6 = ชั้น (ดู main._mesh_seed)
+			if ((seed_value >> 4) & 7) == 3:
+				_road_tube(st, win, glass, seed_value & 15)
 				has_win = true
+				has_glass = true
+			else:
+				has_win = _road_std(st, win, seed_value & 15, (seed_value >> 4) & 7, rng.randi() % 3 == 0)
 		Defs.LANE:   # ถนนลูกรัง: ดินแดงขรุขระ มีรอยล้อ ก้อนหินเล็กๆ
 			var dirt := Color(0.58, 0.42, 0.27) * rng.randf_range(0.92, 1.08)
 			dirt.a = 1.0
@@ -816,19 +1458,65 @@ static func build(t: int, seed_value: int) -> ArrayMesh:
 				box(st, Vector3(sx + 0.075, h * 0.55, 0.285), Vector3(0.02, 0.11, 0.025), Color("#5b6b7a"))
 			has_win = true
 		Defs.SHOP:
-			box(st, Vector3(0, 0.25, 0), Vector3(0.84, 0.5, 0.7), Color("#9ec5e8"))
-			box(st, Vector3(0, 0.515, 0), Vector3(0.88, 0.03, 0.74), Color("#4b5d78"))
-			for k in 6:   # กันสาดลายทางสลับสี
-				box(st, Vector3(-0.35 + 0.14 * k, 0.40, 0.4), Vector3(0.14, 0.06, 0.2), Color("#f2b84b") if k % 2 == 0 else Color("#fff6e0"))
-			box(st, Vector3(0, 0.62, 0), Vector3(0.4, 0.18, 0.1), Color("#e86a5c"))   # ป้ายร้าน
-			box(st, Vector3(0, 0.62, 0.055), Vector3(0.32, 0.1, 0.01), Color("#fff1e0"))
-			box(st, Vector3(0, 0.15, 0.356), Vector3(0.14, 0.3, 0.02), Color("#4b5d78"))   # ประตูกลาง
-			box(st, Vector3(0, 0.03, 0.46), Vector3(0.84, 0.06, 0.1), Color("#b9b4a8"))   # ทางเท้าหน้าร้าน
-			box(st, Vector3(0.3, 0.57, -0.15), Vector3(0.2, 0.1, 0.2), Color("#c9ccd2"))   # หน่วยแอร์บนหลังคา
-			box(st, Vector3(-0.36, 0.08, 0.45), Vector3(0.1, 0.1, 0.1), Color("#c8955a"))   # ลังสินค้า
-			box(st, Vector3(-0.36, 0.17, 0.45), Vector3(0.08, 0.08, 0.08), Color("#d4a76a"))
-			box(win, Vector3(-0.28, 0.24, 0.355), Vector3(0.22, 0.2, 0.02), Color.WHITE)
-			box(win, Vector3(0.28, 0.24, 0.355), Vector3(0.22, 0.2, 0.02), Color.WHITE)
+			var sv := Defs.shop_variant(seed_value)   # 0 ซูเปอร์/ของใช้  1 ร้านอาหาร  2 ร้านเครื่องมือ  3 ร้านแฟชั่น/ไอที
+			if sv == 0:
+				box(st, Vector3(0, 0.25, 0), Vector3(0.84, 0.5, 0.7), Color("#9ec5e8"))
+				box(st, Vector3(0, 0.515, 0), Vector3(0.88, 0.03, 0.74), Color("#4b5d78"))
+				for k in 6:   # กันสาดลายทางสลับสี
+					box(st, Vector3(-0.35 + 0.14 * k, 0.40, 0.4), Vector3(0.14, 0.06, 0.2), Color("#f2b84b") if k % 2 == 0 else Color("#fff6e0"))
+				box(st, Vector3(0, 0.62, 0), Vector3(0.4, 0.18, 0.1), Color("#e86a5c"))   # ป้ายร้าน
+				box(st, Vector3(0, 0.62, 0.055), Vector3(0.32, 0.1, 0.01), Color("#fff1e0"))
+				box(st, Vector3(0, 0.15, 0.356), Vector3(0.14, 0.3, 0.02), Color("#4b5d78"))   # ประตูกลาง
+				box(st, Vector3(0, 0.03, 0.46), Vector3(0.84, 0.06, 0.1), Color("#b9b4a8"))   # ทางเท้าหน้าร้าน
+				box(st, Vector3(0.3, 0.57, -0.15), Vector3(0.2, 0.1, 0.2), Color("#c9ccd2"))   # หน่วยแอร์บนหลังคา
+				box(st, Vector3(-0.36, 0.08, 0.45), Vector3(0.1, 0.1, 0.1), Color("#c8955a"))   # ลังสินค้า
+				box(st, Vector3(-0.36, 0.17, 0.45), Vector3(0.08, 0.08, 0.08), Color("#d4a76a"))
+				box(win, Vector3(-0.28, 0.24, 0.355), Vector3(0.22, 0.2, 0.02), Color.WHITE)
+				box(win, Vector3(0.28, 0.24, 0.355), Vector3(0.22, 0.2, 0.02), Color.WHITE)
+			elif sv == 1:   # ร้านอาหาร: ผนังอุ่น กันสาดแดงขาว ปล่องควัน โต๊ะร่มหน้าร้าน
+				box(st, Vector3(0, 0.26, -0.04), Vector3(0.82, 0.52, 0.62), Color("#f3c98b"))
+				box(st, Vector3(0, 0.535, -0.04), Vector3(0.86, 0.04, 0.66), Color("#8c4a35"))
+				for k in 6:
+					box(st, Vector3(-0.35 + 0.14 * k, 0.42, 0.34), Vector3(0.14, 0.05, 0.22), Color("#d94a3d") if k % 2 == 0 else Color("#ffffff"))
+				box(st, Vector3(0.28, 0.66, -0.2), Vector3(0.1, 0.24, 0.1), Color("#8c4a35"))   # ปล่องครัว
+				box(st, Vector3(-0.1, 0.62, 0.0), Vector3(0.34, 0.14, 0.08), Color("#fff1e0"))   # ป้ายเมนู
+				box(st, Vector3(-0.1, 0.62, 0.045), Vector3(0.26, 0.07, 0.01), Color("#d94a3d"))
+				box(st, Vector3(0, 0.15, 0.272), Vector3(0.14, 0.3, 0.02), Color("#6b3b2a"))
+				cylinder(st, Vector3(-0.3, 0.0, 0.5), 0.015, 0.22, Color("#d8d8d8"))   # ร่มหน้าร้าน
+				cylinder(st, Vector3(-0.3, 0.22, 0.5), 0.2, 0.04, Color("#e86a5c"))
+				cylinder(st, Vector3(0.28, 0.0, 0.5), 0.015, 0.22, Color("#d8d8d8"))
+				cylinder(st, Vector3(0.28, 0.22, 0.5), 0.2, 0.04, Color("#f2b84b"))
+				box(win, Vector3(-0.27, 0.24, 0.272), Vector3(0.22, 0.18, 0.02), Color.WHITE)
+				box(win, Vector3(0.27, 0.24, 0.272), Vector3(0.22, 0.18, 0.02), Color.WHITE)
+			elif sv == 2:   # ร้านเครื่องมือ/วัสดุ: โกดังเขียวเทา ประตูม้วนใหญ่ ลังไม้ บันได
+				box(st, Vector3(0, 0.24, 0), Vector3(0.86, 0.48, 0.72), Color("#8fa89a"))
+				for k in 4:   # หลังคาฟันเลื่อย
+					pyramid(st, Vector3(-0.3 + 0.2 * k, 0.48, 0), 0.2, 0.72, 0.14, Color("#5f6f68"))
+				box(st, Vector3(0, 0.2, 0.37), Vector3(0.42, 0.34, 0.02), Color("#c9ccd2"))   # ประตูม้วน
+				for k in 4:
+					box(st, Vector3(0, 0.07 + 0.08 * k, 0.385), Vector3(0.42, 0.012, 0.01), Color("#9a9ea8"))
+				box(st, Vector3(0, 0.56, 0.37), Vector3(0.5, 0.1, 0.03), Color("#f0b429"))   # ป้ายเหลือง
+				box(st, Vector3(-0.34, 0.08, 0.5), Vector3(0.16, 0.16, 0.16), Color("#b98a54"))
+				box(st, Vector3(-0.18, 0.06, 0.52), Vector3(0.12, 0.12, 0.12), Color("#c8955a"))
+				box(st, Vector3(-0.34, 0.24, 0.5), Vector3(0.12, 0.12, 0.12), Color("#d4a76a"))
+				box(st, Vector3(0.38, 0.22, 0.46), Vector3(0.03, 0.44, 0.03), Color("#c9ccd2"))   # บันไดพิง
+				box(st, Vector3(0.46, 0.22, 0.46), Vector3(0.03, 0.44, 0.03), Color("#c9ccd2"))
+				for k in 4:
+					box(st, Vector3(0.42, 0.08 + 0.1 * k, 0.46), Vector3(0.1, 0.015, 0.02), Color("#c9ccd2"))
+				box(win, Vector3(0.3, 0.3, 0.365), Vector3(0.16, 0.12, 0.02), Color.WHITE)
+			else:   # ร้านแฟชั่น/ไอที: หน้าร้านกระจกใส ป้ายสูงสีชมพู
+				box(st, Vector3(0, 0.25, 0), Vector3(0.8, 0.5, 0.66), Color("#f0e8ff"))
+				box(st, Vector3(0, 0.515, 0), Vector3(0.84, 0.03, 0.7), Color("#6a4c93"))
+				box(st, Vector3(0, 0.1, 0.34), Vector3(0.8, 0.2, 0.02), Color("#6a4c93"))
+				box(win, Vector3(-0.2, 0.3, 0.335), Vector3(0.3, 0.3, 0.02), Color.WHITE)   # ตู้โชว์กระจกใหญ่
+				box(win, Vector3(0.22, 0.3, 0.335), Vector3(0.3, 0.3, 0.02), Color.WHITE)
+				box(st, Vector3(0.36, 0.72, 0.1), Vector3(0.06, 0.5, 0.2), Color("#ec4f8f"))   # ป้ายสูงข้างร้าน
+				box(st, Vector3(0.36, 0.72, 0.205), Vector3(0.04, 0.38, 0.01), Color("#ffe0ef"))
+				box(st, Vector3(-0.2, 0.17, 0.38), Vector3(0.05, 0.3, 0.05), Color("#f4a8c8"))   # หุ่นโชว์เสื้อ
+				box(st, Vector3(-0.2, 0.34, 0.38), Vector3(0.12, 0.12, 0.05), Color("#ec4f8f"))
+				box(st, Vector3(0.22, 0.2, 0.4), Vector3(0.14, 0.1, 0.06), Color("#3d4a68"))   # จอ/แล็ปท็อปโชว์
+				box(st, Vector3(0.22, 0.27, 0.37), Vector3(0.14, 0.1, 0.01), Color("#8fd3ff"))
+				box(st, Vector3(-0.25, 0.57, -0.1), Vector3(0.2, 0.1, 0.2), Color("#c9ccd2"))
 			has_win = true
 		Defs.POWER:
 			box(st, Vector3(0, 0.16, 0), Vector3(0.88, 0.32, 0.82), Color("#8d9099"))
@@ -848,11 +1536,19 @@ static func build(t: int, seed_value: int) -> ArrayMesh:
 				var jc := Color.from_hsv(rng.randf(), 0.5, 0.9)
 				box(st, Vector3(rng.randf_range(-0.3, 0.3), 0.3 + rng.randf() * 0.05, rng.randf_range(-0.3, 0.3)), Vector3(0.08, 0.05, 0.08), jc)
 		Defs.LIFT:
-			cylinder(st, Vector3(0, 0, 0), 0.4, 0.1, Color("#8d9099"), 8)
-			cylinder(st, Vector3(0, 0.1, 0), 0.3, 0.9, Color("#6fb7b0"), 8)
-			cylinder(st, Vector3(0, 1.0, 0), 0.36, 0.08, Color("#8d9099"), 8)
-			box(win, Vector3(0, 0.55, 0), Vector3(0.1, 0.7, 0.62), Color.WHITE)
-			box(win, Vector3(0, 0.55, 0), Vector3(0.62, 0.7, 0.1), Color.WHITE)
+			# ลิฟต์ขนาดใหญ่: พื้นรับน้ำหนักเต็มช่อง เสาโครงสี่มุม หลังคา และแท่นกลางสำหรับรถ รถบัส รถบรรทุก และคน (เปิดด้านข้างให้เห็นรถ)
+			box(st, Vector3(0, 0.03, 0), Vector3(0.98, 0.06, 0.98), Color("#8d9099"))
+			box(st, Vector3(0, 0.07, 0), Vector3(0.8, 0.02, 0.8), Color("#3a3f4a"))
+			for lx in [-0.44, 0.44]:
+				for lz in [-0.44, 0.44]:
+					box(st, Vector3(lx, 0.52, lz), Vector3(0.09, 1.0, 0.09), Color("#6fb7b0"))
+			box(st, Vector3(0, 1.0, 0), Vector3(0.98, 0.08, 0.98), Color("#8d9099"))
+			for lx in [-0.44, 0.44]:
+				box(st, Vector3(lx, 0.55, 0), Vector3(0.05, 0.05, 0.8), Color("#cfd3da"))
+				box(st, Vector3(0, 0.55, lx), Vector3(0.8, 0.05, 0.05), Color("#cfd3da"))
+			box(win, Vector3(0, 0.95, 0), Vector3(0.6, 0.03, 0.6), Color.WHITE)
+			for lx in [-0.44, 0.44]:
+				box(win, Vector3(lx, 0.08, 0), Vector3(0.03, 0.02, 0.7), Color.WHITE)
 			has_win = true
 		Defs.STATION:
 			box(st, Vector3(0, 0.05, 0), Vector3(0.98, 0.1, 0.98), Color("#c9ced8"))
@@ -1258,6 +1954,65 @@ static func build(t: int, seed_value: int) -> ArrayMesh:
 			_rocket(st, win, Vector3(0.22, 0.33, 0), 0.14, 0.7, Color("#fbf3e4"), Color("#c06ad8"))
 			box(st, Vector3(0.0, 0.62, 0), Vector3(0.3, 0.05, 0.08), Color("#c9ced8"))
 			has_win = true
+		Defs.CELLTOWER:   # เสาสัญญาณ: เสาโครงสามเหลี่ยม แผงเสาอากาศ 3 ทิศ ไฟสัญญาณแดง
+			box(st, Vector3(0, 0.03, 0), Vector3(0.5, 0.06, 0.5), Color("#8d95a3"))
+			pyramid(st, Vector3(0, 0.06, 0), 0.34, 0.34, 0.62, Color("#c9ced8"))
+			pyramid(st, Vector3(0, 0.06, 0), 0.2, 0.2, 0.62, Color("#e8ebf0"))
+			cylinder(st, Vector3(0, 0.66, 0), 0.03, 0.5, Color("#9aa3b2"), 6)
+			for a in 3:
+				var an := TAU * a / 3.0
+				box(st, Vector3(cos(an) * 0.07, 0.98, sin(an) * 0.07), Vector3(0.07, 0.2, 0.035), Color("#f4f6fa"))
+			box(st, Vector3(0, 1.2, 0), Vector3(0.05, 0.05, 0.05), Color("#ff3b3b"))
+			box(win, Vector3(0, 1.2, 0), Vector3(0.06, 0.06, 0.06), Color.WHITE)
+			box(st, Vector3(0.3, 0.1, 0.3), Vector3(0.14, 0.12, 0.1), Color("#2f8cff"))   # ตู้อุปกรณ์เชื่อมสาย
+			has_win = true
+		Defs.BASESTATION:   # สถานีรับส่งสัญญาณ: ตู้เครื่อง เสาแผงสี่ทิศ จานไมโครเวฟ
+			box(st, Vector3(0, 0.03, 0), Vector3(0.95, 0.06, 0.95), Color("#8d95a3"))
+			box(st, Vector3(-0.22, 0.2, 0.2), Vector3(0.44, 0.28, 0.36), Color("#dfe3ea"))
+			box(st, Vector3(-0.22, 0.36, 0.2), Vector3(0.48, 0.04, 0.4), Color("#7b8497"))
+			box(st, Vector3(-0.22, 0.2, 0.385), Vector3(0.16, 0.2, 0.01), Color("#2f8cff"))
+			cylinder(st, Vector3(0.22, 0.06, -0.15), 0.045, 0.95, Color("#b5bcc8"), 6)
+			for a in 4:
+				var an2 := TAU * a / 4.0 + 0.4
+				box(st, Vector3(0.22 + cos(an2) * 0.09, 0.84, -0.15 + sin(an2) * 0.09), Vector3(0.08, 0.22, 0.035), Color("#f4f6fa"))
+			cylinder(st, Vector3(0.22, 0.52, -0.15), 0.1, 0.03, Color("#f2f4f8"), 10)
+			cylinder(st, Vector3(0.22, 0.66, -0.15), 0.1, 0.03, Color("#f2f4f8"), 10)
+			box(st, Vector3(0.22, 0.98, -0.15), Vector3(0.05, 0.05, 0.05), Color("#ff3b3b"))
+			box(win, Vector3(0.22, 0.98, -0.15), Vector3(0.06, 0.06, 0.06), Color.WHITE)
+			box(win, Vector3(-0.22, 0.22, 0.392), Vector3(0.1, 0.05, 0.01), Color.WHITE)
+			has_win = true
+		Defs.TELCO:   # บริษัทโทรศัพท์: อาคารสำนักงานสีน้ำเงิน ป้ายโลโก้ส้ม เสาอากาศบนหลังคา
+			box(st, Vector3(0, 0.03, 0), Vector3(0.98, 0.06, 0.98), Color("#8d95a3"))
+			box(st, Vector3(0, 0.34, 0), Vector3(0.76, 0.56, 0.62), Color("#3d6fb6"))
+			box(st, Vector3(0, 0.64, 0), Vector3(0.8, 0.05, 0.66), Color("#dfe6f2"))
+			box(st, Vector3(0, 0.22, 0.316), Vector3(0.76, 0.045, 0.01), Color("#ffffff"))
+			for r2 in 2:
+				for c2 in 3:
+					box(win, Vector3(-0.24 + 0.24 * c2, 0.3 + 0.2 * r2, 0.318), Vector3(0.12, 0.1, 0.01), Color.WHITE)
+			cylinder(st, Vector3(0, 0.665, 0.1), 0.13, 0.03, Color("#ff8a3d"), 10)   # โลโก้โทรศัพท์
+			box(st, Vector3(0, 0.7, 0.1), Vector3(0.1, 0.012, 0.03), Color("#ffffff"))
+			cylinder(st, Vector3(-0.25, 0.665, -0.1), 0.03, 0.42, Color("#b5bcc8"), 6)
+			box(st, Vector3(-0.25, 1.1, -0.1), Vector3(0.05, 0.05, 0.05), Color("#ff3b3b"))
+			box(win, Vector3(-0.25, 1.1, -0.1), Vector3(0.06, 0.06, 0.06), Color.WHITE)
+			box(st, Vector3(0.36, 0.1, 0.36), Vector3(0.14, 0.14, 0.1), Color("#27c4d8"))   # จุดรวมสาย Fiber
+			has_win = true
+		Defs.SATSTATION:   # สถานีดาวเทียม: จานใหญ่ ตัวดาวเทียมลอยเหนือจาน อาคารควบคุม
+			box(st, Vector3(0, 0.03, 0), Vector3(1.0, 0.06, 1.0), Color("#8d95a3"))
+			box(st, Vector3(0.32, 0.2, 0.3), Vector3(0.3, 0.26, 0.26), Color("#dfe3ea"))
+			box(st, Vector3(0.32, 0.35, 0.3), Vector3(0.34, 0.04, 0.3), Color("#7b8497"))
+			box(win, Vector3(0.32, 0.2, 0.432), Vector3(0.16, 0.08, 0.01), Color.WHITE)
+			cylinder(st, Vector3(-0.1, 0.06, -0.1), 0.06, 0.34, Color("#9aa3b2"), 6)
+			cylinder(st, Vector3(-0.1, 0.4, -0.1), 0.34, 0.035, Color("#f2f4f8"), 14)
+			cylinder(st, Vector3(-0.1, 0.435, -0.1), 0.24, 0.03, Color("#d7dce5"), 14)
+			cylinder(st, Vector3(-0.1, 0.465, -0.1), 0.12, 0.03, Color("#c3cad6"), 14)
+			cylinder(st, Vector3(-0.1, 0.495, -0.1), 0.02, 0.24, Color("#6b7385"), 6)
+			box(st, Vector3(-0.1, 0.74, -0.1), Vector3(0.06, 0.06, 0.06), Color("#ff9f1c"))
+			box(st, Vector3(-0.1, 1.15, -0.1), Vector3(0.16, 0.11, 0.11), Color("#d4a92b"))   # ตัวดาวเทียม
+			box(st, Vector3(-0.1, 1.15, -0.1), Vector3(0.1, 0.13, 0.13), Color("#b88f1f"))
+			box(st, Vector3(-0.34, 1.15, -0.1), Vector3(0.28, 0.012, 0.13), Color("#2a4f9a"))
+			box(st, Vector3(0.14, 1.15, -0.1), Vector3(0.28, 0.012, 0.13), Color("#2a4f9a"))
+			box(win, Vector3(-0.1, 1.23, -0.1), Vector3(0.04, 0.04, 0.04), Color.WHITE)
+			has_win = true
 		Defs.HELIPAD:   # ลานจอด ฮ: แท่นกลม ตัว H เฮลิคอปเตอร์ ไฟขอบลาน
 			cylinder(st, Vector3(0, 0.0, 0), 0.46, 0.06, Color("#6f7483"), 12)
 			cylinder(st, Vector3(0, 0.06, 0), 0.4, 0.012, Color("#3d4250"), 12)
@@ -1381,9 +2136,13 @@ static func build(t: int, seed_value: int) -> ArrayMesh:
 				box(st, Vector3(0.18, 0.075, 0), Vector3(0.05, 0.04, 0.98), Color("#cfd3da"))
 				for k in 4:
 					box(st, Vector3(0, 0.06, -0.375 + 0.25 * k), Vector3(0.5, 0.03, 0.08), Color("#7a5a3a"))
+	if level >= 2 and Defs.upgradable(t):
+		_upgrade_extras(st, level)
 	var mesh := st.commit()
 	if has_win:
 		win.commit(mesh)
+	if has_glass:
+		glass.commit(mesh)
 	return mesh
 
 
@@ -1433,4 +2192,106 @@ static func stars(count: int, radius: float, seed_value: int) -> ArrayMesh:
 		var sz := rng.randf_range(0.18, 0.5)
 		var c := Color(0.8, 0.88, 1.0).lerp(Color(1.0, 0.92, 0.7), rng.randf())
 		box(st, p, Vector3(sz, sz, sz), c)
+	return st.commit()
+
+
+# ปลาทะเลตัวเล็ก หัวชี้ +Z
+static func fish(col: Color) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0, 0.05), Vector3(0.18, 0.22, 0.5), col)
+	box(st, Vector3(0, -0.04, 0.12), Vector3(0.19, 0.12, 0.3), col.lightened(0.45))
+	box(st, Vector3(0, 0, 0.36), Vector3(0.14, 0.16, 0.14), col)
+	box(st, Vector3(0, 0, -0.34), Vector3(0.04, 0.2, 0.2), col.darkened(0.15))
+	box(st, Vector3(0, 0.15, 0.0), Vector3(0.03, 0.12, 0.2), col.darkened(0.15))
+	box(st, Vector3(0.07, 0.05, 0.4), Vector3(0.03, 0.04, 0.02), Color.WHITE)
+	box(st, Vector3(-0.07, 0.05, 0.4), Vector3(0.03, 0.04, 0.02), Color.WHITE)
+	return st.commit()
+
+
+# เมฆฉากหลังชั้นบรรยากาศ: ก้อนกล่องซ้อนกันรูปทรงสุ่มตามเมล็ดพันธุ์
+static func cloud(seed_v: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	for i in rng.randi_range(5, 9):
+		var w := rng.randf_range(2.5, 6.0)
+		var h := rng.randf_range(1.0, 2.4)
+		var d := rng.randf_range(2.0, 4.5)
+		var c := Vector3(rng.randf_range(-5.0, 5.0), rng.randf_range(0.0, 1.3), rng.randf_range(-2.5, 2.5))
+		var col := Color(1, 1, 1).lerp(Color("#d9e8f7"), rng.randf() * 0.4)
+		box(st, c, Vector3(w, h, d), col)
+		pyramid(st, Vector3(c.x, c.y + h * 0.5, c.z), w * 0.8, d * 0.8, h * 0.8, Color(1, 1, 1))
+	return st.commit()
+
+
+# เครื่องหมายอัปเกรด: ระดับ 2 = แผ่นฐานทอง + เสาทองมุมแปลง, ระดับ 3 = เสาสูงขึ้น + ยอดแหลมเรืองแสงสีฟ้า
+static func _upgrade_extras(st: SurfaceTool, level: int) -> void:
+	var gold := Color("#f2c14e")
+	var gold_d := Color("#c9962b")
+	box(st, Vector3(0, 0.012, 0), Vector3(1.0, 0.024, 1.0), gold_d)
+	var h := 0.26 if level == 2 else 0.42
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			box(st, Vector3(0.46 * sx, h * 0.5, 0.46 * sz), Vector3(0.07, h, 0.07), gold)
+			box(st, Vector3(0.46 * sx, h + 0.025, 0.46 * sz), Vector3(0.1, 0.05, 0.1), Color("#fff1b8"))
+	if level >= 3:
+		pyramid(st, Vector3(-0.46, h + 0.05, -0.46), 0.1, 0.1, 0.55, Color("#7fe8ff"))
+		pyramid(st, Vector3(0.46, h + 0.05, 0.46), 0.1, 0.1, 0.55, Color("#7fe8ff"))
+		box(st, Vector3(0, 0.03, 0.5), Vector3(0.5, 0.03, 0.04), Color("#fff1b8"))
+
+
+# เสาไฟที่ฝังแล้ว: เหลือแค่ฝาบ่อสายไฟเรียบกับพื้น (ไม่มีเสา)
+static func _buried_pole() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	cylinder(st, Vector3(0, 0, 0), 0.17, 0.025, Color("#4a4f58"), 10)
+	cylinder(st, Vector3(0, 0.025, 0), 0.12, 0.008, Color("#6b717c"), 10)
+	box(st, Vector3(0, 0.034, 0), Vector3(0.2, 0.006, 0.03), Color("#f2c14e"))
+	box(st, Vector3(0, 0.034, 0), Vector3(0.03, 0.006, 0.2), Color("#f2c14e"))
+	return st.commit()
+
+
+# เสา Fiber: variant bit1 = ติดเสาไฟที่ยังไม่ฝัง (เสริมกล่องต่อสายฟ้า + สายพาดส้ม) bit2 = ฮับ (ติดอาคารสื่อสาร) bit4 = มีเสาไฟฝังอยู่ช่องเดียวกัน
+# level 2 = ฝังใต้ดิน: ฝาบ่อสีฟ้าอมเขียว (ฮับเป็นบ่อใหญ่มีวงแหวน)
+static func _fiber_mesh(variant: int, level: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var on_pole := (variant & 1) != 0
+	var hub := (variant & 2) != 0
+	var offset := (variant & 4) != 0
+	var teal := Color("#27d3c4")
+	var org := Color("#ff9f1c")
+	if level >= 2:
+		var o := Vector3(0.3, 0, -0.3) if offset else Vector3.ZERO
+		if hub:
+			cylinder(st, o, 0.2, 0.03, Color("#3b4752"), 12)
+			cylinder(st, o + Vector3(0, 0.03, 0), 0.16, 0.012, teal, 12)
+			cylinder(st, o + Vector3(0, 0.042, 0), 0.12, 0.012, Color("#1f6f78"), 12)
+			box(st, o + Vector3(0, 0.056, 0), Vector3(0.22, 0.008, 0.035), teal)
+			box(st, o + Vector3(0, 0.056, 0), Vector3(0.035, 0.008, 0.22), teal)
+			box(st, o + Vector3(0, 0.062, 0), Vector3(0.05, 0.008, 0.05), org)
+		else:
+			cylinder(st, o, 0.1, 0.02, Color("#3e4a55"), 10)
+			cylinder(st, o + Vector3(0, 0.02, 0), 0.07, 0.008, Color("#56a9b3"), 10)
+			box(st, o + Vector3(0, 0.03, 0), Vector3(0.1, 0.006, 0.02), teal)
+		return st.commit()
+	if on_pole:   # เสริมบนเสาไฟเดิม: กล่องต่อสายสีฟ้า สายส้มพาดลงเสา คานล่างพร้อมปลอกส้ม
+		box(st, Vector3(0.06, 0.34, 0), Vector3(0.07, 0.13, 0.065), Color("#2f8cff"))
+		box(st, Vector3(0.06, 0.4, 0.034), Vector3(0.025, 0.025, 0.012), teal)
+		box(st, Vector3(-0.055, 0.31, 0), Vector3(0.018, 0.46, 0.018), org)
+		box(st, Vector3(0, 0.49, 0), Vector3(0.3, 0.025, 0.05), Color("#2c3442"))
+		box(st, Vector3(-0.13, 0.52, 0), Vector3(0.035, 0.05, 0.05), org)
+		box(st, Vector3(0.13, 0.52, 0), Vector3(0.035, 0.05, 0.05), org)
+		box(st, Vector3(0, 0.455, 0), Vector3(0.26, 0.01, 0.012), org)
+		return st.commit()
+	# เสา Fiber เดี่ยว: เสาสีเทาน้ำเงิน ไม่ใช่เสาไม้
+	cylinder(st, Vector3(0, 0, 0), 0.035, 0.6, Color("#4a5668"), 6)
+	box(st, Vector3(0, 0.56, 0), Vector3(0.3, 0.03, 0.05), Color("#2c3442"))
+	box(st, Vector3(-0.13, 0.6, 0), Vector3(0.035, 0.05, 0.05), org)
+	box(st, Vector3(0.13, 0.6, 0), Vector3(0.035, 0.05, 0.05), org)
+	box(st, Vector3(0.06, 0.34, 0), Vector3(0.07, 0.13, 0.065), Color("#2f8cff"))
+	box(st, Vector3(0.06, 0.4, 0.034), Vector3(0.025, 0.025, 0.012), teal)
+	box(st, Vector3(-0.055, 0.33, 0), Vector3(0.018, 0.5, 0.018), org)
 	return st.commit()

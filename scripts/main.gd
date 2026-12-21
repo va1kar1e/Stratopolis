@@ -20,12 +20,18 @@ var cables := []             # สายไฟ/ท่อ/ปล่องลิ�
 var layer := 1               # ชั้นที่กำลังดู/สร้าง: 0 ใต้ดิน, 1 พื้นดิน, 2 ฟ้า
 var layer_roots := []
 var tool_btns := {}
-var ground_mi := [null, null, null, null, null]
-var terrain_mi := [null, null, null, null, null]
+var ground_mi := [null, null, null, null, null, null]
+var dome_shell_mi: MeshInstance3D   # โดมกระจกทรงกลมกลางแมพดวงจันทร์ (เห็นเมื่อซูมออก)
+var dome_wall_mi: MeshInstance3D    # กำแพงขอบโดม (เห็นทุกระยะ)
+var terrain_mi := [null, null, null, null, null, null]
 var space_deco: Node3D            # ดาวเคราะห์โลกและดวงดาว (เห็นเฉพาะตอนดูชั้นอวกาศ)
+var earth_mi: MeshInstance3D
+var fish_list: Array = []
+var cloud_list: Array = []
 var cat_btns := {}
 var env: Environment
 var sun: DirectionalLight3D
+var glass_mat: BendMat
 var window_on: BendMat
 var window_off: BendMat
 var plain_vc: StandardMaterial3D    # วัสดุไม่โค้ง (ดาวเคราะห์ ดวงดาว รูปย่อปุ่ม)
@@ -76,7 +82,7 @@ func _ready() -> void:
 
 	cam = Camera3D.new()
 	cam.fov = 45.0
-	cam.far = 320.0
+	cam.far = 700.0
 	add_child(cam)
 	_update_cam()
 
@@ -95,11 +101,12 @@ func _ready() -> void:
 	# ฉากอวกาศ: โลกอยู่ใต้สถานี + ดวงดาวรอบด้าน
 	space_deco = Node3D.new()
 	add_child(space_deco)
-	var earth := _mi()
-	earth.mesh = LP.planet(90.0, 11)
-	earth.material_override = plain_vc
-	earth.position = Vector3(City.N * 0.5, Defs.LAYER_Y[4] - 112.0, City.N * 0.5)
-	space_deco.add_child(earth)
+	# โลกลอยบนท้องฟ้าดำเหนือขอบฟ้าดวงจันทร์ (ตำแหน่งตามกล้องใน _update_cam เห็นเมื่อซูมออก)
+	earth_mi = _mi()
+	earth_mi.mesh = LP.planet(90.0, 11)
+	earth_mi.material_override = plain_vc
+	earth_mi.scale = Vector3.ONE * 0.36
+	space_deco.add_child(earth_mi)
 	var star_mat := StandardMaterial3D.new()
 	star_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	star_mat.vertex_color_use_as_albedo = true
@@ -123,6 +130,7 @@ func _ready() -> void:
 	for k in wc:
 		warn_mats[k] = BendMat.make(false, true, false, false, wc[k])
 
+	glass_mat = BendMat.make(true, false, true, true, Color.WHITE)
 	window_on = BendMat.make(false, false, false, false, Color(0.75, 0.85, 0.95))
 	window_on.emission = Color(1.0, 0.85, 0.5)
 	window_on.emission_energy_multiplier = 0.0
@@ -135,6 +143,7 @@ func _ready() -> void:
 	_refresh()
 	_rebuild_world()
 	_update_daynight()
+	_migrate_legacy_saves()
 	_build_menu()
 	_make_thumbs()
 	get_viewport().size_changed.connect(_on_view_resized)
@@ -187,6 +196,11 @@ func _update_daynight() -> void:
 		env.ambient_light_color = Color("#9a8a78")
 		env.ambient_light_energy = 0.85
 		sun.light_energy = 0.3
+	if layer == 3:
+		env.background_color = Color("#06243f")
+		env.ambient_light_color = Color("#6fb2e0")
+		env.ambient_light_energy = 0.95
+		sun.light_energy = 0.55
 	if layer == 4:
 		env.background_color = Color("#03040a")
 		env.ambient_light_color = Color("#8a9acb")
@@ -202,42 +216,149 @@ func _update_daynight() -> void:
 
 
 # ---------------------------------------------------------------- เซฟ/โหลด
-const SAVE_NORMAL := "user://save.json"
-const SAVE_SANDBOX := "user://save_sandbox.json"
+const SLOTS := 5
+const LEGACY_NORMAL := "save.json"        # เซฟรุ่นเก่า (ก่อนมี 5 ช่อง) ย้ายเข้าช่องให้อัตโนมัติครั้งเดียว
+const LEGACY_SANDBOX := "save_sandbox.json"
+const MIGRATED_FLAG := "slots_migrated"
+var save_dir := "user://"   # โฟลเดอร์เก็บเซฟ (ทดสอบอัตโนมัติจะชี้ไปโฟลเดอร์ชั่วคราว)
 var autosave_t := 0.0
+var current_slot := 0     # ช่องเซฟที่กำลังเล่น (0 = ยังไม่ได้เลือก/ฉากหลังเมนู)
 
 
-func _save_path(sb: bool) -> String:
-	return SAVE_SANDBOX if sb else SAVE_NORMAL
+func _slot_path(n: int) -> String:
+	return save_dir + "slot%d.json" % n
+
+
+func _slot_meta_path(n: int) -> String:
+	return save_dir + "slot%d.meta.json" % n
+
+
+func _slot_exists(n: int) -> bool:
+	return FileAccess.file_exists(_slot_path(n)) or FileAccess.file_exists(_slot_path(n) + ".bak")
+
+
+# เขียนแบบปลอดภัย: เขียนไฟล์ชั่วคราวก่อน แล้วค่อยสลับ เก็บของเดิมไว้เป็น .bak เผื่อไฟล์เสียหาย
+func _write_slot(n: int, d: Dictionary) -> bool:
+	var path := _slot_path(n)
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(d))
+	f.close()
+	var chk := FileAccess.open(tmp, FileAccess.READ)
+	if chk == null or chk.get_length() < 10:
+		return false
+	chk.close()
+	var da := DirAccess.open(save_dir)
+	if da == null:
+		return false
+	var name_f := path.get_file()
+	if da.file_exists(name_f):
+		if da.file_exists(name_f + ".bak"):
+			da.remove(name_f + ".bak")
+		da.rename(name_f, name_f + ".bak")
+	if da.rename(name_f + ".tmp", name_f) != OK:
+		return false
+	_write_meta(n, d)
+	return true
+
+
+func _write_meta(n: int, d: Dictionary) -> void:
+	var tm := Time.get_datetime_dict_from_system()
+	var pop := int(d.get("peak_pop", 0))
+	var m := {"sandbox": bool(d.get("sandbox", false)), "pop": int(d.get("pop_now", pop)), "peak": pop,
+			"money": int(d.get("money", 0)), "ver": int(d.get("version", 1)),
+			"saved": "%02d/%02d %02d:%02d" % [tm["day"], tm["month"], tm["hour"], tm["minute"]]}
+	var f := FileAccess.open(_slot_meta_path(n), FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(m))
+		f.close()
+
+
+func _read_slot_dict(n: int):
+	for path in [_slot_path(n), _slot_path(n) + ".bak"]:
+		if not FileAccess.file_exists(path):
+			continue
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			continue
+		var data = JSON.parse_string(f.get_as_text())
+		f.close()
+		if typeof(data) == TYPE_DICTIONARY:
+			return data
+	return null
+
+
+# ข้อมูลสรุปของช่อง (ไม่ต้องอ่านไฟล์เซฟใหญ่ทุกครั้ง); ไม่มีไฟล์สรุปก็สร้างจากเซฟครั้งเดียว
+func _slot_meta(n: int) -> Dictionary:
+	if not _slot_exists(n):
+		return {}
+	if FileAccess.file_exists(_slot_meta_path(n)):
+		var f := FileAccess.open(_slot_meta_path(n), FileAccess.READ)
+		if f != null:
+			var m = JSON.parse_string(f.get_as_text())
+			f.close()
+			if typeof(m) == TYPE_DICTIONARY:
+				return m
+	var d = _read_slot_dict(n)
+	if d == null:
+		return {"broken": true}
+	_write_meta(n, d)
+	return _slot_meta(n)
+
+
+func _migrate_legacy_saves() -> void:
+	if FileAccess.file_exists(save_dir + MIGRATED_FLAG):
+		return
+	var da := DirAccess.open(save_dir)
+	if da == null:
+		return
+	for lp in [LEGACY_NORMAL, LEGACY_SANDBOX]:
+		if not FileAccess.file_exists(save_dir + lp):
+			continue
+		var f := FileAccess.open(save_dir + lp, FileAccess.READ)
+		if f == null:
+			continue
+		var txt := f.get_as_text()
+		f.close()
+		var data = JSON.parse_string(txt)
+		if typeof(data) != TYPE_DICTIONARY:
+			continue
+		for n in range(1, SLOTS + 1):
+			if not _slot_exists(n):
+				var w := FileAccess.open(_slot_path(n), FileAccess.WRITE)
+				if w != null:
+					w.store_string(txt)
+					w.close()
+					_write_meta(n, data)
+				break
+	var fl := FileAccess.open(save_dir + MIGRATED_FLAG, FileAccess.WRITE)
+	if fl != null:
+		fl.store_string("1")
+		fl.close()
 
 
 func _save_game(quiet: bool = false) -> void:
-	if in_menu:
+	if in_menu or current_slot < 1:
 		return   # เมืองฉากหลังของเมนูต้องไม่ทับเซฟ
-	var f := FileAccess.open(_save_path(city.sandbox), FileAccess.WRITE)
-	if f == null:
-		_toast("เซฟไม่สำเร็จ")
-		return
 	var d := city.to_dict()
 	d["day_t"] = day_t
 	d["disasters_on"] = disasters_on
 	d["weird_on"] = weird_on
-	f.store_string(JSON.stringify(d))
-	f.close()
+	d["pop_now"] = int(city.stats.get("pop", 0))
+	if not _write_slot(current_slot, d):
+		_toast("เซฟไม่สำเร็จ")
+		return
 	if not quiet:
-		_toast("บันทึกเกมแล้ว")
+		_toast("บันทึกลงช่อง %d แล้ว" % current_slot)
 
 
-func _load_game(sb: bool = false) -> bool:
-	if not FileAccess.file_exists(_save_path(sb)):
+func _load_game(n: int) -> bool:
+	var data = _read_slot_dict(n)
+	if data == null or not city.from_dict(data):
 		return false
-	var f := FileAccess.open(_save_path(sb), FileAccess.READ)
-	if f == null:
-		return false
-	var data = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(data) != TYPE_DICTIONARY or not city.from_dict(data):
-		return false
+	current_slot = n
 	day_t = clampf(float(data.get("day_t", 0.4)), 0.0, 1.0)
 	disasters_on = bool(data.get("disasters_on", not city.sandbox))
 	_sync_disaster_btn()
@@ -248,7 +369,7 @@ func _load_game(sb: bool = false) -> bool:
 			_spawn(city.type[i], i)
 	city.tick()
 	_refresh()
-	_toast("โหลดเกมที่บันทึกไว้แล้ว")
+	_toast(city.migration_note if city.migration_note != "" else "โหลดช่อง %d แล้ว" % n)
 	return true
 
 
@@ -262,6 +383,8 @@ func _new_game(sb: bool = false) -> void:
 	for i in nodes:
 		nodes[i].queue_free()
 	nodes.clear()
+	_clear_fiber_nodes()
+	_clear_sub_nodes()
 	_clear_movers()
 	_clear_hazards()
 	pending = {}
@@ -277,7 +400,7 @@ func _new_game(sb: bool = false) -> void:
 	city.tick()
 	_rebuild_world()
 	_refresh()
-	_toast("Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ (เปิดเองได้ที่ปุ่มมุมบน)" if sb else "เริ่มเมืองใหม่ เงินเริ่มต้น $%d" % int(city.money))
+	_toast("Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ (เปิดเองได้ที่ปุ่มมุมบน)  ·  ทำตามบทสอนมุมขวาบนได้" if sb else "เริ่มเมืองใหม่ เงินเริ่มต้น $%d  ·  ทำตามบทสอนที่กล่องมุมขวาบน (แตะเพื่อดูทั้งหมด)" % int(city.money))
 
 
 # ---------------------------------------------------------------- เหตุการณ์แปลกประหลาด (ดีและร้าย)
@@ -376,9 +499,9 @@ func _view_anchor() -> Array:
 	var right := Vector3(b.x.x, 0, b.x.z).normalized()
 	var fwd := Vector3(-b.z.x, 0, -b.z.z).normalized()
 	var base := Vector3(24.0, 0.0, 24.0)
-	if layer == 1 or layer == 2 or layer == 4:
+	if layer == 1 or layer == 2 or layer == 4 or layer == 5:
 		base = Vector3(focus.x - _layer_off(layer), 0.0, focus.z)
-	return [base, right, fwd, 8.0 if layer == 2 else (26.0 if layer == 4 else 0.0)]
+	return [base, right, fwd, 0.0 if layer == 2 else (26.0 if layer == 4 else (Defs.LAYER_Y[5] if layer == 5 else 0.0))]
 
 
 func _begin_weird(plan: Dictionary) -> void:
@@ -616,19 +739,15 @@ func _update_fx(delta: float) -> void:
 
 # ชั้นใต้ดินกับใต้น้ำแสดงพร้อมกัน: ช่องไหนอยู่ใต้ผืนน้ำเป็นชั้นใต้น้ำ นอกนั้นเป็นชั้นใต้ดิน
 func _eff_layer(c: Vector2i) -> int:
-	if (layer == 0 or layer == 3) and city.inb(c.x, c.y):
-		return 3 if city.terrain[city.idx(c.x, c.y, 1)] == Defs.T_WATER else 0
 	return layer
 
 
 func _price_layer(t: int) -> int:
-	if layer == 0 or layer == 3:
-		return 0 if Defs.LAYER_ALLOWED[0].has(t) else 3
 	return layer
 
 
 func _repair_layers() -> Array:
-	return [0, 3] if (layer == 0 or layer == 3) else [layer]
+	return [layer]
 
 
 # อวกาศ: ทางเดินเป็นท่อแคปซูลปิด (ชั้นฟ้าเป็นทางเดินลอยฟ้ามีราวกันตก)
@@ -910,33 +1029,62 @@ var quest_list: VBoxContainer
 var quest_title: Label
 var tracker_panel: PanelContainer
 var tracker_label: Label
+var tracker_hint: Label
 
 
 func _drain_quests() -> void:
+	if not city.unlock_events.is_empty():
+		var ue: Array = city.unlock_events.duplicate()
+		city.unlock_events.clear()
+		city.quest_events.append_array(ue)
+		_update_locks()
 	if city.quest_events.is_empty():
 		return
 	var evs: Array = city.quest_events.duplicate()
 	city.quest_events.clear()
 	var txt := "\n".join(evs.slice(0, 3))
 	if evs.size() > 3:
-		txt += "\nและอีก %d เควสต์" % (evs.size() - 3)
+		txt += "\nและอีก %d รายการ" % (evs.size() - 3)
 	_play("place", 1.6)
 	_toast(txt)
 
 
+var layer_btns := {}
+
+
 func _update_locks() -> void:
+	for lk in layer_btns:
+		var lbtn: Button = layer_btns[lk]
+		var zl: bool = not city.is_zone_unlocked(lk)
+		lbtn.modulate = Color(1, 1, 1, 0.5) if zl else Color.WHITE
+		if lbtn.has_meta("lock"):
+			(lbtn.get_meta("lock") as Control).visible = zl
+		if zl:
+			lbtn.text = LAYER_BTN_NAMES[lk]
+		elif lk == 0:
+			lbtn.text = "ใต้ดิน"
+		else:
+			lbtn.text = LAYER_BTN_NAMES[lk]
 	var sk := int(city.stats.get("skill", 0.0))
 	for t in tool_btns:
 		if not Defs.INFO.has(t):
 			continue
 		var b: Button = tool_btns[t]
 		var need := int(Defs.INFO[t].get("skill", 0))
-		var locked := need > 0 and not city.sandbox and sk < need
+		var ach_locked := not city.is_unlocked(t)
+		var locked := ach_locked or (need > 0 and not city.sandbox and sk < need)
 		b.modulate = Color(1, 1, 1, 0.5) if locked else Color.WHITE
-		if locked:
-			_set_tool_text(b, str(Defs.INFO[t]["name"]), "ทักษะ %d" % need)
+		var nm := str(Defs.INFO[t]["name"])
+		if ach_locked:
+			var uc: Dictionary = Defs.UNLOCKS.get(t, {})
+			if uc.has("pop"):
+				_set_tool_lock(b, nm, "pop", str(int(uc["pop"])))
+			else:
+				_set_tool_lock(b, nm, "quest", "")
+		elif locked:
+			_set_tool_lock(b, nm, "skill", str(need))
 		else:
-			_set_tool_text(b, str(Defs.INFO[t]["name"]), "$%d" % int(round(city.cost_at(t, _price_layer(t)))))
+			_set_tool_lock(b, nm, "", "$%d" % int(round(city.cost_at(t, _price_layer(t)))))
 
 
 func _quest_progress_text(q: Dictionary) -> String:
@@ -953,7 +1101,10 @@ func _update_tracker() -> void:
 	else:
 		var qc := city.quest_counts()
 		var q: Dictionary = nxt[0]
-		tracker_label.text = "%s %s\nสำเร็จ %d/%d ข้อ" % [q["name"], _quest_progress_text(q), qc.x, qc.y]
+		var guide: bool = q.get("guide", false)
+		tracker_label.text = "%s%s  %s\nสำเร็จ %d/%d ข้อ" % ["บทสอน: " if guide else "", q["name"], _quest_progress_text(q), qc.x, qc.y]
+		tracker_hint.text = ("วิธีทำ: " + str(q["hint"])) if guide else ""
+		tracker_hint.visible = guide
 
 
 var quest_filter := -1
@@ -1040,7 +1191,7 @@ func _fill_quests() -> void:
 	var qc := city.quest_counts()
 	quest_title.text = "เควสต์และเป้าหมาย  สำเร็จ %d/%d" % [qc.x, qc.y]
 	var shown := 0
-	for cat in Defs.QUEST_CATS.size():
+	for cat in [Defs.CAT_GUIDE, 0, 1, 2, 3, 4, 5, 6]:   # บทสอนขึ้นก่อน
 		if quest_filter >= 0 and quest_filter != cat:
 			continue
 		var head: Label = null
@@ -1054,12 +1205,13 @@ func _fill_quests() -> void:
 				done_list.append(q)
 			else:
 				open_list.append(q)
-		open_list.sort_custom(func(x, y):
-			var rx: float = city.quest_ratio(x)
-			var ry: float = city.quest_ratio(y)
-			if absf(rx - ry) > 0.0001:
-				return rx > ry
-			return float(x["t"]) < float(y["t"]))
+		if cat != Defs.CAT_GUIDE:   # บทสอนเรียงตามลำดับในรายการ
+			open_list.sort_custom(func(x, y):
+				var rx: float = city.quest_ratio(x)
+				var ry: float = city.quest_ratio(y)
+				if absf(rx - ry) > 0.0001:
+					return rx > ry
+				return float(x["t"]) < float(y["t"]))
 		var rows := open_list
 		if not quest_hide_done:
 			rows = open_list + done_list
@@ -1082,6 +1234,8 @@ func _fill_quests() -> void:
 				l.add_theme_color_override("font_color", Color(0.55, 0.9, 0.6))
 			else:
 				l.text = "○ %s  %s  [%s]  (%s)" % [q["name"], q["desc"], _quest_progress_text(q), reward]
+				if q.get("guide", false):
+					l.text += "\n      วิธีทำ: " + str(q["hint"])
 			quest_list.add_child(l)
 			shown += 1
 	if shown == 0:
@@ -1113,6 +1267,7 @@ var menu_from_game := false
 var menu_root: Control
 var menu_buttons := {}
 var menu_info: Label
+var slot_box: VBoxContainer
 var menu_confirm := ""
 var menu_confirm_t := 0.0
 
@@ -1130,15 +1285,14 @@ func _build_menu() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_root.add_child(shade)
+	var cc := CenterContainer.new()   # จัดกลางจอเสมอ แม้เนื้อหากว้าง/สูงกว่าที่คาด
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_root.add_child(cc)
 	var box := VBoxContainer.new()
-	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	box.custom_minimum_size = Vector2(620, 0)
-	box.offset_left = -310.0
-	box.offset_right = 310.0
-	box.offset_top = -330.0
-	box.offset_bottom = 330.0
-	box.add_theme_constant_override("separation", 12)
-	menu_root.add_child(box)
+	box.add_theme_constant_override("separation", 8)
+	cc.add_child(box)
 	var title := Label.new()
 	title.text = "STRATOPOLIS"
 	title.add_theme_font_size_override("font_size", 64)
@@ -1146,46 +1300,74 @@ func _build_menu() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var sub := Label.new()
-	sub.text = "นครห้าชั้น"
+	sub.text = "นครหกชั้น"
 	sub.add_theme_font_size_override("font_size", 38)
 	sub.add_theme_color_override("font_color", Color("#ffe9b8"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 	var tag := Label.new()
-	tag.text = "อวกาศ / ฟ้า / พื้นดิน / ใต้ดิน / ใต้น้ำ  บนโลกใบเดียว"
-	tag.add_theme_font_size_override("font_size", 26)
+	tag.text = "ดวงจันทร์ / บรรยากาศ / พื้นดิน / พื้นน้ำ / ใต้ดิน / ใต้น้ำ  บนโลกใบเดียว"
+	tag.add_theme_font_size_override("font_size", 22)
 	tag.add_theme_color_override("font_color", Color(0.85, 0.9, 1.0))
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tag.custom_minimum_size = Vector2(620, 0)
 	box.add_child(tag)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 10)
 	box.add_child(gap)
-	for def in [["back", "กลับเข้าเกม"], ["cont_n", "เล่นต่อ: เมืองปกติ"], ["cont_s", "เล่นต่อ: Sandbox"], ["new_n", "เมืองใหม่: โหมดปกติ"], ["new_s", "เมืองใหม่: Sandbox อิสระ"]]:
-		var b := _big_button(def[1], Vector2(620, 86), 34)
-		b.pressed.connect(_menu_press.bind(def[0]))
-		box.add_child(b)
-		menu_buttons[def[0]] = b
+	var bb := _big_button("กลับเข้าเกม", Vector2(620, 62), 30)
+	bb.pressed.connect(_menu_press.bind("back"))
+	box.add_child(bb)
+	menu_buttons["back"] = bb
+	slot_box = VBoxContainer.new()
+	slot_box.add_theme_constant_override("separation", 8)
+	box.add_child(slot_box)
 	menu_info = Label.new()
-	menu_info.add_theme_font_size_override("font_size", 22)
+	menu_info.add_theme_font_size_override("font_size", 20)
 	menu_info.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
 	menu_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_info.custom_minimum_size = Vector2(620, 0)
-	menu_info.text = "โหมดปกติ: เงินเริ่มต้น $5000 มีภัยพิบัติและประกัน\nSandbox อิสระ: เงินไม่จำกัด สร้างได้เต็มที่ ไม่มีภัยพิบัติ (เปิดเองได้)"
+	menu_info.text = "ปกติ: เงินเริ่ม $5000 มีภัยพิบัติและประกัน  ·  Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ"
 	box.add_child(menu_info)
 	_menu_refresh()
 
 
 func _menu_refresh() -> void:
-	var has_n := FileAccess.file_exists(SAVE_NORMAL)
-	var has_s := FileAccess.file_exists(SAVE_SANDBOX)
 	menu_buttons["back"].visible = menu_from_game
-	menu_buttons["cont_n"].disabled = not has_n
-	menu_buttons["cont_s"].disabled = not has_s
-	menu_buttons["cont_n"].text = "เล่นต่อ: เมืองปกติ" if has_n else "เล่นต่อ: เมืองปกติ (ไม่มีเซฟ)"
-	menu_buttons["cont_s"].text = "เล่นต่อ: Sandbox" if has_s else "เล่นต่อ: Sandbox (ไม่มีเซฟ)"
-	menu_buttons["new_n"].text = "แตะอีกครั้ง: ทับเซฟปกติเดิม" if menu_confirm == "new_n" else "เมืองใหม่: โหมดปกติ"
-	menu_buttons["new_s"].text = "แตะอีกครั้ง: ทับเซฟ Sandbox เดิม" if menu_confirm == "new_s" else "เมืองใหม่: Sandbox อิสระ"
+	for c in slot_box.get_children():
+		slot_box.remove_child(c)
+		c.free()
+	for n in range(1, SLOTS + 1):
+		var meta := _slot_meta(n)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		slot_box.add_child(row)
+		if meta.is_empty():
+			var lb := _big_button("ช่อง %d  ว่าง" % n, Vector2(300, 62), 26)
+			lb.disabled = true
+			row.add_child(lb)
+			var bn := _big_button("ปกติ", Vector2(150, 62), 26)
+			bn.pressed.connect(_menu_press.bind("new_n:%d" % n))
+			row.add_child(bn)
+			var bs := _big_button("Sandbox", Vector2(150, 62), 24)
+			bs.pressed.connect(_menu_press.bind("new_s:%d" % n))
+			row.add_child(bs)
+			continue
+		var main_b: Button
+		if meta.has("broken"):
+			main_b = _big_button("ช่อง %d  ไฟล์เสียหาย (ลบเพื่อใช้ช่องนี้ใหม่)" % n, Vector2(522, 62), 21)
+			main_b.disabled = true
+		else:
+			var mark := "▶ " if (menu_from_game and n == current_slot) else ""
+			main_b = _big_button("%sช่อง %d · %s · %s\nประชากร %d · เงิน $%s" % [mark, n, "Sandbox" if bool(meta.get("sandbox", false)) else "ปกติ", str(meta.get("saved", "")), int(meta.get("pop", 0)), "ไม่จำกัด" if bool(meta.get("sandbox", false)) else str(int(meta.get("money", 0)))], Vector2(522, 62), 21)
+			main_b.pressed.connect(_menu_press.bind("load:%d" % n))
+		main_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(main_b)
+		var db := _big_button("แน่ใจ?" if menu_confirm == "del:%d" % n else "ลบ", Vector2(90, 62), 22)
+		db.pressed.connect(_menu_press.bind("del:%d" % n))
+		row.add_child(db)
 
 
 func _open_menu() -> void:
@@ -1209,38 +1391,54 @@ func _close_menu() -> void:
 
 func _menu_press(which: String) -> void:
 	_play("click")
-	match which:
-		"back":
-			_close_menu()
-		"cont_n", "cont_s":
-			var sb := which == "cont_s"
+	if which == "back":
+		_close_menu()
+		return
+	var parts := which.split(":")
+	var kind: String = parts[0]
+	var n := int(parts[1]) if parts.size() > 1 else 0
+	match kind:
+		"load":
 			_reset_scene()
 			city = City.new()
-			if _load_game(sb):
+			if _load_game(n):
 				_rebuild_world()
 				_close_menu()
-				_toast("Sandbox: เงินไม่จำกัด" if sb else "โหลดเมืองปกติแล้ว")
 			else:
-				_new_game(sb)
-				_close_menu()
+				current_slot = 0
+				_new_game(true)   # โหลดไม่ได้: กลับไปเมืองฉากหลัง ไม่แตะไฟล์เซฟ
+				_toast("โหลดช่อง %d ไม่สำเร็จ (ไฟล์เสียหาย)" % n)
+				_menu_refresh()
 		"new_n", "new_s":
-			var sb2 := which == "new_s"
-			var exists := FileAccess.file_exists(SAVE_SANDBOX if sb2 else SAVE_NORMAL)
-			if exists and menu_confirm != which:
+			_new_game(kind == "new_s")
+			current_slot = n
+			_close_menu()
+			_save_game(true)
+		"del":
+			if menu_from_game and n == current_slot:
+				_toast("ช่องที่กำลังเล่นอยู่ลบไม่ได้ (เปิดช่องอื่นหรือกลับหน้าแรกก่อน)")
+				return
+			if menu_confirm != which:
 				menu_confirm = which
 				menu_confirm_t = 3.0
 				_menu_refresh()
 				return
 			menu_confirm = ""
-			_new_game(sb2)
-			_close_menu()
-			_save_game(true)
+			var da := DirAccess.open(save_dir)
+			if da != null:
+				for suffix in [".json", ".json.bak", ".json.tmp", ".meta.json"]:
+					var fn := "slot%d%s" % [n, suffix]
+					if da.file_exists(fn):
+						da.remove(fn)
+			_menu_refresh()
 
 
 func _reset_scene() -> void:
 	for i in nodes:
 		nodes[i].queue_free()
 	nodes.clear()
+	_clear_fiber_nodes()
+	_clear_sub_nodes()
 	_clear_movers()
 	_clear_hazards()
 	pending = {}
@@ -1251,18 +1449,130 @@ func _layer_slice(k: int) -> PackedByteArray:
 	return city.terrain.slice(k * City.NN, (k + 1) * City.NN)
 
 
+func _build_dome() -> void:
+	if dome_shell_mi != null:
+		return
+	dome_shell_mi = _mi()
+	dome_shell_mi.mesh = LP.dome_shell(Defs.DOME_C, Defs.DOME_C, float(Defs.DOME_R), 15.0)
+	dome_shell_mi.set_surface_override_material(0, mat_vc)
+	dome_shell_mi.set_surface_override_material(1, glass_mat)
+	dome_shell_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dome_shell_mi.position.y = Defs.LAYER_Y[4]
+	layer_roots[4].add_child(dome_shell_mi)
+	dome_wall_mi = _mi()
+	dome_wall_mi.mesh = LP.dome_wall(Defs.DOME_C, Defs.DOME_C, float(Defs.DOME_R))
+	dome_wall_mi.set_surface_override_material(0, mat_vc)
+	dome_wall_mi.set_surface_override_material(1, glass_mat)
+	dome_wall_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dome_wall_mi.position.y = Defs.LAYER_Y[4]
+	layer_roots[4].add_child(dome_wall_mi)
+
+
 func _rebuild_world() -> void:
+	_build_dome()
 	for k in Defs.LAYERS:
 		if ground_mi[k] != null:
 			(ground_mi[k] as Node).queue_free()
 		var g := _mi()
 		g.mesh = LP.ground(City.N, k, _layer_slice(k))
-		g.material_override = mat_vc
+		g.material_override = glass_mat if k == 5 else mat_vc
+		if k == 5:
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.position.y = Defs.LAYER_Y[k]
 		layer_roots[k].add_child(g)
 		ground_mi[k] = g
 		_rebuild_terrain(k)
 	city.terrain_dirty = false
+	_build_fish()
+	_build_clouds()
+
+
+func _build_fish() -> void:
+	for f in fish_list:
+		(f["n"] as Node).queue_free()
+	fish_list.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 991
+	var schools := []
+	for z in City.N:
+		for x in City.N:
+			if city.terrain[city.idx(x, z, 3)] == Defs.T_SCHOOL:
+				schools.append(Vector2(x + 0.5, z + 0.5))
+	for i in 70:
+		var home := Vector2(rng.randf_range(4.0, City.N - 4.0), rng.randf_range(4.0, City.N - 4.0))
+		if schools.size() > 0 and rng.randf() < 0.75:
+			home = schools[rng.randi() % schools.size()]
+		var key := "fish" + str(i % 6)
+		if not mesh_cache.has(key):
+			mesh_cache[key] = LP.fish(Color.from_hsv(rng.randf_range(0.0, 0.12) if i % 3 == 0 else rng.randf_range(0.5, 0.62), 0.6, 0.95))
+		var mi := _mi()
+		mi.mesh = mesh_cache[key]
+		mi.material_override = mat_vc
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3.ONE * rng.randf_range(0.8, 1.5)
+		layer_roots[3].add_child(mi)
+		var y: float = Defs.LAYER_Y[3] + rng.randf_range(0.5, 3.5)
+		mi.position = Vector3(home.x, y, home.y)
+		fish_list.append({"n": mi, "home": home, "tgt": home, "y": y, "sp": rng.randf_range(1.2, 3.2), "ph": rng.randf() * TAU})
+
+
+func _update_fish(delta: float) -> void:
+	if layer != 3 or fish_list.is_empty():
+		return
+	for f in fish_list:
+		var n: MeshInstance3D = f["n"]
+		var p := Vector2(n.position.x, n.position.z)
+		var tg: Vector2 = f["tgt"]
+		if p.distance_to(tg) < 0.6:
+			var h: Vector2 = f["home"]
+			f["tgt"] = (h + Vector2(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0))).clamp(Vector2(1, 1), Vector2(City.N - 1, City.N - 1))
+			tg = f["tgt"]
+		var dir := (tg - p).normalized()
+		var step: float = float(f["sp"]) * delta
+		n.position.x += dir.x * step
+		n.position.z += dir.y * step
+		f["ph"] = float(f["ph"]) + delta * 5.0
+		n.position.y = float(f["y"]) + sin(float(f["ph"]) * 0.4) * 0.25
+		n.rotation.y = lerp_angle(n.rotation.y, atan2(dir.x, dir.y), minf(1.0, delta * 4.0))
+		n.rotation.z = sin(float(f["ph"])) * 0.12
+
+
+# เมฆฉากหลังชั้นบรรยากาศ: ลอยใต้และรอบๆ ตาราง ไม่ใช่ช่องสร้างได้ ไม่บังการวางอาคาร
+func _build_clouds() -> void:
+	for c in cloud_list:
+		(c["n"] as Node).queue_free()
+	cloud_list.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = randi()
+	for i in 42:
+		var key := "cloud" + str(i % 9)
+		if not mesh_cache.has(key):
+			mesh_cache[key] = LP.cloud(300 + i % 9)
+		var mi := _mi()
+		mi.mesh = mesh_cache[key]
+		mi.material_override = mat_vc
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3.ONE * rng.randf_range(0.8, 2.0)
+		mi.rotation.y = rng.randf() * TAU
+		var below := rng.randf() < 0.8
+		var y: float = Defs.LAYER_Y[5] + (rng.randf_range(-13.0, -3.0) if below else rng.randf_range(1.0, 7.0))
+		var x := rng.randf_range(-45.0, City.N + 45.0)
+		var z := rng.randf_range(-45.0, City.N + 45.0)
+		if not below and x > -6.0 and x < City.N + 6.0 and z > -6.0 and z < City.N + 6.0:
+			x = -rng.randf_range(10.0, 40.0)     # เมฆระดับเดียวกับกริดอยู่นอกขอบแมพเท่านั้น
+		layer_roots[5].add_child(mi)
+		mi.position = Vector3(x, y, z)
+		cloud_list.append({"n": mi, "sp": rng.randf_range(0.3, 1.2)})
+
+
+func _update_clouds(delta: float) -> void:
+	if layer != 5:
+		return
+	for c in cloud_list:
+		var n: MeshInstance3D = c["n"]
+		n.position.x += float(c["sp"]) * delta
+		if n.position.x > City.N + 55.0:
+			n.position.x = -55.0
 
 
 func _rebuild_terrain(k: int) -> void:
@@ -1275,7 +1585,9 @@ func _rebuild_terrain(k: int) -> void:
 		return
 	var mi := _mi()
 	mi.mesh = mesh
-	mi.material_override = mat_vc
+	mi.material_override = glass_mat if k == 5 else mat_vc
+	if k == 5:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position.y = Defs.LAYER_Y[k]
 	if mesh.get_surface_count() > 1:
 		mi.set_surface_override_material(1, window_on)   # ผลึกแร่เรืองแสง
@@ -1344,12 +1656,12 @@ func _clear_movers() -> void:
 func _mv_ok(kind: String, i: int) -> bool:
 	var t := city.type[i]
 	if kind == "train":
-		return t == Defs.TRACK or t == Defs.STATION
+		return city.rail[i] == 1 or t == Defs.STATION
 	if kind == "maglev":
-		return t == Defs.MTRACK or t == Defs.MSTATION
+		return city.rail[i] == 2 or t == Defs.MSTATION
 	if kind == "pod" or kind == "hauler":
-		return Defs.is_road(t) and _enclosed(city.lk(i))   # ยานบนสถานีอวกาศวิ่งเฉพาะทางเดินในอวกาศ
-	return Defs.is_road(t) and not _enclosed(city.lk(i))
+		return (Defs.is_road(t) or (t == Defs.LIFT and city.lv(i) >= 2)) and _enclosed(city.lk(i))   # ยานบนสถานีอวกาศวิ่งเฉพาะทางเดินในอวกาศ
+	return (Defs.is_road(t) or (t == Defs.LIFT and city.lv(i) >= 2)) and not _enclosed(city.lk(i))   # รถ/รถบัส/รถบรรทุกใช้ลิฟต์ระดับ 2+ ข้ามชั้นได้
 
 
 func _mv_nbrs(kind: String, i: int) -> Array:
@@ -1381,14 +1693,19 @@ func _sync_movers() -> void:
 			space_pop += 1
 		elif (t == Defs.ASTEROIDMINE or t == Defs.LAUNCHPAD) and city.active[i]:
 			space_work += 1
-		elif t == Defs.TRACK or t == Defs.STATION:
+		elif t == Defs.STATION:
 			tracks.append(i)
-			if t == Defs.STATION:
-				stations += 1
-		elif t == Defs.MTRACK or t == Defs.MSTATION:
+			stations += 1
+		elif t == Defs.MSTATION:
 			mtracks.append(i)
-			if t == Defs.MSTATION:
-				mstations += 1
+			mstations += 1
+	for sk in snodes:
+		var rci: int = sk >> 1
+		if (sk & 1) == 1:
+			if city.rail[rci] == 1:
+				tracks.append(rci)
+			elif city.rail[rci] == 2:
+				mtracks.append(rci)
 	var pop: int = city.stats.get("pop", 0)
 	var want := {"car": 0, "bus": 0, "truck": 0, "train": 0, "maglev": 0, "pod": 0, "hauler": 0}
 	if not sroads.is_empty():
@@ -1455,6 +1772,7 @@ func _update_movers(delta: float) -> void:
 			var dir := b - a
 			dir.y = 0.0
 			var n: Node3D = m["n"]
+			n.scale = Vector3.ONE * (0.82 if city.lk(m["from"]) == 3 else 1.0)
 			var h: float = LIFT_H[kind]
 			if dir.length() > 0.01:
 				var lane_v := Vector3(-dir.z, 0, dir.x) * float(m["lane"])
@@ -1472,7 +1790,7 @@ func _is_workplace(t: int) -> bool:
 func _commute_path(h: int, work_adj: Dictionary) -> Dictionary:
 	var parent := {}
 	var q := []
-	for nb in city._neighbors(h):
+	for nb in city._neighbors(h, true):
 		if Defs.road_walkable(city.type[nb]):
 			parent[nb] = -1
 			q.append(nb)
@@ -1487,7 +1805,7 @@ func _commute_path(h: int, work_adj: Dictionary) -> Dictionary:
 				path.push_front(x)
 				x = parent[x]
 			return {"work": work_adj[c], "path": path}
-		for nb in city._neighbors(c):
+		for nb in city._neighbors(c, true):
 			if Defs.road_walkable(city.type[nb]) and not parent.has(nb):
 				parent[nb] = c
 				q.append(nb)
@@ -1518,7 +1836,7 @@ func _sync_peds() -> void:
 			if not city.by_metro[i]:
 				homes.append(i)
 		elif _is_workplace(t):
-			for nb in city._neighbors(i):
+			for nb in city._neighbors(i, true):
 				if Defs.road_walkable(city.type[nb]) and not work_adj.has(nb):
 					work_adj[nb] = i
 	for p in peds.duplicate():
@@ -1556,13 +1874,32 @@ func _sync_peds() -> void:
 			mesh_cache[key] = LP.astronaut(Color.from_hsv(randf(), 0.7, 0.95)) if key.begins_with("astro") else LP.person(Color.from_hsv(randf(), 0.55, 0.95))
 		mi.mesh = mesh_cache[key]
 		mi.material_override = mat_vc
-		mi.scale = Vector3.ONE * (1.0 if _enclosed(city.lk(h)) else 1.35)
+		mi.scale = Vector3.ONE * _ped_scale(city.lk(h))
 		mi.visible = false
 		layer_roots[city.lk(h)].add_child(mi)
 		per_home[h] = per_home.get(h, 0) + 1
 		peds.append({"n": mi, "home": h, "work": r["work"], "path": path, "pts": pts, "i": 0, "t": 0.0,
-			"state": "home", "lane": (0.13 if _enclosed(city.lk(h)) else 0.42) * (1.0 if randf() < 0.5 else -1.0), "ph": randf() * TAU,
+			"state": "home", "lane": _ped_lane(city.lk(h)) * (1.0 if randf() < 0.5 else -1.0), "ph": randf() * TAU,
 			"s": randf_range(6.5, 9.5), "e": randf_range(16.5, 19.0)})
+
+
+# ขนาดและแนวเดินของคนตามชั้น: ในท่อ/อุโมงค์ (อวกาศ ใต้น้ำ ใต้ดิน) ต้องตัวเล็กลงและเดินเข้าใกล้กลางทาง
+func _ped_scale(k: int) -> float:
+	if k == 4:
+		return 1.0
+	if k == 3:
+		return 0.8
+	if k == 0:
+		return 1.0
+	return 1.35
+
+
+func _ped_lane(k: int) -> float:
+	if k == 4 or k == 3:
+		return 0.12
+	if k == 0:
+		return 0.2
+	return 0.42
 
 
 # คนออกจากบ้านตอนเช้า เดินไปทำงาน เข้าไปในอาคาร แล้วเดินกลับตอนเย็น (กลางคืนอยู่บ้าน)
@@ -1622,6 +1959,13 @@ func _update_cam() -> void:
 	var b := Basis.from_euler(Vector3(deg_to_rad(-55.0), yaw, 0.0))
 	cam.transform = Transform3D(b, focus + b * Vector3(0, 0, dist))
 	BendMat.set_center(focus)
+	if earth_mi != null:
+		var sd := deg_to_rad(-23.0)
+		var ud := deg_to_rad(9.0)
+		var dir := (b * Vector3(sin(sd) * cos(ud), sin(ud), -cos(sd) * cos(ud))).normalized()
+		earth_mi.position = cam.transform.origin + dir * 430.0
+	if dome_shell_mi != null:
+		dome_shell_mi.visible = dist > 34.0     # ซูมเข้าใกล้: เอาเปลือกโดมออกไม่ให้บังอาคาร เหลือเสาขอบโดม
 
 
 # ชั้นใต้น้ำวางห่างไปทางแกน X (ระดับความลึกเท่าชั้นใต้ดิน)
@@ -1706,6 +2050,60 @@ func _touch_input(e: InputEvent) -> bool:
 	return pinching
 
 
+# ---- เลื่อนแถบปุ่มสิ่งปลูกด้วยนิ้วเดียว (ปุ่มรับ event ไว้เอง ScrollContainer จึงไม่เลื่อน): ลากเกิน 14px = เลื่อนแถบ + ยกเลิกการกดปุ่ม
+var tool_sc: ScrollContainer
+var tdrag_active := false
+var tdrag_moving := false
+var tdrag_start := Vector2.ZERO
+var tdrag_scroll0 := 0
+var tdrag_vel := 0.0
+
+
+func _modal_visible() -> bool:
+	for r in [detail_root, budget_root, menu_page, quest_root]:
+		if r != null and (r as Control).visible:
+			return true
+	return false
+
+
+func _cancel_tool_press() -> void:
+	for t in tool_btns:
+		var b: Button = tool_btns[t]
+		if b.is_visible_in_tree() and b.get_global_rect().has_point(tdrag_start):
+			b.disabled = true     # รีเซ็ตสถานะกดค้างของปุ่ม แล้วเปิดกลับ (ไม่เปลี่ยนเครื่องมือที่เลือก)
+			b.disabled = false
+			b.release_focus()
+
+
+func _input(e: InputEvent) -> void:
+	if tool_sc == null or in_menu or _modal_visible():
+		return
+	if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb := e as InputEventMouseButton
+		if mb.pressed:
+			tdrag_active = tool_sc.is_visible_in_tree() and tool_sc.get_global_rect().has_point(mb.position)
+			tdrag_moving = false
+			tdrag_vel = 0.0
+			if tdrag_active:
+				tdrag_start = mb.position
+				tdrag_scroll0 = tool_sc.scroll_horizontal
+		else:
+			if tdrag_moving:
+				get_viewport().set_input_as_handled()   # กลืนการปล่อยนิ้ว ไม่ให้ปุ่มใต้นิ้วถูกเลือกโดยไม่ตั้งใจ
+			tdrag_active = false
+			tdrag_moving = false
+	elif e is InputEventMouseMotion and tdrag_active:
+		var mm := e as InputEventMouseMotion
+		var dx := mm.position.x - tdrag_start.x
+		if not tdrag_moving and absf(dx) > 14.0:
+			tdrag_moving = true
+			_cancel_tool_press()
+		if tdrag_moving:
+			tool_sc.scroll_horizontal = int(tdrag_scroll0 - dx)
+			tdrag_vel = -mm.relative.x
+			get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	if in_menu or quest_open:
 		return
@@ -1775,6 +2173,8 @@ func _move_cursor(c: Vector2i) -> void:
 		ok = city.can_bulldoze(c.x, c.y, L)
 	elif cur_tool == Defs.PLANT:
 		ok = city.plant_error(c.x, c.y, L) == ""
+	elif cur_tool == Defs.UPGRADE:
+		ok = (city.fiber_bury_error(ci) == "") if city.fiber_target(ci) else (city.upgrade_error(ci) == "")
 	else:
 		ok = city.cell_error(cur_tool, ci) == ""
 	(cursor.material_override as BendMat).albedo_color = Color(0.2, 1, 0.3, 0.5) if ok else Color(1, 0.2, 0.2, 0.5)
@@ -1783,6 +2183,7 @@ func _move_cursor(c: Vector2i) -> void:
 # ---- ยืนยันก่อนสร้าง: แตะครั้งแรกดูตัวอย่าง+ราคา แตะซ้ำที่ช่องเดิมภายใน 4 วินาทีเพื่อสร้างจริง
 # ถนน/เสาไฟ/ท่อ/ราง ยังลากวางต่อเนื่องได้ ส่วนอาคารอื่นลากเพื่อเลื่อนแผนที่
 var bp_cell := -1
+var up_cell := -1   # ช่องที่รอยืนยันอัปเกรด
 var bp_tool := -1
 var bp_t := 0.0
 
@@ -1890,7 +2291,8 @@ func _sel_confirm() -> void:
 		elif first_err == "":
 			first_err = err
 	_sel_clear()
-	_play("place", 0.75 if Defs.is_road(t) else (1.35 if (t == Defs.POLE or t == Defs.PIPE) else 1.0))
+	_sync_fiber()
+	_play("place", 0.75 if Defs.is_road(t) else (1.35 if (t == Defs.POLE or t == Defs.PIPE or t == Defs.FIBER) else 1.0))
 	if first_err == "":
 		_toast("สร้าง %s %d ช่องแล้ว" % [Defs.INFO[t]["name"], built])
 	else:
@@ -1901,15 +2303,16 @@ func _sel_confirm() -> void:
 
 
 func _linear_tool() -> bool:
-	return Defs.is_road(cur_tool) or cur_tool in [Defs.POLE, Defs.PIPE, Defs.TRACK, Defs.MTRACK]
+	return Defs.is_road(cur_tool) or cur_tool in [Defs.POLE, Defs.PIPE, Defs.TRACK, Defs.MTRACK, Defs.FIBER]
 
 
 func _confirm_tool() -> bool:
-	return not (cur_tool in [Defs.PAN, Defs.BULLDOZE, Defs.PLANT]) and not _linear_tool()
+	return not (cur_tool in [Defs.PAN, Defs.BULLDOZE, Defs.PLANT, Defs.UPGRADE]) and not _linear_tool()
 
 
 func _clear_bp() -> void:
 	bp_cell = -1
+	up_cell = -1
 	bp_t = 0.0
 
 
@@ -1940,6 +2343,74 @@ func _tap_build(c: Vector2i) -> void:
 	_toast("%s $%d  แตะซ้ำที่ช่องเดิมเพื่อสร้าง" % [Defs.INFO[cur_tool]["name"], int(city.cost_at(cur_tool, L))])
 
 
+# อัปเกรด: แตะครั้งแรกดูราคา+ผลประโยชน์ แตะซ้ำที่ช่องเดิมเพื่อยืนยัน
+func _upgrade_tap(ui: int) -> void:
+	if city.fiber_target(ui):   # ฝังสาย Fiber ทั้งแนวที่ต่อกัน
+		var ferr := city.fiber_bury_error(ui)
+		if ferr != "":
+			up_cell = -1
+			_play("error")
+			_toast(ferr)
+			return
+		if up_cell != ui:
+			up_cell = ui
+			_play("click")
+			_toast("ฝังสาย Fiber %d ต้นที่ต่อกัน: $%d  ·  เหลือฝาบ่อสีฟ้าอมเขียว (ติดอาคารสื่อสารเป็นบ่อฮับใหญ่)  ·  แตะซ้ำเพื่อยืนยัน" % [city._fiber_group(ui).size(), int(round(city.fiber_bury_cost(ui)))])
+			return
+		up_cell = -1
+		var fcost := city.fiber_bury_cost(ui)
+		var fgn := city._fiber_group(ui).size()
+		var fe := city.fiber_bury(ui)
+		if fe != "":
+			_play("error")
+			_toast(fe)
+			return
+		_sync_fiber()
+		_play("place", 1.4)
+		city.tick()
+		_refresh()
+		_toast("ฝังสาย Fiber แล้ว %d ต้น (-$%d)" % [fgn, int(round(fcost))])
+		return
+	var t := city.type[ui]
+	var err := city.upgrade_error(ui)
+	if err != "":
+		up_cell = -1
+		_play("error")
+		_toast(err)
+		return
+	var nlv := city.lv(ui) + 1
+	var nm := str(Defs.INFO[t]["name"]) if Defs.INFO.has(t) else "สิ่งปลูกสร้าง"
+	if t == Defs.SHOP:
+		nm = Defs.SHOP_KINDS[Defs.shop_variant(_mesh_seed(t, ui))].split(" ")[0]
+	if up_cell != ui:
+		up_cell = ui
+		_play("click")
+		if t == Defs.POLE:
+			_toast("ฝังสายไฟ %d ต้นที่ต่อกัน: $%d  ·  %s  ·  แตะซ้ำเพื่อยืนยัน" % [city._pole_group(ui).size(), int(round(city.upgrade_cost(ui))), Defs.upgrade_blurb(t, nlv)])
+		else:
+			_toast("อัปเกรด %s เป็นระดับ %d: $%d  ·  %s  ·  แตะซ้ำเพื่อยืนยัน" % [nm, nlv, int(round(city.upgrade_cost(ui))), Defs.upgrade_blurb(t, nlv)])
+		return
+	up_cell = -1
+	var cost := city.upgrade_cost(ui)
+	var e2 := city.upgrade(ui)
+	if e2 != "":
+		_play("error")
+		_toast(e2)
+		return
+	for j in city.last_upgraded:
+		if nodes.has(j):
+			nodes[j].queue_free()
+			nodes.erase(j)
+		_spawn(city.type[j], j)
+	_play("place", 1.4)
+	city.tick()
+	_refresh()
+	if t == Defs.POLE:
+		_toast("ฝังสายไฟแล้ว %d ต้น (-$%d)  ·  เมืองสวยขึ้น" % [city.last_upgraded.size(), int(round(cost))])
+	else:
+		_toast("อัปเกรดแล้ว: %s ระดับ %d (-$%d)  ·  %s" % [nm, nlv, int(round(cost)), Defs.upgrade_blurb(t, nlv)])
+
+
 func _apply(c: Vector2i) -> void:
 	if c.x < 0 or c == last_cell:
 		return
@@ -1951,10 +2422,15 @@ func _apply(c: Vector2i) -> void:
 			_sync_hazards()
 			_play("bulldoze")
 			_toast("เคลียร์ซากแล้ว")
+		elif sub_view and (city.bulldoze_sub(c.x, c.y, L, 1) or city.bulldoze_sub(c.x, c.y, L, 2)):
+			_sync_sub()
+			_play("bulldoze")
+			_toast("รื้อท่อ/รางใต้ผิวแล้ว (คืนเงิน 50%)")
 		elif city.bulldoze(c.x, c.y, L):
 			for i in city.last_removed:
 				nodes[i].queue_free()
 				nodes.erase(i)
+			_sync_fiber()
 			_play("bulldoze")
 			_toast("รื้อถอนแล้ว (คืนเงิน 50%)")
 		else:
@@ -1965,6 +2441,8 @@ func _apply(c: Vector2i) -> void:
 			else:
 				_play("error")
 				_toast(terr_err)
+	elif cur_tool == Defs.UPGRADE:
+		_upgrade_tap(city.idx(c.x, c.y, L))
 	elif cur_tool == Defs.PLANT:
 		var perr := city.plant_tree(c.x, c.y, L)
 		if perr == "":
@@ -1977,7 +2455,7 @@ func _apply(c: Vector2i) -> void:
 		if err == "":
 			for i in city.last_placed:
 				_spawn(cur_tool, i)
-			if cur_tool == Defs.LIFT and city.last_placed.size() < Defs.LAYERS:
+			if cur_tool == Defs.LIFT and city.last_placed.size() < Defs.LAYERS - 1:
 				_toast("สร้างลิฟต์ได้ %d/%d ชั้น (บางชั้นมีของขวางอยู่)" % [city.last_placed.size(), Defs.LAYERS])
 			var pitch := 0.75 if Defs.is_road(cur_tool) else (1.35 if (cur_tool == Defs.POLE or cur_tool == Defs.PIPE) else 1.0)
 			_play("place", pitch)
@@ -2109,6 +2587,165 @@ func _cycle_insurance() -> void:
 			int(float(cfg["cover"]) * 100.0), (" และชดเชยน้ำท่วมหลังละ $%d" % int(cfg["flood"])) if float(cfg["flood"]) > 0.0 else "",
 			Defs.INSURANCE_WAIT, int(float(st.get("fire_cov", 0.0)) * 100.0), int(float(st.get("warn_cov", 0.0)) * 100.0)])
 	_refresh_text()
+
+
+var fnodes := {}
+var fiber_seen := -1
+var snodes := {}      # โหนดท่อ/รางใต้ผิว: คีย์ = เซลล์*2 (ท่อ) หรือ เซลล์*2+1 (ราง)
+var sub_seen := -1
+var sub_view := false  # โหมดมองใต้ผิว: ซ่อนอาคาร เห็นท่อ ราง ทั้งหมด
+var sub_btn: Button
+
+
+func _clear_sub_nodes() -> void:
+	for k in snodes:
+		(snodes[k] as Node).queue_free()
+	snodes.clear()
+	sub_seen = -1
+
+
+func _rail_links(mine: int, j: int) -> bool:
+	var tj := city.type[j]
+	if tj == Defs.LIFT:
+		return true
+	if mine == 2:
+		return city.rail[j] == 2 or tj == Defs.MSTATION
+	return city.rail[j] == 1 or tj == Defs.STATION
+
+
+func _rail_orient(i: int) -> int:
+	var x := city.lx(i)
+	var z := city.lz(i)
+	var k := city.lk(i)
+	var mine := int(city.rail[i])
+	var hx := false
+	var hz := false
+	for d in [-1, 1]:
+		if city.inb(x + d, z) and _rail_links(mine, city.idx(x + d, z, k)): hx = true
+		if city.inb(x, z + d) and _rail_links(mine, city.idx(x, z + d, k)): hz = true
+	if hx and not hz: return 1
+	if hz and not hx: return 2
+	return 0
+
+
+func _sub_node_vis(i: int, n: Node3D) -> void:
+	var covered := city.type[i] != Defs.NONE
+	n.visible = sub_view or not covered
+	n.position.y = _cell_center(i).y + (0.14 if (sub_view and covered) else 0.0)
+
+
+# ซิงก์ท่อ/รางใต้ผิวกับข้อมูลเมือง
+func _sync_sub() -> void:
+	sub_seen = city.sub_rev
+	for key in snodes.keys():
+		var ci: int = key >> 1
+		var have := city.pipe[ci] == 1 if (key & 1) == 0 else city.rail[ci] != 0
+		if not have:
+			(snodes[key] as Node).queue_free()
+			snodes.erase(key)
+	for i in city.pipe.size():
+		var pv := int(city.pipe[i])
+		var rv := int(city.rail[i])
+		if pv == 0 and rv == 0:
+			continue
+		if pv == 1 and not snodes.has(i * 2):
+			var mi := _mi()
+			mi.mesh = LP.build(Defs.PIPE, 0)
+			mi.material_override = mat_vc
+			mi.position = _cell_center(i)
+			layer_roots[city.lk(i)].add_child(mi)
+			snodes[i * 2] = mi
+		if rv != 0:
+			var o := _rail_orient(i)
+			var key := i * 2 + 1
+			if snodes.has(key) and int((snodes[key] as Node).get_meta("o", -1)) == o + rv * 4:
+				pass
+			else:
+				if snodes.has(key):
+					(snodes[key] as Node).queue_free()
+					snodes.erase(key)
+				var mr := _mi()
+				mr.mesh = LP.build(Defs.TRACK if rv == 1 else Defs.MTRACK, o)
+				mr.material_override = mat_vc
+				mr.position = _cell_center(i)
+				mr.set_meta("o", o + rv * 4)
+				layer_roots[city.lk(i)].add_child(mr)
+				snodes[key] = mr
+	for key in snodes:
+		_sub_node_vis(key >> 1, snodes[key])
+	_apply_sub_view()
+
+
+# โหมดมองใต้ผิว: อาคาร (ยกเว้นถนน) บนชั้นปัจจุบันถูกซ่อน
+func _apply_sub_view() -> void:
+	for i in nodes:
+		var t := city.type[i]
+		var hide := sub_view and city.lk(i) == layer and not Defs.is_road(t)
+		(nodes[i] as Node3D).visible = not hide
+	for key in snodes:
+		_sub_node_vis(key >> 1, snodes[key])
+	if sub_btn != null:
+		sub_btn.set_pressed_no_signal(sub_view)
+
+
+func _toggle_sub_view() -> void:
+	sub_view = not sub_view
+	_play("click")
+	_apply_sub_view()
+	_toast("มองใต้ผิว: เห็นท่อน้ำและรางทั้งหมด อาคารถูกซ่อน (แตะอีกครั้งเพื่อกลับ)" if sub_view else "กลับสู่มุมมองปกติ")
+
+
+func _clear_fiber_nodes() -> void:
+	for i in fnodes:
+		(fnodes[i] as Node).queue_free()
+	fnodes.clear()
+	fiber_seen = -1
+
+
+# ตัวแปรภาพของเสา Fiber: bit1 ติดเสาไฟที่ยังไม่ฝัง, bit2 ฮับ (ติดอาคารสื่อสาร), bit4 มีเสาไฟฝังช่องเดียวกัน
+func _fiber_variant(i: int) -> int:
+	var v := 0
+	if city.type[i] == Defs.POLE:
+		v |= 1 if city.lv(i) < 2 else 4
+	if city.fiber[i] == 2:
+		var x := city.lx(i)
+		var z := city.lz(i)
+		var k := city.lk(i)
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				if (dx == 0 and dz == 0) or not city.inb(x + dx, z + dz):
+					continue
+				var tj := city.type[city.idx(x + dx, z + dz, k)]
+				if Defs.INFO.has(tj) and Defs.INFO[tj].has("comm"):
+					v |= 2
+	return v
+
+
+func _sync_fiber() -> void:
+	fiber_seen = city.fiber_rev
+	for i in fnodes.keys():
+		if city.fiber[i] == 0:
+			(fnodes[i] as Node).queue_free()
+			fnodes.erase(i)
+	for i in city.fiber.size():
+		var fl := int(city.fiber[i])
+		if fl == 0:
+			continue
+		var v := _fiber_variant(i) | (fl << 8)
+		if fnodes.has(i):
+			if int((fnodes[i] as Node).get_meta("fv", -1)) == v:
+				continue
+			(fnodes[i] as Node).queue_free()
+			fnodes.erase(i)
+		var mi := _mi()
+		mi.mesh = LP.build(Defs.FIBER, v & 7, fl)
+		mi.material_override = mat_vc
+		mi.position = _cell_center(i)
+		mi.set_meta("fv", v)
+		layer_roots[city.lk(i)].add_child(mi)
+		fnodes[i] = mi
+	if cables.size() == Defs.LAYERS:
+		_rebuild_cables()
 
 
 func _spawn_placed() -> void:
@@ -2251,7 +2888,9 @@ func _describe(c: Vector2i) -> void:
 			Defs.T_WATER: _toast("แม่น้ำ/ทะเล: สร้างท่าเรือ โซลาร์ กังหันลมนอกชายฝั่ง ท่าประมง ลิฟต์ลงใต้น้ำได้ ถนน/ท่อ/เสาไฟ/รางเป็นสะพาน (x3)")
 			Defs.T_LAND: _toast("ใต้แผ่นดิน: ชั้นใต้น้ำสร้างได้เฉพาะใต้ผืนน้ำ (ตรงกับทะเล แม่น้ำ ทะเลสาบบนพื้นดิน)")
 			Defs.T_MOUNTAIN: _toast("ภูเขา: สร้างไม่ได้ ใช้ปุ่มรื้อปรับพื้นที่ $%d (หรือเจาะใต้ดิน)" % Defs.MOUNTAIN_CLEAR_COST)
-			Defs.T_ORE: _toast("แหล่งแร่: สร้างเหมืองแร่ได้ (ใต้ดินให้ผลผลิต x1.5)")
+			Defs.T_ORE: _toast("แหล่งแร่หายาก: สร้างเหมืองแร่หายากได้ (ส่งออกแพงสุด) ผลึกม่วง/ฟ้าอยู่นอกโดม" if city.lk(i) == 4 else "แหล่งแร่: สร้างเหมืองแร่ได้ (ใต้ดินให้ผลผลิต x1.5)")
+			Defs.T_DOME: _toast("เขตโดม: อากาศหายใจได้ สร้างที่อยู่อาศัย ร้านค้า ท่องเที่ยว บริการ ได้ (นอกโดมสร้างไม่ได้)")
+			Defs.T_SAND: _toast("ชายหาด: สร้างได้เหมือนที่ว่าง และเป็นที่ตั้งของสิ่งปลูกสร้างริมหาด")
 			Defs.T_OIL: _toast("แหล่งน้ำมัน: สร้างแท่นขุดได้ (บ่อละ 3000 หน่วย ขุดแล้วหมด ส่งออก $5/หน่วย ลดดัชนีสิ่งแวดล้อม 4)")
 			Defs.T_GAS: _toast("แหล่งก๊าซธรรมชาติ: สร้างแท่นขุดได้ (บ่อละ 3500 หน่วย ขุดแล้วหมด ส่งออก $4.5/หน่วย ลดดัชนี 1.5)")
 			Defs.T_SCHOOL: _toast("ฝูงปลาทะเล: สร้างเรือประมงทะเลในรัศมี 3 ช่อง (ต้องมีฝูงปลา 3+ ช่อง)")
@@ -2290,11 +2929,19 @@ func _describe(c: Vector2i) -> void:
 	elif t == Defs.ICEPLANT:
 		_toast("โรงน้ำแข็งอวกาศ: ผลิตน้ำ 140 หน่วย ต่อท่อไปยังโมดูลที่พัก")
 	elif t == Defs.ASTEROIDMINE:
-		_toast("เหมืองดาวเคราะห์น้อย: ผลิตแร่หายาก (ส่งออกแพงสุด $14/หน่วย) ต้องมีถนนต่อถึงฐานปล่อยจรวด" + _bad_text(i))
+		_toast("เหมืองแร่หายาก: ขุดผลึกบนดวงจันทร์นอกโดม ผลิตแร่หายาก (ส่งออกแพงสุด $14/หน่วย) ต้องมีถนนต่อถึงฐานปล่อยจรวด" + _bad_text(i))
 	elif t == Defs.LAUNCHPAD:
 		_toast("ฐานปล่อยจรวด: ส่งออก 120 หน่วย/รอบ (ศูนย์ส่งออกของอวกาศ) ต่อทางเดินถึงเหมืองและร้านค้า" + _bad_text(i))
 	elif t == Defs.HOTEL:
 		_toast("โรงแรมฟ้า: รายได้ท่องเที่ยว ยิ่งเมืองสะอาดยิ่งได้เยอะ มีสนามบินได้ x1.5" + _bad_text(i))
+	elif t == Defs.CELLTOWER:
+		_toast("เสาสัญญาณ: ครอบคลุม 7 ช่องในชั้นเดียวกัน ต้องต่อสาย Fiber (หรือวางติดกัน) ถึงบริษัทโทรศัพท์จึงออนไลน์")
+	elif t == Defs.BASESTATION:
+		_toast("สถานีรับส่งสัญญาณ: ครอบคลุม 13 ช่อง ต้องต่อสาย Fiber (หรือวางติดกัน) ถึงบริษัทโทรศัพท์")
+	elif t == Defs.TELCO:
+		_toast("บริษัทโทรศัพท์: รับสมาชิก 400 คน เก็บค่าบริการทุกรอบ เสาที่ต่อสายถึงจึงออนไลน์")
+	elif t == Defs.SATSTATION:
+		_toast("สถานีดาวเทียม: ครอบคลุมรัศมี 22 ช่องทุกชั้นพร้อมกัน ไม่ต้องต่อสาย รับสมาชิก 500 คน")
 	elif t == Defs.HELIPAD:
 		_toast("ลานจอด ฮ: ท่องเที่ยว VIP (ยิ่งเมืองสะอาดยิ่งได้เยอะ) สร้างบนชั้นฟ้า" + _bad_text(i))
 	elif t == Defs.AIRFIELD:
@@ -2368,17 +3015,39 @@ func _describe(c: Vector2i) -> void:
 			ok_txt += " ส่งออกได้ %d หน่วย/รอบ" % int(Defs.INFO[t]["export_cap"])
 		if city.road_ok[i] and city.water_ok[i] and not city.sewage_ok[i]:
 			ok_txt += " | น้ำเสียยังไม่ถูกบำบัด"
-		_toast("%s: %s" % [Defs.INFO[t]["name"], ok_txt if bad.is_empty() else ", ".join(bad)])
+		var shown_name := str(Defs.INFO[t]["name"])
+		if t == Defs.SHOP:
+			shown_name = Defs.SHOP_KINDS[Defs.shop_variant(_mesh_seed(t, i))]
+		if city.lv(i) > 1 and Defs.upgradable(t):
+			shown_name += " (ระดับ %d)" % city.lv(i)
+		_toast("%s: %s" % [shown_name, ok_txt if bad.is_empty() else ", ".join(bad)])
 	else:
 		_toast(Defs.INFO[t]["name"])
 
 
 # ---------------------------------------------------------------- สร้างวัตถุ 3D
+# วัสดุของถนน: พื้นผิว 0 = ตัวถนน (ย้อมสีตามความหนาแน่นรถ) 1 = ไฟเรืองแสง 2 = กระจกโปร่งใส (ท่อใต้น้ำ)
+func _road_mats(mi: MeshInstance3D) -> void:
+	var m = mi.get_meta("rmat") if mi.has_meta("rmat") else null
+	if m == null:
+		m = mat_vc.duplicate()
+		mi.set_meta("rmat", m)
+	mi.material_override = null
+	mi.set_surface_override_material(0, m)
+	var sc := mi.mesh.get_surface_count()
+	if sc > 1:
+		mi.set_surface_override_material(1, window_on)
+	if sc > 2:
+		mi.set_surface_override_material(2, glass_mat)
+
+
 func _mesh_seed(t: int, i: int) -> int:
 	if t == Defs.TRACK or t == Defs.MTRACK:
 		return 0
 	if t == Defs.CURVE or t == Defs.HIGHWAY or t == Defs.EXPRESSWAY:
 		return _road_mask(i)
+	if t == Defs.ROAD:   # bit0-3 ทิศที่ต่อ bit4-6 ชั้น ส่วนบนใช้สุ่มลวดลาย/โคมไฟ
+		return (city.lx(i) * 131 + city.lz(i) * 17 + city.lk(i) * 7) * 128 + city.lk(i) * 16 + _road_mask(i)
 	return city.lx(i) * 131 + city.lz(i) * 17 + t + city.lk(i) * 7
 
 
@@ -2398,20 +3067,28 @@ func _road_mask(i: int) -> int:
 
 func _spawn(t: int, i: int) -> void:
 	var mi := _mi()
-	mi.mesh = LP.build(t, _mesh_seed(t, i))
-	if t == Defs.CURVE or t == Defs.HIGHWAY or t == Defs.EXPRESSWAY:
+	mi.mesh = LP.build(t, _mesh_seed(t, i), city.lv(i))
+	if city.lv(i) > 1 and Defs.upgradable(t) and t != Defs.POLE:
+		mi.scale = Vector3(1.0, 1.0 + 0.12 * (city.lv(i) - 1), 1.0)   # อัปเกรดแล้วตัวอาคารสูงขึ้น
+	if t == Defs.CURVE or t == Defs.HIGHWAY or t == Defs.EXPRESSWAY or t == Defs.ROAD:
 		mi.set_meta("rm", _road_mask(i))
-	if t == Defs.ROAD and (_enclosed(city.lk(i)) or city.lk(i) == 2):
+	if t == Defs.ROAD and (_enclosed(city.lk(i)) or city.lk(i) == 5):
 		mi.mesh = _capsule_mesh(_capsule_mask(i), city.lk(i))
 		mi.set_meta("cap", _capsule_mask(i))
-	mi.material_override = mat_vc.duplicate() if Defs.is_road(t) else mat_vc
+	mi.material_override = null if Defs.is_road(t) else mat_vc
 	mi.position = _cell_center(i)
 	layer_roots[city.lk(i)].add_child(mi)
 	nodes[i] = mi
+	if sub_view and city.lk(i) == layer and not Defs.is_road(t):
+		mi.visible = false
 	if city.lk(i) == 2 and BOB_TYPES.has(t):
 		hover_set[i] = mi.position.y
 	if mi.mesh.get_surface_count() > 1:
 		mi.set_surface_override_material(1, window_on)
+	if mi.mesh.get_surface_count() > 2:
+		mi.set_surface_override_material(2, glass_mat)
+	if Defs.is_road(t):
+		_road_mats(mi)
 	if t == Defs.FARM:
 		for k in 8:
 			var an := _mi()
@@ -2450,15 +3127,23 @@ func _refresh() -> void:
 				if int(n.get_meta("rm", -1)) != rm:
 					n.set_meta("rm", rm)
 					(n as MeshInstance3D).mesh = LP.build(t, rm)
-			if t == Defs.ROAD and (_enclosed(city.lk(i)) or city.lk(i) == 2):
+					_road_mats(n as MeshInstance3D)
+			if t == Defs.ROAD and not (_enclosed(city.lk(i)) or city.lk(i) == 5):
+				var rm2 := _road_mask(i)
+				if int(n.get_meta("rm", -1)) != rm2:
+					n.set_meta("rm", rm2)
+					(n as MeshInstance3D).mesh = LP.build(t, _mesh_seed(t, i))
+					_road_mats(n as MeshInstance3D)
+			if t == Defs.ROAD and (_enclosed(city.lk(i)) or city.lk(i) == 5):
 				var cm := _capsule_mask(i)
 				if int(n.get_meta("cap", -1)) != cm:
 					n.set_meta("cap", cm)
 					(n as MeshInstance3D).mesh = _capsule_mesh(cm, city.lk(i))
-					if (n as MeshInstance3D).mesh.get_surface_count() > 1:
-						(n as MeshInstance3D).set_surface_override_material(1, window_on)
+					_road_mats(n as MeshInstance3D)
 			var f := clampf(float(city.traffic[i]) / Defs.road_cap(t), 0.0, 1.0)
-			(n as MeshInstance3D).material_override.albedo_color = Color.WHITE.lerp(Color(1.0, 0.35, 0.3), f)
+			var rmat = n.get_meta("rmat") if n.has_meta("rmat") else null
+			if rmat != null:
+				rmat.albedo_color = Color.WHITE.lerp(Color(1.0, 0.35, 0.3), f)
 		elif city.is_consumer(t):
 			var has_road := city.road_ok[i] == 1
 			n.get_node("w_road").visible = not has_road
@@ -2552,6 +3237,35 @@ func _track_orient(i: int) -> int:
 	return 0
 
 
+# สายใยแก้วที่พาดบนเสา: เสา Fiber แต่ละต้นต่อกับเสาที่ใกล้ที่สุด 2 ต้นในรัศมี 3 ช่อง
+func _fiber_links() -> Array:
+	var out := []
+	var seen := {}
+	for i in city.fiber.size():
+		if city.fiber[i] != 1:
+			continue
+		var x := city.lx(i)
+		var z := city.lz(i)
+		var k := city.lk(i)
+		var best := []
+		for dz in range(-3, 4):
+			for dx in range(-3, 4):
+				var d2 := dx * dx + dz * dz
+				if d2 == 0 or d2 > Defs.POLE_LINK_R2 or not city.inb(x + dx, z + dz):
+					continue
+				var j := city.idx(x + dx, z + dz, k)
+				if city.fiber[j] == 1:
+					best.append([d2, j])
+		best.sort_custom(func(a, b): return a[0] < b[0])
+		for n in mini(2, best.size()):
+			var j2: int = best[n][1]
+			var key := Vector2i(mini(i, j2), maxi(i, j2))
+			if not seen.has(key):
+				seen[key] = true
+				out.append(key)
+	return out
+
+
 func _rebuild_cables() -> void:
 	var sts := []
 	var used := []
@@ -2561,8 +3275,16 @@ func _rebuild_cables() -> void:
 		sts.append(st)
 		used.append(false)
 	for l in city.links_power:
+		if (city.type[l.x] == Defs.POLE and city.lv(l.x) >= 2) or (city.type[l.y] == Defs.POLE and city.lv(l.y) >= 2):
+			continue   # สายไฟที่ฝังแล้วไม่โผล่ให้เห็น
 		var k := city.lk(l.x)
 		LP.ribbon(sts[k], _anchor(l.x, true), _anchor(l.y, true), 0.04, Color("#26262b"))
+		used[k] = true
+	for l in _fiber_links():   # สาย Fiber (ส้ม) ที่ยังไม่ฝัง พาดระหว่างเสา Fiber ที่ใกล้กัน
+		var k := city.lk(l.x)
+		var a := _cell_center(l.x) + Vector3(0, 0.5, 0)
+		var b := _cell_center(l.y) + Vector3(0, 0.5, 0)
+		LP.ribbon(sts[k], a, b, 0.03, Color("#ff9f1c"))
 		used[k] = true
 	for l in city.links_water:
 		var k := city.lk(l.x)
@@ -2609,6 +3331,11 @@ func _refresh_text() -> void:
 	L.append("พลังงานสะอาด: %d%%" % int(float(s.get("clean", 0.0)) * 100.0))
 	L.append("ดัชนีสิ่งแวดล้อม: %d / 100" % int(s.get("eco", 0.0)))
 	L.append("ทักษะประชากร: %d" % int(s.get("skill", 0.0)))
+	if int(s.get("towers", 0)) > 0:
+		L.append("สัญญาณโทรศัพท์: %d%%  (สมาชิก %d คน · เสา/สถานี %d ออนไลน์ %d)" % [int(float(s.get("signal", 0.0)) * 100.0), int(s.get("subs", 0)), int(s.get("towers", 0)), int(s.get("online", 0))])
+		L.append("รายได้ค่าบริการโทรศัพท์: +%d" % int(s.get("telco_rev", 0)))
+	if int(s.get("fiber_n", 0)) > 0:
+		L.append("เสา Fiber: %d ต้น" % int(s.get("fiber_n", 0)))
 	_update_locks()
 	_update_tracker()
 	if int(s.get("ins", 0)) > 0 and not city.sandbox:
@@ -2650,6 +3377,13 @@ func _toast(m: String) -> void:
 
 
 func _process(delta: float) -> void:
+	if city != null and city.fiber_rev != fiber_seen:
+		_sync_fiber()
+	if city != null and city.sub_rev != sub_seen:
+		_sync_sub()
+	if tool_sc != null and not tdrag_moving and absf(tdrag_vel) > 0.6:   # แรงเฉื่อยหลังปล่อยนิ้ว
+		tool_sc.scroll_horizontal += int(tdrag_vel)
+		tdrag_vel *= 0.92
 	if in_menu:
 		yaw += delta * 0.08
 		_update_cam()
@@ -2679,6 +3413,8 @@ func _process(delta: float) -> void:
 	_update_movers(delta)
 	_update_shuttles(delta)
 	_update_peds(delta)
+	_update_fish(delta)
+	_update_clouds(delta)
 	_animate_farms(delta)
 	_animate_hover()
 	var ty: float = Defs.LAYER_Y[layer]
@@ -2706,8 +3442,8 @@ func _on_mute(on: bool, btn: Button) -> void:
 # เลือกชั้นที่จะดู/สร้าง: ชั้นที่สูงกว่าถูกซ่อน (มองจากฟ้าจะเห็นพื้นดินอยู่ข้างล่าง)
 func _apply_layer_view() -> void:
 	for j in Defs.LAYERS:
-		var below_j := (layer == 0 or layer == 3) and (j == 0 or j == 3)   # ใต้ดิน+ใต้น้ำแสดงด้วยกัน
-		(layer_roots[j] as Node3D).visible = (j == layer) or (layer == 2 and j == 1) or below_j
+		var below_j := false
+		(layer_roots[j] as Node3D).visible = (j == layer) or (layer == 5 and j == 1) or below_j
 	if space_deco != null:
 		space_deco.visible = layer == 4
 	for t in tool_btns:
@@ -2716,50 +3452,92 @@ func _apply_layer_view() -> void:
 			_set_tool_text(b, str(Defs.INFO[t]["name"]), "$%d" % int(round(city.cost_at(t, _price_layer(t)))))
 	if cat_tabs.size() > 0:
 		_refresh_toolbar()
+	_apply_thumb_layer()
+	_update_locks()
 
 
-const LAYER_BTN_NAMES := {4: "อวกาศ", 2: "ฟ้า", 1: "พื้นดิน", 0: "ใต้ดิน/น้ำ"}
+const LAYER_BTN_NAMES := {4: "ดวงจันทร์", 5: "บรรยากาศ", 2: "พื้นน้ำ", 1: "พื้นดิน", 0: "ใต้ดิน", 3: "ใต้น้ำ"}
 
 
 func _set_layer(k: int) -> void:
 	_play("click")
+	if not city.is_zone_unlocked(k):   # โซนยังล็อก: บอกเงื่อนไข และคงอยู่ชั้นเดิม
+		_toast("โซน%s ยังล็อกอยู่: ต้อง%s" % [Defs.ZONE_NAMES[k], Defs.zone_text(k)])
+		if layer_btns.has(layer):
+			(layer_btns[layer] as Button).button_pressed = true
+		return
 	focus.x += _layer_off(k) - _layer_off(layer)
 	layer = k
+	_apply_sub_view()
 	_sel_clear()
 	cursor.visible = false
 	last_cell = Vector2i(-1, -1)
 	_apply_layer_view()
 	_update_daynight()
-	_toast("ชั้น: " + ("ใต้ดิน + ใต้น้ำ (ใต้แผ่นดินเป็นใต้ดิน ใต้ผืนน้ำเป็นใต้น้ำ)" if k == 0 else Defs.LAYER_NAMES[k]))
+	_toast("ชั้น: " + Defs.LAYER_NAMES[k])
 
 
 func _set_tool(t: int) -> void:
 	_play("click")
+	if Defs.INFO.has(t) and not city.is_unlocked(t):   # ยังไม่ปลดล็อก: บอกเงื่อนไข และกลับไปโหมดเลื่อนดู
+		_toast("%s ยังล็อกอยู่: ต้อง%s" % [Defs.INFO[t]["name"], Defs.unlock_text(t)])
+		cur_tool = Defs.PAN
+		if tool_btns.has(Defs.PAN):
+			(tool_btns[Defs.PAN] as Button).button_pressed = true
+		_clear_bp()
+		_sel_clear()
+		cursor.visible = false
+		return
 	cur_tool = t
+	if Defs.is_sub(t) and not sub_view:   # วางท่อ/ราง: เปิดโหมดมองใต้ผิวให้เอง
+		sub_view = true
+		_apply_sub_view()
 	_clear_bp()
 	_sel_clear()
 	cursor.visible = false
 
 
-const CATEGORIES := [
+const CATEGORIES_BASE := [
 	["ก่อสร้าง", [Defs.ROAD, Defs.HOUSE, Defs.CONDO, Defs.BUNKER, Defs.SEADOME, Defs.SPACEHAB, Defs.SHOP, Defs.MALL]],
 	["ท่องเที่ยว", [Defs.HOTEL, Defs.HELIPAD, Defs.BEACHRESORT, Defs.SKIRESORT, Defs.CRYSTALCAVE, Defs.AQUARIUM, Defs.OBSERVATORY]],
-	["สาธารณูปโภค", [Defs.POLE, Defs.PIPE, Defs.POWER, Defs.HYDRO, Defs.WIND, Defs.GEOTHERMAL, Defs.TIDAL, Defs.SOLARARRAY, Defs.WATER, Defs.CLOUDWATER, Defs.DESAL, Defs.ICEPLANT, Defs.LANDFILL, Defs.RECYCLE]],
+	["สาธารณูปโภค", [Defs.POLE, Defs.PIPE, Defs.POWER, Defs.HYDRO, Defs.WIND, Defs.GEOTHERMAL, Defs.TIDAL, Defs.SOLARARRAY, Defs.WATER, Defs.CLOUDWATER, Defs.DESAL, Defs.ICEPLANT, Defs.LANDFILL, Defs.RECYCLE, Defs.FIBER, Defs.CELLTOWER, Defs.BASESTATION, Defs.TELCO, Defs.SATSTATION]],
 	["สิ่งแวดล้อม", [Defs.SOLAR, Defs.WASTEWATER, Defs.PARK, Defs.PLANT]],
 	["ขนส่ง", [Defs.LANE, Defs.CURVE, Defs.HIGHWAY, Defs.EXPRESSWAY, Defs.LIFT, Defs.STATION, Defs.TRACK, Defs.MSTATION, Defs.MTRACK, Defs.SHUTTLEPORT]],
 	["บริการ", [Defs.FIRESTATION, Defs.WARNCENTER, Defs.SCHOOL, Defs.UNIVERSITY]],
 	["ผลิต/ค้าขาย", [Defs.LUMBER, Defs.FISHERY, Defs.MINE, Defs.FARM, Defs.SEAFARM, Defs.DEEPFISH, Defs.OILRIG, Defs.GASRIG, Defs.ASTEROIDMINE, Defs.FACTORY, Defs.EXPORT, Defs.PORT, Defs.AIRFIELD, Defs.AIRPORT, Defs.LAUNCHPAD]],
 ]
+static var CATEGORIES: Array = _build_cats()
 var cur_cat := 0
 var cat_tabs := []
+
+
+# เพิ่มรายการแคตตาล็อกเข้าแต่ละหมวด + หมวดใหม่ "ที่อยู่อาศัย" และ "ร้านค้า" (เรียงตามราคา)
+static func _build_cats() -> Array:
+	var cats: Array = []
+	for c in CATEGORIES_BASE:
+		cats.append([c[0], c[1].duplicate()])
+	var homes := []
+	var shops := []
+	var by_name := {}
+	for j in cats.size():
+		by_name[cats[j][0]] = j
+	var map := {"tour": "ท่องเที่ยว", "svc": "บริการ", "eco": "สิ่งแวดล้อม", "hub": "ผลิต/ค้าขาย", "work": "ผลิต/ค้าขาย"}
+	var items: Array = Defs.Catalog.items().duplicate()
+	items.sort_custom(func(a, b): return a["cost"] < b["cost"])
+	for d in items:
+		match d["kind"]:
+			"home": homes.append(d["id"])
+			"shop": shops.append(d["id"])
+			_: cats[by_name[map[d["kind"]]]][1].append(d["id"])
+	cats.insert(1, ["ที่อยู่อาศัย", homes])
+	cats.insert(2, ["ร้านค้า", shops])
+	return cats
 
 
 # ชั้นนี้สร้างชนิด t ได้ไหม (ปลูกต้นไม้ได้ทุกชั้นยกเว้นใต้ดิน)
 func _allowed_here(t: int) -> bool:
 	if t == Defs.PLANT:
-		return layer == 1 or layer == 2
-	if layer == 0 or layer == 3:
-		return Defs.LAYER_ALLOWED[0].has(t) or Defs.LAYER_ALLOWED[3].has(t)
+		return layer == 1
 	return Defs.LAYER_ALLOWED[layer].has(t)
 
 
@@ -2775,6 +3553,9 @@ func _big_button(text: String, size: Vector2, fs: int) -> Button:
 func _set_category(ci: int) -> void:
 	cur_cat = ci
 	_refresh_toolbar()
+	if tool_sc != null:
+		tdrag_vel = 0.0
+		tool_sc.scroll_horizontal = 0
 
 
 # แสดงเฉพาะปุ่ม/แท็บที่ชั้นปัจจุบันสร้างได้
@@ -2801,7 +3582,7 @@ func _refresh_toolbar() -> void:
 			var t: int = CATEGORIES[j][1][k]
 			(cat_btns[j][k] as Button).visible = (j == cur_cat) and _allowed_here(t)
 	# เครื่องมือที่เลือกอยู่ใช้ไม่ได้ในชั้นนี้ -> กลับไปโหมดเลื่อนดู
-	if cur_tool != Defs.PAN and cur_tool != Defs.BULLDOZE and not _allowed_here(cur_tool):
+	if cur_tool != Defs.PAN and cur_tool != Defs.BULLDOZE and cur_tool != Defs.UPGRADE and not _allowed_here(cur_tool):
 		cur_tool = Defs.PAN
 		(tool_btns[Defs.PAN] as Button).button_pressed = true
 
@@ -2876,6 +3657,14 @@ class IconDraw extends Control:
 				draw_circle(o + Vector2(0.5, 0.5) * s, s * 0.44, Color(1, 1, 1, 0.22))
 				draw_circle(o + Vector2(0.5, 0.28) * s, s * 0.07, col)
 				draw_rect(Rect2(o + Vector2(0.44, 0.42) * s, Vector2(0.12, 0.34) * s), col)
+			"lock":
+				draw_circle(o + Vector2(0.5, 0.5) * s, s * 0.5, Color(0, 0, 0, 0.55))
+				draw_arc(o + Vector2(0.5, 0.4) * s, s * 0.15, PI, TAU, 12, col, s * 0.08)
+				draw_line(o + Vector2(0.35, 0.4) * s, o + Vector2(0.35, 0.5) * s, col, s * 0.08)
+				draw_line(o + Vector2(0.65, 0.4) * s, o + Vector2(0.65, 0.5) * s, col, s * 0.08)
+				draw_rect(Rect2(o + Vector2(0.27, 0.5) * s, Vector2(0.46, 0.3) * s), col)
+				draw_circle(o + Vector2(0.5, 0.62) * s, s * 0.05, Color(0.2, 0.15, 0.05))
+				draw_rect(Rect2(o + Vector2(0.48, 0.62) * s, Vector2(0.04, 0.1) * s), Color(0.2, 0.15, 0.05))
 			"quest":
 				var pts := PackedVector2Array()
 				for k in 10:
@@ -2890,6 +3679,9 @@ class IconDraw extends Control:
 				draw_colored_polygon(_pts(o, s, [[0.5, 1.0], [0.38, 0.8], [0.62, 0.8]]), col)
 				draw_colored_polygon(_pts(o, s, [[0.0, 0.5], [0.2, 0.38], [0.2, 0.62]]), col)
 				draw_colored_polygon(_pts(o, s, [[1.0, 0.5], [0.8, 0.38], [0.8, 0.62]]), col)
+			"upgrade":
+				draw_colored_polygon(_pts(o, s, [[0.5, 0.04], [0.92, 0.5], [0.66, 0.5], [0.66, 0.96], [0.34, 0.96], [0.34, 0.5], [0.08, 0.5]]), col)
+				draw_colored_polygon(_pts(o, s, [[0.5, 0.18], [0.72, 0.42], [0.28, 0.42]]), col.lightened(0.35))
 			"bulldoze":
 				draw_rect(Rect2(o + Vector2(0.1, 0.5) * s, Vector2(0.56, 0.26) * s), col)
 				draw_rect(Rect2(o + Vector2(0.3, 0.3) * s, Vector2(0.26, 0.22) * s), col.lightened(0.1))
@@ -2911,6 +3703,7 @@ var status_panel: PanelContainer
 var detail_root: Control
 var menu_page: Control
 var thumbs := {}
+var thumbs_l := {}   # ไอคอนแยกตามชั้น (ถนน/ร้านค้า): คีย์ = ชนิด*10+ชั้น
 var icon_rects := {}
 var thumbs_started := false
 
@@ -3171,6 +3964,19 @@ func _icon_button(kind: String, size: Vector2, icon_px: float, col: Color) -> Bu
 	return b
 
 
+# ปุ่มที่ล็อก: โชว์ไอคอนกุญแจ + ไอคอนเงื่อนไข (pop/quest/skill) กับตัวเลข แทนข้อความยาวๆ
+func _set_tool_lock(b: Button, name_t: String, icon_kind: String, price_t: String) -> void:
+	_set_tool_text(b, name_t, price_t)
+	if not b.has_meta("lock"):
+		return
+	(b.get_meta("lock") as Control).visible = icon_kind != ""
+	var pic := b.get_meta("pic") as IconDraw
+	pic.visible = icon_kind != ""
+	if icon_kind != "":
+		pic.kind = icon_kind
+		pic.queue_redraw()
+
+
 func _set_tool_text(b: Button, name_t: String, price_t: String) -> void:
 	if b.has_meta("nl"):
 		(b.get_meta("nl") as Label).text = name_t
@@ -3228,14 +4034,44 @@ func _tool_button(t: int, name_t: String, price_t: String, kind: String, group: 
 	pl.add_theme_color_override("font_color", Color("#ffd98a"))
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(pl)
+	var prow := HBoxContainer.new()
+	prow.alignment = BoxContainer.ALIGNMENT_CENTER
+	prow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prow.add_theme_constant_override("separation", 4)
+	var pic := IconDraw.new("pop", Color("#e8f0ff"))
+	pic.custom_minimum_size = Vector2(24, 24)
+	pic.visible = false
+	prow.add_child(pic)
+	prow.add_child(pl)
+	v.add_child(prow)
+	var lic := IconDraw.new("lock", Color("#ffcf5a"))
+	b.add_child(lic)
+	lic.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	lic.offset_left = -38.0
+	lic.offset_top = 4.0
+	lic.offset_right = -4.0
+	lic.offset_bottom = 38.0
+	lic.visible = false
+	b.set_meta("lock", lic)
+	b.set_meta("pic", pic)
 	b.set_meta("nl", nl)
 	b.set_meta("pl", pl)
 	tool_btns[t] = b
 	return b
 
 
-func _thumb_mesh(t: int) -> Mesh:
+func _thumb_mesh(t: int, k: int = 1) -> Mesh:
+	if t == Defs.ROAD and k != 1:
+		if k == 4:
+			return LP.capsule(5)
+		if k == 5:
+			return LP.skywalk(5)
+		return LP.build(t, (k << 4) | 5)
+	if t == Defs.SHOP:
+		var sd := 0   # ร้านหลายแบบ: ไอคอนแต่ละชั้นโชว์ร้านคนละแบบ
+		while Defs.shop_variant(sd) != k % 4:
+			sd += 1
+		return LP.build(t, sd)
 	if t == Defs.PLANT:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -3248,6 +4084,8 @@ func _thumb_mesh(t: int) -> Mesh:
 		return LP.build(t, 3)
 	if t == Defs.HIGHWAY or t == Defs.EXPRESSWAY:
 		return LP.build(t, 5)
+	if t == Defs.ROAD:
+		return LP.build(t, 21)   # ถนนตรงแนวเหนือ-ใต้ บนพื้นดิน
 	return LP.build(t, 7)
 
 
@@ -3286,9 +4124,17 @@ func _make_thumbs() -> void:
 	pm.roughness = 1.0
 	plate.material_override = pm
 	vp.add_child(plate)
-	var types := icon_rects.keys()
-	for t in types:
-		var m := _thumb_mesh(t)
+	var jobs := []
+	for t in icon_rects.keys():
+		jobs.append([t, 1])
+		if t == Defs.ROAD or t == Defs.SHOP:
+			for k in Defs.LAYERS:
+				if k != 1 and Defs.LAYER_ALLOWED[k].has(t):
+					jobs.append([t, k])
+	for job in jobs:
+		var t: int = job[0]
+		var lk: int = job[1]
+		var m := _thumb_mesh(t, lk)
 		mi.mesh = m
 		var n := 0
 		var only := -1
@@ -3297,8 +4143,11 @@ func _make_thumbs() -> void:
 				n += 1
 				only = k
 		var pc := Color("#79c46a")
+		var pal := {0: Color("#7a5a3a"), 2: Color("#2f8fd0"), 3: Color("#1c4f7a"), 4: Color("#8d8f99"), 5: Color("#cfe6f7")}
 		if n == 1:
-			pc = {0: Color("#7a5a3a"), 2: Color("#bfe0f5"), 3: Color("#2f6f9f"), 4: Color("#3a4068")}.get(only, pc)
+			pc = pal.get(only, pc)
+		if lk != 1:
+			pc = pal.get(lk, pc)
 		pm.albedo_color = pc
 		var ab := m.get_aabb()
 		var c := ab.get_center()
@@ -3310,10 +4159,25 @@ func _make_thumbs() -> void:
 		var img := vp.get_texture().get_image()
 		if img != null:
 			var tex := ImageTexture.create_from_image(img)
-			thumbs[t] = tex
-			if icon_rects.has(t) and is_instance_valid(icon_rects[t]):
-				(icon_rects[t] as TextureRect).texture = tex
+			if lk == 1:
+				thumbs[t] = tex
+			thumbs_l[t * 10 + lk] = tex
+			_apply_thumb_layer()
 	vp.queue_free()
+	_apply_thumb_layer()
+
+
+# ไอคอนถนน/ร้านค้าในแถบสร้างเปลี่ยนหน้าตาตามชั้นที่กำลังดู
+func _apply_thumb_layer() -> void:
+	for t in icon_rects:
+		var r = icon_rects[t]
+		if not is_instance_valid(r):
+			continue
+		var key: int = t * 10 + layer
+		if thumbs_l.has(key):
+			(r as TextureRect).texture = thumbs_l[key]
+		elif thumbs.has(t):
+			(r as TextureRect).texture = thumbs[t]
 
 
 func _build_details() -> void:
@@ -3507,14 +4371,31 @@ func _build_ui() -> void:
 	gap.custom_minimum_size = Vector2(0, 12)
 	vb.add_child(gap)
 	var lgroup := ButtonGroup.new()
-	for k in [4, 2, 1, 0]:
+	for k in [4, 5, 1, 2, 0, 3]:
 		var lb := _big_button(LAYER_BTN_NAMES[k], Vector2(140, 60), 25)
 		lb.toggle_mode = true
 		lb.button_group = lgroup
 		if k == 1:
 			lb.button_pressed = true
 		lb.pressed.connect(_set_layer.bind(k))
+		layer_btns[k] = lb
+		var lic := IconDraw.new("lock", Color("#ffcf5a"))
+		lb.add_child(lic)
+		lic.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		lic.offset_left = -30.0
+		lic.offset_top = 3.0
+		lic.offset_right = -3.0
+		lic.offset_bottom = 30.0
+		lic.visible = false
+		lb.set_meta("lock", lic)
 		vb.add_child(lb)
+	var sgap := Control.new()
+	sgap.custom_minimum_size = Vector2(0, 8)
+	vb.add_child(sgap)
+	sub_btn = _big_button("ใต้ผิว", Vector2(140, 60), 25)   # โหมดมองท่อน้ำ รางรถไฟ ใต้อาคารและถนน
+	sub_btn.toggle_mode = true
+	sub_btn.pressed.connect(_toggle_sub_view)
+	vb.add_child(sub_btn)
 
 	# บนกลางขวา: เป้าหมายเควสต์ข้อถัดไป (กดเพื่อดูทั้งหมด)
 	var rbox := VBoxContainer.new()
@@ -3533,11 +4414,21 @@ func _build_ui() -> void:
 	qi.custom_minimum_size = Vector2(36, 36)
 	qi.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	th.add_child(qi)
+	var tvb := VBoxContainer.new()
+	tvb.add_theme_constant_override("separation", 4)
+	th.add_child(tvb)
 	tracker_label = Label.new()
 	tracker_label.add_theme_font_size_override("font_size", 22)
-	tracker_label.custom_minimum_size = Vector2(290, 0)
+	tracker_label.custom_minimum_size = Vector2(330, 0)
 	tracker_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	th.add_child(tracker_label)
+	tvb.add_child(tracker_label)
+	tracker_hint = Label.new()
+	tracker_hint.add_theme_font_size_override("font_size", 19)
+	tracker_hint.add_theme_color_override("font_color", Color("#bfe6ff"))
+	tracker_hint.custom_minimum_size = Vector2(330, 0)
+	tracker_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tracker_hint.visible = false
+	tvb.add_child(tracker_hint)
 	_ignore_mouse(tracker_panel)
 	_make_tappable(tracker_panel, _open_quests)
 
@@ -3550,10 +4441,11 @@ func _build_ui() -> void:
 	# แท็บหมวดสิ่งก่อสร้าง (ซ้าย)
 	var cb := VBoxContainer.new()
 	cb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	cb.add_theme_constant_override("separation", 2)
 	lbox.add_child(cb)
 	var cgroup := ButtonGroup.new()
 	for ci in CATEGORIES.size():
-		var tb := _big_button(CATEGORIES[ci][0], Vector2(150, 52), 22)
+		var tb := _big_button(CATEGORIES[ci][0], Vector2(150, 40), 20)
 		tb.toggle_mode = true
 		tb.button_group = cgroup
 		if ci == 0:
@@ -3580,6 +4472,7 @@ func _build_ui() -> void:
 	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tool_sc = sc
 	bar.add_child(sc)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
@@ -3592,5 +4485,6 @@ func _build_ui() -> void:
 			var b := _tool_button(t, nm, pr, "", group)
 			hb.add_child(b)
 			cat_btns[ci].append(b)
+	bar.add_child(_tool_button(Defs.UPGRADE, "อัปเกรด", "", "upgrade", group))
 	bar.add_child(_tool_button(Defs.BULLDOZE, "รื้อ", "", "bulldoze", group))
 	_set_category(0)
