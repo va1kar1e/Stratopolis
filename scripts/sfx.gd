@@ -70,9 +70,9 @@ static func hum(dur: float = 3.0) -> AudioStreamWAV:
 	return _make(s, true)
 
 
-# จิ้งหรีดตอนกลางคืน (เบาและนุ่ม): ชุดเสียงสั้นๆ 3 จังหวะ ห่างกันนาน ความยาวลูป 4 วินาที โทนต่ำลงและมีเอนเวโลปนุ่ม ไม่แหลม
+# จิ้งหรีดตอนกลางคืน (เบาและนุ่ม): ชุดเสียงสั้นๆ 3 จังหวะ ห่างกันนาน ความยาวลูป 2 วินาที (ลูป 4 วินาทีทำให้เกมแครช SIGSEGV ในเธรดเสียงบน Android: อย่าเพิ่ม) โทนต่ำลงและมีเอนเวโลปนุ่ม ไม่แหลม
 static func crickets() -> AudioStreamWAV:
-	var n := RATE * 4
+	var n := RATE * 2
 	var s := PackedFloat32Array()
 	s.resize(n)
 	for i in n:
