@@ -57,7 +57,7 @@ const DOME_R := 28
 const T_MAX := 10
 const T_SAND := 9     # ชั้นพื้นดิน: ชายหาด (ทรายริมน้ำ) สร้างได้เหมือนที่ว่าง และเป็นที่ตั้งของสิ่งปลูกสร้างริมหาด
 const TERRAIN_NAMES := ["ที่ว่าง", "ป่าไม้", "แม่น้ำ/ทะเล", "ภูเขา", "แหล่งแร่", "แหล่งน้ำมัน", "แหล่งก๊าซธรรมชาติ", "ฝูงปลาทะเล", "ใต้แผ่นดิน", "ชายหาด", "เขตโดม"]
-const BRIDGE_TYPES := [ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, PIPE, TRACK, POLE, MTRACK]   # สร้างบนน้ำได้เป็นสะพาน (ราคา x3)
+const BRIDGE_TYPES := [ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, PIPE, SEWER, TRACK, POLE, MTRACK]   # สร้างบนน้ำได้เป็นสะพาน (ราคา x3)
 const WATER_BUILD := [PORT, LIFT, SOLAR, WIND, FISHERY, HYDRO]   # สิ่งก่อสร้างที่ลอยบนน้ำได้
 const BRIDGE_MULT := 3.0
 const MOUNTAIN_CLEAR_COST := 100
@@ -102,8 +102,9 @@ const INFO_BASE := {
 	POWER: {"name": "โรงไฟฟ้า", "cost": 1200, "supply": 120.0, "upkeep": 8.0},
 	WATER: {"name": "ปั๊มน้ำ", "cost": 800, "supply": 100.0, "upkeep": 5.0},
 	LANDFILL: {"name": "ที่ฝังกลบ", "cost": 600, "supply": 100.0, "radius": 9, "upkeep": 4.0},
-	POLE: {"name": "เสาไฟ", "cost": 30, "upkeep": 0.3},
+	POLE: {"name": "ตู้ไฟ/สื่อสาร", "cost": 120, "upkeep": 0.6},
 	PIPE: {"name": "ท่อน้ำ", "cost": 20, "upkeep": 0.2},
+	SEWER: {"name": "ท่อน้ำเสีย", "cost": 20, "upkeep": 0.2},
 	LIFT: {"name": "ลิฟต์", "cost": 250, "upkeep": 1.5},
 	STATION: {"name": "สถานี", "cost": 600, "upkeep": 6.0},
 	TRACK: {"name": "ราง", "cost": 40, "upkeep": 0.6},
@@ -138,7 +139,9 @@ const INFO_BASE := {
 	DEEPFISH: {"name": "ประมงทะเล", "cost": 900, "power": 12.0, "water": 5.0, "waste": 8.0, "upkeep": 7.0, "skill": 15},
 	FIRESTATION: {"name": "สถานีดับเพลิง", "cost": 700, "upkeep": 6.0},
 	SCHOOL: {"name": "โรงเรียน", "cost": 600, "upkeep": 22.0},
-	FIBER: {"name": "เสา Fiber", "cost": 25, "upkeep": 0.25},
+	FIBER: {"name": "โมดูลสื่อสาร", "cost": 60, "upkeep": 0.3},
+	WIRE: {"name": "สายไฟใต้ดิน", "cost": 10, "upkeep": 0.0},
+	COMMWIRE: {"name": "สายสื่อสารใต้ดิน", "cost": 10, "upkeep": 0.0},
 	CELLTOWER: {"name": "เสาสัญญาณ", "cost": 450, "upkeep": 4.0, "comm": {"r": 7}},
 	BASESTATION: {"name": "สถานีรับส่งสัญญาณ", "cost": 1400, "upkeep": 12.0, "comm": {"r": 13}},
 	TELCO: {"name": "บริษัทโทรศัพท์", "cost": 2200, "upkeep": 30.0, "comm": {"r": 4, "cap": 400.0}},
@@ -162,12 +165,12 @@ const INFO_BASE := {
 
 # สิ่งปลูกสร้างที่แต่ละชั้นสร้างได้ (0 = ใต้ดิน, 1 = พื้นดิน, 2 = ชั้นฟ้า)
 const LAYER_ALLOWED_BASE := [
-	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO, SATSTATION],
-	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO, SATSTATION],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, SEWER, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, SEWER, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, SEWER, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SEWER, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
 ]
 const LAYER_BLURB := [
 	"ใต้ดิน (ใต้แผ่นดิน): เหมือง โรงถลุง ที่ฝังกลบ ความร้อนใต้พิภพ ที่พักใต้ดิน",
@@ -200,7 +203,10 @@ const CELLTOWER := 62     # เสาสัญญาณมือถือ
 const BASESTATION := 63   # สถานีรับส่งสัญญาณ (ไกลกว่าเสา)
 const TELCO := 64         # บริษัทโทรศัพท์ (ชุมสาย: รับสมาชิก เก็บค่าบริการ)
 const SATSTATION := 65    # สถานีดาวเทียม (ครอบคลุมทุกชั้น)
-const FIBER := 9004       # เครื่องมือวางเสา/สาย Fiber (เป็นชั้นข้อมูลแยก วางทับเสาไฟได้)
+const FIBER := 9004       # เครื่องมือติดโมดูลสื่อสาร (Fiber) บนตู้ไฟ: ตู้เดียวใช้ร่วมกันทั้งไฟและสื่อสาร
+const COMMWIRE := 9006   # เครื่องมือลากสายสื่อสารใต้ดินระหว่างตู้ (แยกจากสายไฟ ทับช่องเดียวกันได้)
+const SEWER := 9007        # ท่อน้ำเสียใต้ผิว (สีน้ำตาล) ต่อบ้านไปโรงบำบัด ทับท่อน้ำ/สายได้ แต่ทับรางไม่ได้
+const WIRE := 9005        # เครื่องมือลากสายไฟใต้ดินระหว่างตู้ 2 ตู้ (สายสื่อสาร=COMMWIRE แยกต่างหาก ท่อน้ำแยกอีกอย่าง)
 const SHUTTLEPORT := 55   # ท่ายานอวกาศรับส่ง (ระบบขนส่งข้ามชั้น: พื้นดิน/ฟ้า/อวกาศ)
 const HELIPAD := 60       # ลานจอดเฮลิคอปเตอร์ (ชั้นฟ้า: ท่องเที่ยว VIP)
 const AIRFIELD := 61      # ลานเครื่องบิน (ชั้นฟ้า: ส่งออกเล็ก + นับเป็นสนามบินให้โรงแรม x1.5)
@@ -352,7 +358,7 @@ const ATTACH_R2 := 2      # อาคารต้องอยู่ติดเ�
 # ---------------------------------------------------------------- สร้างรายการเควสต์ (200+ ข้อ) จากแม่แบบ
 const QUEST_CATS := ["เมือง", "การศึกษา", "สิ่งแวดล้อม", "สิ่งก่อสร้าง", "เศรษฐกิจ", "ภัยพิบัติ/แปลก", "หลายชั้น", "บทสอน"]
 const CAT_GUIDE := 7
-const QUEST_VER := 13     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
+const QUEST_VER := 16     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
 
 static var CAT: Dictionary = _build_cat()
 static var INFO: Dictionary = _build_info()
@@ -374,7 +380,7 @@ static func _cat_of(m: String) -> int:
 		return 0
 	if m == "repaid":
 		return 4
-	if m == "export" or m == "retail" or m == "tourism" or m == "produced" or m == "transit" or m == "shuttle" or m == "smelted" or m == "asset" or m == "trade_n" or m == "sites" or m == "upgraded" or m == "upgraded3" or m == "buried" or m == "signal" or m == "subs" or m == "fiber" or m == "sats":
+	if m == "export" or m == "retail" or m == "tourism" or m == "produced" or m == "transit" or m == "shuttle" or m == "smelted" or m == "asset" or m == "trade_n" or m == "sites" or m == "upgraded" or m == "upgraded3" or m == "buried" or m == "signal" or m == "subs" or m == "fiber" or m == "wires" or m == "sewers" or m == "sats":
 		return 4
 	if m == "disasters" or m == "ins" or m == "claims" or m == "weird":
 		return 5
@@ -463,7 +469,7 @@ static func _build_dome_only() -> Dictionary:
 
 # เครื่องมือชั้นใต้ผิว (วางใต้อาคาร/ถนนได้ เก็บเป็นชั้นข้อมูลแยก ไม่ใช่อาคาร): ท่อน้ำ รางรถไฟ รางแม่เหล็ก
 static func is_sub(t: int) -> bool:
-	return t == PIPE or t == TRACK or t == MTRACK
+	return t == PIPE or t == SEWER or t == TRACK or t == MTRACK
 
 
 static func is_cat(t: int) -> bool:
@@ -541,15 +547,19 @@ static func _guide_quests() -> Array:
 		["road", "ปูถนนสายแรก", "สร้างถนนติดกัน 9 ช่อง", "road", 9, 200,
 			"แตะหมวด 'ก่อสร้าง' ด้านซ้าย เลือก 'ถนน' แล้วลากนิ้วเป็นเส้นตรงบนพื้นหญ้า (ช่องเป็นสีเหลือง) แล้วกด 'ยืนยัน' ที่แถบกลางล่าง  ·  สองนิ้ว: ซูมและหมุนกล้อง"],
 		["house", "บ้านหลังแรก", "สร้างบ้าน 1 หลังติดถนน", "house", 1, 200,
-			"เลือก 'บ้าน' แตะช่องข้างถนนเพื่อดูราคา แล้วแตะช่องเดิมซ้ำเพื่อสร้าง  ·  บ้านต้องติดถนนเสมอ  ·  เว้นช่องว่างไว้ 1 ช่องระหว่างบ้านสำหรับเสาไฟ"],
+			"เลือก 'บ้าน' แตะช่องข้างถนนเพื่อดูราคา แล้วแตะช่องเดิมซ้ำเพื่อสร้าง  ·  บ้านต้องติดถนนเสมอ  ·  วางให้มีช่องว่างข้างบ้านไว้สำหรับตู้ไฟ"],
 		["power", "โรงไฟฟ้า", "สร้างโรงไฟฟ้า 1 แห่ง ($1,200)", "power", 1, 300,
-			"โรงไฟฟ้าอยู่หมวด 'สาธารณูปโภค' วางไว้ปลายแถวบ้าน  ·  ไฟไม่ไปถึงบ้านเอง ต้องต่อเสาไฟในขั้นถัดไป"],
-		["pole", "ลากสายไฟ", "สร้างเสาไฟ 3 ต้น", "t%d" % POLE, 3, 150,
-			"วางเสาไฟให้ต่อกันจากโรงไฟฟ้ามาทางบ้าน  ·  เสาห่างกันไม่เกิน 3 ช่อง และบ้านต้องอยู่ติดเสา (รวมแนวทแยง)  ·  ลากเลือกหลายช่องแล้วยืนยันครั้งเดียวได้"],
+			"โรงไฟฟ้าอยู่หมวด 'สาธารณูปโภค' วางไว้ปลายแถวบ้าน  ·  ไฟไม่ไปถึงบ้านเอง ต้องวางตู้ไฟแล้วลากสายใต้ดินในขั้นถัดไป"],
+		["pole", "ตู้ไฟ", "สร้างตู้ไฟ/สื่อสาร 2 ตู้ ($120)", "t%d" % POLE, 2, 150,
+			"ตู้อยู่หมวด 'สาธารณูปโภค' เป็นปลายสายที่อยู่บนดิน  ·  วางตู้ 1 ตู้ติดโรงไฟฟ้า และอีก 1 ตู้ติดแถวบ้าน (ตู้ที่ติดอาคาร จ่ายไฟให้อาคารนั้นได้ รวมแนวทแยง)"],
+		["wire", "ลากสายไฟใต้ดิน", "ลากสายไฟใต้ดิน 1 เส้นเชื่อมตู้ 2 ตู้ (สายสื่อสารลากแยกอีกเส้น ทับช่องเดียวกันได้)", "wires", 1, 200,
+			"เลือกเครื่องมือ 'สายไฟใต้ดิน' ระบบเปิดโหมดใต้ผิวให้เอง จะเห็นตารางขาวโปร่งใส  ·  แตะตู้แรก ลากนิ้วผ่านช่องระหว่างกลางไปจนถึงตู้ที่สอง แล้วกดยืนยัน  ·  สายใต้ดินยาวได้ 8 ช่อง (อัปเกรดตู้เพื่อให้ไกลขึ้น) สายสื่อสารเป็นอีกเครื่องมือหนึ่ง ลากแยกต่างหาก (ทับช่องเดียวกับสายไฟได้)"],
 		["water", "น้ำประปา", "สร้างปั๊มน้ำ 1 แห่ง ($800)", "water", 1, 300,
-			"ปั๊มน้ำอยู่หมวด 'สาธารณูปโภค' วางไว้ปลายแถวบ้านอีกด้าน  ·  ต้องมีท่อน้ำเชื่อมถึงทุกบ้าน"],
+			"ปั๊มน้ำอยู่หมวด 'สาธารณูปโภค' ต้องวางติดผืนน้ำ (ข้างๆ เป็นแม่น้ำ ทะเลสาบ หรือทะเล)  ·  ต้องมีท่อน้ำเชื่อมถึงทุกบ้าน"],
 		["pipe", "วางท่อน้ำ", "สร้างท่อน้ำ 8 ช่อง", "t%d" % PIPE, 8, 150,
-			"ท่อน้ำต้องวางต่อเนื่องติดกัน ห้ามเว้น เริ่มจากปั๊มน้ำไปจนติดบ้านทุกหลัง  ·  แตะบ้านดู ถ้าขาดจะขึ้น 'ไม่มีน้ำ'"],
+			"ท่อน้ำเป็นสายใต้ดินของตัวเอง ไม่ต้องมีตู้: ลากเป็นเส้นตรงได้ครั้งละ 20 ช่อง ต้องต่อเนื่องติดกัน เริ่มจากปั๊มน้ำไปจนติดบ้านทุกหลัง  ·  แตะบ้านดู ถ้าขาดจะขึ้น 'ไม่มีน้ำ'"],
+		["sewer", "วางท่อน้ำเสีย", "สร้างท่อน้ำเสีย 6 ช่อง", "sewers", 6, 150,
+			"บำบัดน้ำเสียใช้ท่อน้ำเสีย (สีน้ำตาล) ต่อจากบ้านไปถึงโรงบำบัด ซึ่งต้องวางติดผืนน้ำเหมือนปั๊มน้ำ  ·  เลือกเครื่องมือ 'ท่อน้ำเสีย' ลากตามตารางในโหมดใต้ผิว ทับท่อน้ำและสายได้ แต่ทับรางรถไฟไม่ได้  ·  แตะบ้านดู ถ้าไม่ต่อจะขึ้น 'น้ำเสียยังไม่ถูกบำบัด'"],
 		["landfill", "กำจัดขยะ", "สร้างที่ฝังกลบ 1 แห่ง ($600)", "t%d" % LANDFILL, 1, 300,
 			"ที่ฝังกลบรับขยะจากอาคารในรัศมี 9 ช่อง ไม่ต้องต่อท่อ  ·  วางใกล้บ้านได้เลย"],
 		["shop", "ร้านค้าแห่งแรก", "สร้างร้านค้า 1 แห่ง", "shop", 1, 300,
@@ -557,7 +567,7 @@ static func _guide_quests() -> Array:
 		["pop4", "มีคนย้ายเข้า", "ประชากรถึง 4 คน", "pop", 4, 400,
 			"แตะบ้านหรือร้านค้าเพื่อดูว่าขาดอะไร (ไม่มีไฟ / ไม่มีน้ำ / ไม่มีที่ทิ้งขยะ / ไม่ติดถนน) แล้วต่อเพิ่ม  ·  ประชากรจ่ายภาษีทุก 3 วินาที (1 รอบ)"],
 		["house4", "ขยายชุมชน", "สร้างบ้านรวม 4 หลัง", "house", 4, 300,
-			"บ้านใหม่ต้องติดถนน ติดเสาไฟ และติดท่อน้ำ  ·  แต่ละหลังจ่ายภาษีคืนทุนภายในไม่กี่นาที"],
+			"บ้านใหม่ต้องติดถนน ติดตู้ไฟ และติดท่อน้ำ  ·  แต่ละหลังจ่ายภาษีคืนทุนภายในไม่กี่นาที"],
 		["income", "รายได้เป็นบวก", "รายได้สุทธิถึง $15 ต่อรอบ", "income", 15, 400,
 			"ดูตัวเลขใต้ไอคอนเงินที่มุมซ้ายบน (กำไรต่อรอบ)  ·  ติดลบให้เพิ่มบ้านหรือร้านค้า  ·  แตะแถบสถานะเพื่อดูรายละเอียดทั้งหมด"],
 		["pop24", "ชุมชนแรก", "ประชากรถึง 24 คน", "pop", 24, 500,
@@ -573,9 +583,17 @@ static func _guide_quests() -> Array:
 		["school", "โรงเรียนแห่งแรก", "สร้างโรงเรียน 1 แห่ง", "school", 1, 600,
 			"โรงเรียนอยู่หมวด 'บริการ' เพิ่มทักษะประชากรทำให้ภาษีสูงขึ้น  ·  ค่าดูแลสูง ($22 ต่อรอบ) ควรสร้างเมื่อรายได้ต่อรอบเกิน $40"],
 		["solar", "พลังงานสะอาด", "สร้างโซลาร์เซลล์ 2 แห่ง", "t%d" % SOLAR, 2, 500,
-			"โซลาร์ผลิตไฟเฉพาะกลางวัน (กลางคืนไม่ผลิต) ต้องต่อเสาไฟเหมือนโรงไฟฟ้า  ·  ช่วยเพิ่มสัดส่วนไฟสะอาด  ·  ทำข้อนี้สำเร็จแล้วจะปลดล็อกโซนชั้นฟ้า"],
+			"โซลาร์ผลิตไฟเฉพาะกลางวัน (กลางคืนไม่ผลิต) ต้องมีตู้ไฟติดและต่อสายใต้ดินเหมือนโรงไฟฟ้า  ·  ช่วยเพิ่มสัดส่วนไฟสะอาด  ·  ทำข้อนี้สำเร็จแล้วจะปลดล็อกโซนชั้นฟ้า"],
 		["sky", "ออกสู่ทะเล", "สร้างอาคารบนพื้นน้ำ 1 หลัง", "layer2", 1, 600,
 			"โซนพื้นน้ำปลดล็อกแล้ว: กดปุ่ม 'พื้นน้ำ' ด้านขวา แมพทะเลแยกจากพื้นดิน  ·  ต่อกับพื้นดินด้วยลิฟต์ (วางลิฟต์บนพื้นดินแล้วจะโผล่ในทุกแมพที่ปลดล็อก)  ·  ใต้น้ำเป็นแมพของตัวเอง มีฝูงปลา น้ำมัน ก๊าซ"],
+		["upgrade", "อัปเกรดอาคาร", "อัปเกรดอาคาร 1 หลังเป็นระดับ 2", "upgraded", 1, 500,
+			"เลือกเครื่องมือ 'อัปเกรด' แล้วแตะอาคาร (ราคาประมาณ 70% ของราคาสร้าง) ระดับสูงขึ้นจ่ายภาษีมากขึ้น  ·  อัปเกรดตู้ไฟทำให้ลากสายใต้ดินได้ไกลขึ้น (8 → 14 → 20 ช่อง)"],
+		["tower", "เสาสัญญาณแรก", "สร้างเสาสัญญาณ 1 ต้น ($450)", "t%d" % CELLTOWER, 1, 400,
+			"ปลดล็อกเมื่อประชากรถึง 60 คน  ·  เสาสัญญาณอยู่หมวด 'สาธารณูปโภค' ครอบคลุมบ้านในรัศมี 7 ช่อง แต่ต้องต่อถึงบริษัทโทรศัพท์: ติดตั้งเสาไว้ติดตู้ที่มีโมดูลสื่อสาร (เครื่องมือ 'โมดูลสื่อสาร') แล้วลาก 'สายสื่อสารใต้ดิน' ระหว่างตู้"],
+		["telco", "บริษัทโทรศัพท์", "สร้างบริษัทโทรศัพท์ 1 แห่ง ($2,200)", "t%d" % TELCO, 1, 600,
+			"ปลดล็อกเมื่อประชากรถึง 100 คน  ·  วางไว้ติดตู้ที่มีโมดูลสื่อสารซึ่งต่อสายมาจากเสาสัญญาณ  ·  รับสมาชิกได้ 400 คนต่อแห่ง และเก็บค่าบริการทุกรอบ ช่วงแรกสมาชิกน้อยอาจยังไม่คุ้มค่าดูแล $30 ต่อรอบ"],
+		["subs", "ผู้ใช้บริการ", "มีสมาชิกโทรศัพท์ 50 คน", "subs", 50, 600,
+			"แตะเสาสัญญาณหรือบริษัทโทรศัพท์ดูว่าออนไลน์ไหม  ·  บ้านต้องอยู่ในรัศมีสัญญาณและเสาต้องต่อ Fiber ถึงบริษัท  ·  สัญญาณครอบคลุมเพิ่มความพึงพอใจและรายได้ค้าขาย"],
 	]
 	var out: Array = []
 	for e in g:
@@ -634,9 +652,9 @@ static func _make_quests() -> Array:
 		["upgraded3", [1, 5, 15], "ระดับสูงสุด %d", "มีอาคารระดับ 3 %d หลัง", 900.0, 0.0],
 		["signal", [20, 50, 80, 95], "สัญญาณ %d%%", "สัญญาณครอบคลุมประชากร %d%%", 600.0, 0.0],
 		["subs", [100, 400, 1000, 2500], "สมาชิก %d", "มีผู้ใช้บริการโทรศัพท์ %d คน", 700.0, 0.0],
-		["fiber", [10, 40, 120], "ใยแก้ว %d", "วางเสา Fiber %d ต้น", 350.0, 0.0],
+		["fiber", [10, 40, 120], "โมดูลสื่อสาร %d", "ติดโมดูลสื่อสารบนตู้ %d ตู้", 350.0, 0.0],
 		["sats", [1, 2], "ดาวเทียม %d", "มีสถานีดาวเทียม %d แห่ง", 1500.0, 0.0],
-		["buried", [5, 20, 60, 150], "ฝังสายไฟ %d", "ฝังเสาไฟลงใต้ดิน %d ต้น (เครื่องมือ 'อัปเกรด' ที่เสาไฟ)", 400.0, 0.0],
+		["buried", [5, 20, 60, 150], "ตู้อัปเกรด %d", "มีตู้ไฟ/สื่อสารระดับ 2 ขึ้นไป %d ตู้ (เครื่องมือ 'อัปเกรด' ที่ตู้)", 400.0, 0.0],
 		["income", [50, 100, 200, 400, 800, 1500, 3000, 6000], "กำไร $%d/รอบ", "รายได้สุทธิถึง $%d ต่อรอบ", 500.0, 0.0],
 		["money", [10000, 25000, 50000, 100000, 250000], "เงินสะสม $%d", "มีเงินสะสมถึง $%d", 500.0, 0.0],
 		["skill", [10, 20, 35, 40, 60, 70, 85, 90, 95], "ทักษะ %d", "ทักษะประชากรถึง %d", 600.0, 3.0],
@@ -711,7 +729,7 @@ static func shop_variant(seed_value: int) -> int:
 	return (h >> 13) % 4
 
 # เวอร์ชันรูปแบบเซฟ: 7 = เพิ่มระดับอัปเกรด (levels); 6 = เลย์เอาต์ 6 ชั้นใหม่ (ชั้น 2 พื้นน้ำ). เซฟเก่ากว่านี้ถูกย้ายอัตโนมัติตอนโหลด
-const SAVE_VERSION := 7
+const SAVE_VERSION := 8
 
 
 # ---- ระบบอัปเกรดสิ่งปลูกสร้าง (ระดับ 1-3) ----
@@ -720,12 +738,14 @@ const LV_MULT := [1.0, 1.7, 2.8]      # ผลผลิต/ความจุ/�
 const LV_RADIUS := [1.0, 1.4, 1.8]      # รัศมีครอบคลุม (โรงเรียน ดับเพลิง สวน ที่ฝังกลบ โรงบำบัด ศูนย์เตือนภัย) ตามระดับ
 const LV_UPKEEP := [1.0, 1.2, 1.45]   # ค่าบำรุงโตช้ากว่าผลประโยชน์
 const LV_COST := [0.7, 1.3]           # ค่าอัปเกรดเป็นสัดส่วนของราคาสร้าง (ระดับ 1->2, 2->3)
-const TELCO_FEE := 0.55                 # ค่าบริการต่อผู้ใช้ต่อรอบ
+const TELCO_FEE := 0.75                 # ค่าบริการต่อผู้ใช้ต่อรอบ
 const SIGNAL_SAT := 8.0                  # ความพึงพอใจ +สูงสุด เมื่อสัญญาณครอบคลุมทั้งเมือง
 const SIGNAL_COM := 0.12                 # รายได้ค้าขาย +สูงสุด เมื่อสัญญาณครอบคลุมทั้งเมือง
 const FIBER_BURY := 2.5                  # ค่าฝังสาย Fiber = ราคาสาย x เท่านี้
 const FIBER_UPKEEP_BURIED := 0.12
-const POLE_BURY_MULT := 3.0              # ค่าฝังสายไฟต่อต้น = ราคาเสา x เท่านี้
+const CAB_RANGE := [8, 14, 20]           # สายใต้ดินยาวสุด (ช่องใต้ดินระหว่างตู้ 2 ตู้ที่อยู่บนดิน) ตามระดับตู้ 1-3
+const WIRE_COST := 10.0                  # ค่าสายใต้ดินต่อช่อง (ตามตัวคูณชั้น)
+const PIPE_RUN_MAX := 20                 # ท่อน้ำลากได้ยาวสุดต่อรอบ (ช่อง) ไม่ต้องมีตู้
 const BURY_SAT := 0.2                    # ความพึงพอใจ +ต่อต้นที่ฝัง (สูงสุด 6)
 const BURY_ECO := 0.15                   # ดัชนีสิ่งแวดล้อม +ต่อต้น (สูงสุด 6)
 const BURY_TOUR := 0.005                 # รายได้ท่องเที่ยว +ต่อต้น (สูงสุด 15%)
@@ -734,21 +754,20 @@ const LV_NAMES := ["ระดับ 1", "ระดับ 2", "ระดับ 3"
 
 
 static func upgradable(t: int) -> bool:
-	if t == NONE or is_road(t) or t == PIPE or t == TRACK or t == MTRACK:
+	if t == NONE or is_road(t) or t == PIPE or t == SEWER or t == TRACK or t == MTRACK:
 		return false
 	return INFO.has(t)
 
 
-# เสาไฟอัปเกรดได้ระดับเดียว = ฝังสายไฟลงใต้ดิน
-static func max_level(t: int) -> int:
-	return 2 if t == POLE else LV_MAX
+static func max_level(_t: int) -> int:
+	return LV_MAX
 
 
 # ข้อความอธิบายผลประโยชน์ของการอัปเกรดเป็นระดับ nl (2 หรือ 3)
 static func upgrade_blurb(t: int, nlv: int) -> String:
 	var m: float = LV_MULT[nlv - 1]
 	if t == POLE:
-		return "ฝังสายไฟลงใต้ดิน (ฝังทั้งแนวที่ต่อกัน) ไฟยังต่อกันเหมือนเดิม  ·  เมืองสวยขึ้น: ความพึงพอใจ สิ่งแวดล้อม และท่องเที่ยวเพิ่มตามจำนวนที่ฝัง"
+		return "สายใต้ดินที่ต่อจากตู้นี้ยาวขึ้นเป็น %d ช่อง (จากเดิม %d)  ·  เมืองสวยขึ้น: ความพึงพอใจ สิ่งแวดล้อม และท่องเที่ยวเพิ่มเล็กน้อย" % [CAB_RANGE[nlv - 1], CAB_RANGE[nlv - 2]]
 	if t == LIFT:
 		return "รถและยานวิ่งผ่านลิฟต์ได้" if nlv == 2 else "ลิฟต์ความจุสูงสุด รถ/ยานผ่านได้เต็มที่"
 	if t == TELCO or t == SATSTATION:

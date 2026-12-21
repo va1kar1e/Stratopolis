@@ -1700,8 +1700,8 @@ func _sync_movers() -> void:
 			mtracks.append(i)
 			mstations += 1
 	for sk in snodes:
-		var rci: int = sk >> 1
-		if (sk & 1) == 1:
+		var rci: int = sk >> 2
+		if (sk & 3) == 1:
 			if city.rail[rci] == 1:
 				tracks.append(rci)
 			elif city.rail[rci] == 2:
@@ -1773,6 +1773,9 @@ func _update_movers(delta: float) -> void:
 			dir.y = 0.0
 			var n: Node3D = m["n"]
 			n.scale = Vector3.ONE * (0.82 if city.lk(m["from"]) == 3 else 1.0)
+			if kind == "train" or kind == "maglev":   # รถไฟวิ่งใต้ผิว: เห็นเฉพาะตอนเปิดโหมดใต้ผิว หรือเมื่อเข้าสถานีบนพื้น
+				var st_t := Defs.STATION if kind == "train" else Defs.MSTATION
+				n.visible = sub_view or city.type[m["from"]] == st_t or city.type[m["to"]] == st_t
 			var h: float = LIFT_H[kind]
 			if dir.length() > 0.01:
 				var lane_v := Vector3(-dir.z, 0, dir.x) * float(m["lane"])
@@ -2174,7 +2177,9 @@ func _move_cursor(c: Vector2i) -> void:
 	elif cur_tool == Defs.PLANT:
 		ok = city.plant_error(c.x, c.y, L) == ""
 	elif cur_tool == Defs.UPGRADE:
-		ok = (city.fiber_bury_error(ci) == "") if city.fiber_target(ci) else (city.upgrade_error(ci) == "")
+		ok = city.upgrade_error(ci) == ""
+	elif _is_wire(cur_tool):
+		ok = true
 	else:
 		ok = city.cell_error(cur_tool, ci) == ""
 	(cursor.material_override as BendMat).albedo_color = Color(0.2, 1, 0.3, 0.5) if ok else Color(1, 0.2, 0.2, 0.5)
@@ -2207,7 +2212,11 @@ func _sel_toggle(c: Vector2i, add: bool) -> void:
 	if add:
 		if sel.has(ci):
 			return
-		var err := city.cell_error(cur_tool, ci)
+		var err := "" if _is_wire(cur_tool) else city.cell_error(cur_tool, ci)
+		if err == "" and (cur_tool == Defs.PIPE or cur_tool == Defs.SEWER) and sel.size() >= Defs.PIPE_RUN_MAX:
+			err = "ท่อรอบละไม่เกิน %d ช่อง ยืนยันก่อนแล้วลากต่อ" % Defs.PIPE_RUN_MAX
+		if err == "" and _is_wire(cur_tool) and sel.size() >= 2 * Defs.CAB_RANGE[2] + 2:
+			err = "เลือกช่องเยอะเกินไป"
 		if err != "":
 			_play("error")
 			_toast(err)
@@ -2246,6 +2255,55 @@ func _sel_drag(c: Vector2i) -> void:
 	_sel_toggle(c, sel_add)
 
 
+# เรียงช่องที่เลือกเป็นแนวสายจากตู้หนึ่งไปอีกตู้ (BFS ผ่านเฉพาะช่องที่เลือก ติดกันทีละช่องรวมแนวทแยง) ไม่ได้แนว = []
+func _is_wire(t: int) -> bool:
+	return t == Defs.WIRE or t == Defs.COMMWIRE
+
+
+func _wire_kind(t: int) -> int:
+	return 1 if t == Defs.COMMWIRE else 0
+
+
+func _wire_path() -> Array:
+	var cabs := []
+	var wk := _wire_kind(sel_tool)
+	for ci in sel:
+		if city.wire_end_ok(ci, wk):
+			cabs.append(ci)
+	if cabs.size() != 2:
+		return []
+	var src: int = cabs[0]
+	var dst: int = cabs[1]
+	var prev := {src: -1}
+	var q := [src]
+	var h := 0
+	while h < q.size():
+		var c: int = q[h]
+		h += 1
+		if c == dst:
+			break
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dz == 0:
+					continue
+				var x := city.lx(c) + dx
+				var z := city.lz(c) + dz
+				if not city.inb(x, z):
+					continue
+				var j := city.idx(x, z, city.lk(c))
+				if sel.has(j) and not prev.has(j):
+					prev[j] = c
+					q.append(j)
+	if not prev.has(dst):
+		return []
+	var path := []
+	var cur := dst
+	while cur != -1:
+		path.push_front(cur)
+		cur = prev[cur]
+	return path
+
+
 func _sel_clear() -> void:
 	for ci in sel:
 		(sel[ci] as Node).queue_free()
@@ -2268,8 +2326,19 @@ func _sel_update_bar() -> void:
 	sel_bar.visible = not sel.is_empty()
 	if sel.is_empty():
 		return
+	if _is_wire(sel_tool):
+		var wp := _wire_path()
+		var wn: String = Defs.INFO[sel_tool]["name"]
+		if wp.is_empty():
+			sel_label.text = wn + ": เลือกตู้ 2 ตู้ (หรือโรงไฟฟ้า/โรงสื่อสารเป็นปลายสายได้ ยาว 20 ช่องไม่ต้องมีตู้) แล้วลากผ่านช่องระหว่างกลาง"
+			sel_label.add_theme_color_override("font_color", Color("#ffd27a"))
+		else:
+			var we := city.wire_error(wp, _wire_kind(sel_tool))
+			sel_label.text = "%s ยาว %d ช่อง  $%d%s" % [wn, wp.size() - 2, int(city.wire_cost(wp)), ("" if we == "" else "  ·  " + we)]
+			sel_label.add_theme_color_override("font_color", Color.WHITE if we == "" else Color("#ff9a8a"))
+		return
 	var cost := _sel_cost()
-	sel_label.text = "%s  %d ช่อง  รวม $%d" % [Defs.INFO[sel_tool]["name"], sel.size(), cost]
+	sel_label.text = "%s  %d ช่อง  รวม $%d%s" % [Defs.INFO[sel_tool]["name"], sel.size(), cost, ("  (สูงสุด %d)" % Defs.PIPE_RUN_MAX) if (sel_tool == Defs.PIPE or sel_tool == Defs.SEWER) else ""]
 	sel_label.add_theme_color_override("font_color", Color("#ff9a8a") if (cost > city.money and not city.sandbox) else Color.WHITE)
 
 
@@ -2277,6 +2346,19 @@ func _sel_confirm() -> void:
 	if sel.is_empty():
 		return
 	var t := sel_tool
+	if _is_wire(t):
+		var wp := _wire_path()
+		var werr := "เลือกตู้ 2 ตู้ แล้วลากผ่านช่องระหว่างกลาง" if wp.is_empty() else city.place_wire(wp, _wire_kind(t))
+		if werr != "":
+			_play("error")
+			_toast(werr)
+			return
+		_sel_clear()
+		_play("place", 1.35)
+		_toast("ลากสายใต้ดิน %d ช่องแล้ว  ·  ไฟและสื่อสารไปตามสายนี้ (ท่อน้ำแยกต่างหาก)" % (wp.size() - 2))
+		city.tick(false)
+		_refresh()
+		return
 	var ids: Array = sel.keys()
 	ids.sort()
 	var want := ids.size()
@@ -2292,7 +2374,7 @@ func _sel_confirm() -> void:
 			first_err = err
 	_sel_clear()
 	_sync_fiber()
-	_play("place", 0.75 if Defs.is_road(t) else (1.35 if (t == Defs.POLE or t == Defs.PIPE or t == Defs.FIBER) else 1.0))
+	_play("place", 0.75 if Defs.is_road(t) else (1.35 if (t == Defs.PIPE or t == Defs.FIBER) else 1.0))
 	if first_err == "":
 		_toast("สร้าง %s %d ช่องแล้ว" % [Defs.INFO[t]["name"], built])
 	else:
@@ -2303,7 +2385,7 @@ func _sel_confirm() -> void:
 
 
 func _linear_tool() -> bool:
-	return Defs.is_road(cur_tool) or cur_tool in [Defs.POLE, Defs.PIPE, Defs.TRACK, Defs.MTRACK, Defs.FIBER]
+	return Defs.is_road(cur_tool) or cur_tool in [Defs.PIPE, Defs.SEWER, Defs.TRACK, Defs.MTRACK, Defs.WIRE, Defs.COMMWIRE]
 
 
 func _confirm_tool() -> bool:
@@ -2345,32 +2427,6 @@ func _tap_build(c: Vector2i) -> void:
 
 # อัปเกรด: แตะครั้งแรกดูราคา+ผลประโยชน์ แตะซ้ำที่ช่องเดิมเพื่อยืนยัน
 func _upgrade_tap(ui: int) -> void:
-	if city.fiber_target(ui):   # ฝังสาย Fiber ทั้งแนวที่ต่อกัน
-		var ferr := city.fiber_bury_error(ui)
-		if ferr != "":
-			up_cell = -1
-			_play("error")
-			_toast(ferr)
-			return
-		if up_cell != ui:
-			up_cell = ui
-			_play("click")
-			_toast("ฝังสาย Fiber %d ต้นที่ต่อกัน: $%d  ·  เหลือฝาบ่อสีฟ้าอมเขียว (ติดอาคารสื่อสารเป็นบ่อฮับใหญ่)  ·  แตะซ้ำเพื่อยืนยัน" % [city._fiber_group(ui).size(), int(round(city.fiber_bury_cost(ui)))])
-			return
-		up_cell = -1
-		var fcost := city.fiber_bury_cost(ui)
-		var fgn := city._fiber_group(ui).size()
-		var fe := city.fiber_bury(ui)
-		if fe != "":
-			_play("error")
-			_toast(fe)
-			return
-		_sync_fiber()
-		_play("place", 1.4)
-		city.tick()
-		_refresh()
-		_toast("ฝังสาย Fiber แล้ว %d ต้น (-$%d)" % [fgn, int(round(fcost))])
-		return
 	var t := city.type[ui]
 	var err := city.upgrade_error(ui)
 	if err != "":
@@ -2385,10 +2441,7 @@ func _upgrade_tap(ui: int) -> void:
 	if up_cell != ui:
 		up_cell = ui
 		_play("click")
-		if t == Defs.POLE:
-			_toast("ฝังสายไฟ %d ต้นที่ต่อกัน: $%d  ·  %s  ·  แตะซ้ำเพื่อยืนยัน" % [city._pole_group(ui).size(), int(round(city.upgrade_cost(ui))), Defs.upgrade_blurb(t, nlv)])
-		else:
-			_toast("อัปเกรด %s เป็นระดับ %d: $%d  ·  %s  ·  แตะซ้ำเพื่อยืนยัน" % [nm, nlv, int(round(city.upgrade_cost(ui))), Defs.upgrade_blurb(t, nlv)])
+		_toast("อัปเกรด %s เป็นระดับ %d: $%d  ·  %s  ·  แตะซ้ำเพื่อยืนยัน" % [nm, nlv, int(round(city.upgrade_cost(ui))), Defs.upgrade_blurb(t, nlv)])
 		return
 	up_cell = -1
 	var cost := city.upgrade_cost(ui)
@@ -2405,9 +2458,7 @@ func _upgrade_tap(ui: int) -> void:
 	_play("place", 1.4)
 	city.tick()
 	_refresh()
-	if t == Defs.POLE:
-		_toast("ฝังสายไฟแล้ว %d ต้น (-$%d)  ·  เมืองสวยขึ้น" % [city.last_upgraded.size(), int(round(cost))])
-	else:
+	if true:
 		_toast("อัปเกรดแล้ว: %s ระดับ %d (-$%d)  ·  %s" % [nm, nlv, int(round(cost)), Defs.upgrade_blurb(t, nlv)])
 
 
@@ -2422,7 +2473,7 @@ func _apply(c: Vector2i) -> void:
 			_sync_hazards()
 			_play("bulldoze")
 			_toast("เคลียร์ซากแล้ว")
-		elif sub_view and (city.bulldoze_sub(c.x, c.y, L, 1) or city.bulldoze_sub(c.x, c.y, L, 2)):
+		elif sub_view and (city.bulldoze_sub(c.x, c.y, L, 1) or city.bulldoze_sub(c.x, c.y, L, 3) or city.bulldoze_sub(c.x, c.y, L, 2)):
 			_sync_sub()
 			_play("bulldoze")
 			_toast("รื้อท่อ/รางใต้ผิวแล้ว (คืนเงิน 50%)")
@@ -2591,7 +2642,7 @@ func _cycle_insurance() -> void:
 
 var fnodes := {}
 var fiber_seen := -1
-var snodes := {}      # โหนดท่อ/รางใต้ผิว: คีย์ = เซลล์*2 (ท่อ) หรือ เซลล์*2+1 (ราง)
+var snodes := {}      # โหนดท่อ/รางใต้ผิว: คีย์ = เซลล์*4 (ท่อน้ำ) / +1 (ราง) / +2 (ท่อน้ำเสีย)
 var sub_seen := -1
 var sub_view := false  # โหมดมองใต้ผิว: ซ่อนอาคาร เห็นท่อ ราง ทั้งหมด
 var sub_btn: Button
@@ -2630,34 +2681,61 @@ func _rail_orient(i: int) -> int:
 
 func _sub_node_vis(i: int, n: Node3D) -> void:
 	var covered := city.type[i] != Defs.NONE
-	n.visible = sub_view or not covered
+	n.visible = sub_view   # ท่อ/ราง/ท่อน้ำเสียอยู่ใต้ผิว: เห็นเฉพาะตอนเปิดโหมดใต้ผิว
 	n.position.y = _cell_center(i).y + (0.14 if (sub_view and covered) else 0.0)
+
+
+# ท่อ (น้ำ/น้ำเสีย) แสดงจุดกลมเฉพาะที่ปลายท่อ จุดหักมุม และจุดแยก (Junction) ช่วงตรงแสดงเป็นเส้นต่อเนื่องเส้นเดียว
+func _pipe_node(arr: PackedByteArray, i: int) -> bool:
+	var k := city.lk(i)
+	var x := city.lx(i)
+	var z := city.lz(i)
+	var nb := []
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if (dx != 0 or dz != 0) and city.inb(x + dx, z + dz) and arr[city.idx(x + dx, z + dz, k)] == 1:
+				nb.append(Vector2i(dx, dz))
+	if nb.size() != 2:
+		return true
+	return nb[0] + nb[1] != Vector2i.ZERO   # ตรงเมื่อสองข้างอยู่ตรงข้ามกันพอดี
 
 
 # ซิงก์ท่อ/รางใต้ผิวกับข้อมูลเมือง
 func _sync_sub() -> void:
 	sub_seen = city.sub_rev
 	for key in snodes.keys():
-		var ci: int = key >> 1
-		var have := city.pipe[ci] == 1 if (key & 1) == 0 else city.rail[ci] != 0
+		var ci: int = key >> 2
+		var have := false
+		match key & 3:
+			0: have = city.pipe[ci] == 1 and _pipe_node(city.pipe, ci)
+			1: have = city.rail[ci] != 0
+			2: have = city.sewer[ci] == 1 and _pipe_node(city.sewer, ci)
 		if not have:
 			(snodes[key] as Node).queue_free()
 			snodes.erase(key)
 	for i in city.pipe.size():
 		var pv := int(city.pipe[i])
 		var rv := int(city.rail[i])
-		if pv == 0 and rv == 0:
+		var sv := int(city.sewer[i])
+		if pv == 0 and rv == 0 and sv == 0:
 			continue
-		if pv == 1 and not snodes.has(i * 2):
+		if sv == 1 and not snodes.has(i * 4 + 2) and _pipe_node(city.sewer, i):
+			var ms := _mi()
+			ms.mesh = LP.build(Defs.SEWER, 0)
+			ms.material_override = mat_vc
+			ms.position = _cell_center(i)
+			layer_roots[city.lk(i)].add_child(ms)
+			snodes[i * 4 + 2] = ms
+		if pv == 1 and not snodes.has(i * 4) and _pipe_node(city.pipe, i):
 			var mi := _mi()
 			mi.mesh = LP.build(Defs.PIPE, 0)
 			mi.material_override = mat_vc
 			mi.position = _cell_center(i)
 			layer_roots[city.lk(i)].add_child(mi)
-			snodes[i * 2] = mi
+			snodes[i * 4] = mi
 		if rv != 0:
 			var o := _rail_orient(i)
-			var key := i * 2 + 1
+			var key := i * 4 + 1
 			if snodes.has(key) and int((snodes[key] as Node).get_meta("o", -1)) == o + rv * 4:
 				pass
 			else:
@@ -2672,7 +2750,7 @@ func _sync_sub() -> void:
 				layer_roots[city.lk(i)].add_child(mr)
 				snodes[key] = mr
 	for key in snodes:
-		_sub_node_vis(key >> 1, snodes[key])
+		_sub_node_vis(key >> 2, snodes[key])
 	_apply_sub_view()
 
 
@@ -2680,19 +2758,65 @@ func _sync_sub() -> void:
 func _apply_sub_view() -> void:
 	for i in nodes:
 		var t := city.type[i]
-		var hide := sub_view and city.lk(i) == layer and not Defs.is_road(t)
+		var hide := sub_view and city.lk(i) == layer and not Defs.is_road(t) and t != Defs.STATION and t != Defs.MSTATION and t != Defs.POLE
 		(nodes[i] as Node3D).visible = not hide
 	for key in snodes:
-		_sub_node_vis(key >> 1, snodes[key])
+		_sub_node_vis(key >> 2, snodes[key])
 	if sub_btn != null:
 		sub_btn.set_pressed_no_signal(sub_view)
+	_sync_grid()
+	if cables.size() == Defs.LAYERS:
+		_rebuild_cables()   # โหมดใต้ผิวต้องวาดสายใต้ดิน (ไฟ/สื่อสาร) เพิ่ม
+
+
+# ตารางสีขาวโปร่งใสของโหมดใต้ผิว: ให้ลากแนวสายตามช่อง (สร้างครั้งเดียวต่อชั้น แสดงเฉพาะตอนเปิดโหมดใต้ผิว)
+var grid_nodes := {}
+var grid_mat: BendMat
+
+
+func _sync_grid() -> void:
+	for k in grid_nodes:
+		(grid_nodes[k] as Node3D).visible = false
+	if not sub_view or layer_roots.is_empty():
+		return
+	if not grid_nodes.has(layer):
+		if grid_mat == null:
+			grid_mat = BendMat.make(false, true, true, true, Color(1, 1, 1, 0.4))
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var n := City.N
+		var hw := 0.045   # ครึ่งความกว้างเส้น
+		# แบ่งเส้นเป็นท่อนสั้น 2 ช่อง: เชเดอร์โค้งพื้นโลกขยับเฉพาะจุดยอด เส้นยาวทั้งเส้นจะลอดใต้พื้น
+		for g in n + 1:
+			for t in range(0, n, 2):
+				for d in 2:
+					var a0 := float(t)
+					var a1 := float(t + 2)
+					var p0: Vector3
+					var p1: Vector3
+					var p2: Vector3
+					var p3: Vector3
+					if d == 0:
+						p0 = Vector3(g - hw, 0, a0); p1 = Vector3(g + hw, 0, a0); p2 = Vector3(g + hw, 0, a1); p3 = Vector3(g - hw, 0, a1)
+					else:
+						p0 = Vector3(a0, 0, g - hw); p1 = Vector3(a1, 0, g - hw); p2 = Vector3(a1, 0, g + hw); p3 = Vector3(a0, 0, g + hw)
+					st.set_normal(Vector3.UP)
+					for q in [p0, p1, p2, p0, p2, p3]:
+						st.add_vertex(q)
+		var gm := _mi()
+		gm.mesh = st.commit()
+		gm.material_override = grid_mat
+		gm.position = Vector3(0, Defs.LAYER_Y[layer] + 0.13, 0)
+		layer_roots[layer].add_child(gm)
+		grid_nodes[layer] = gm
+	(grid_nodes[layer] as Node3D).visible = true
 
 
 func _toggle_sub_view() -> void:
 	sub_view = not sub_view
 	_play("click")
 	_apply_sub_view()
-	_toast("มองใต้ผิว: เห็นท่อน้ำและรางทั้งหมด อาคารถูกซ่อน (แตะอีกครั้งเพื่อกลับ)" if sub_view else "กลับสู่มุมมองปกติ")
+	_toast("มองใต้ผิว: ตารางขาวให้ลากแนวสาย  ·  เหลือง=สายไฟ  แดง=สื่อสาร  ฟ้า=ท่อน้ำ  น้ำตาล=ท่อน้ำเสีย  (สายไฟ/สื่อสาร/ท่อน้ำ/ท่อน้ำเสียทับกันได้ แต่รางรถไฟต้องมีช่องของตัวเอง)  ·  แตะอีกครั้งเพื่อกลับ" if sub_view else "กลับสู่มุมมองปกติ")
 
 
 func _clear_fiber_nodes() -> void:
@@ -2990,7 +3114,7 @@ func _describe(c: Vector2i) -> void:
 		var mult: float = Defs.SOLAR_LAYER[city.lk(i)]
 		_toast("โซลาร์เซลล์: ผลิตไฟ %d ตอนนี้ (แดด %d%% x ชั้น %.2f) กลางคืน/ใต้ดินไม่ผลิต" % [int(Defs.INFO[t]["supply"] * city.daylight * mult), int(city.daylight * 100), mult])
 	elif t == Defs.WASTEWATER:
-		_toast("บำบัดน้ำเสีย: รับ %d หน่วย ในรัศมี %d ช่อง (ตอนนี้น้ำเสียรวม %d)" % [Defs.INFO[t]["supply"], Defs.INFO[t]["radius"], int(city.stats.get("sew_dem", 0))])
+		_toast("บำบัดน้ำเสีย: รับ %d หน่วย ต้องมีท่อน้ำเสีย (สีน้ำตาล) ต่อจากบ้านมาถึง (ตอนนี้น้ำเสียรวม %d)" % [Defs.INFO[t]["supply"], int(city.stats.get("sew_dem", 0))])
 	elif t == Defs.PARK:
 		_toast("สวน: บ้านในรัศมี %d ช่องจ่ายภาษีเพิ่ม 15%% และช่วยดัชนีสิ่งแวดล้อม" % Defs.PARK_R)
 	elif Defs.is_road(t):
@@ -3000,7 +3124,7 @@ func _describe(c: Vector2i) -> void:
 		var bad := []
 		if not city.road_ok[i]: bad.append("ไม่ติดถนน")
 		else:
-			if not city.power_ok[i]: bad.append("ไม่มีไฟ (ต่อเสาไฟถึงโรงไฟฟ้า/กำลังผลิตไม่พอ)")
+			if not city.power_ok[i]: bad.append("ไม่มีไฟ (ต่อตู้ไฟด้วยสายใต้ดินถึงโรงไฟฟ้า/กำลังผลิตไม่พอ)")
 			if not city.water_ok[i]: bad.append("ไม่มีน้ำ (ต่อท่อถึงปั๊มน้ำ/กำลังผลิตไม่พอ)")
 			if not city.waste_ok[i]: bad.append("ไม่มีที่ทิ้งขยะ")
 		var ok_txt := "ทำงานปกติ"
@@ -3014,7 +3138,7 @@ func _describe(c: Vector2i) -> void:
 		elif t == Defs.EXPORT or t == Defs.PORT:
 			ok_txt += " ส่งออกได้ %d หน่วย/รอบ" % int(Defs.INFO[t]["export_cap"])
 		if city.road_ok[i] and city.water_ok[i] and not city.sewage_ok[i]:
-			ok_txt += " | น้ำเสียยังไม่ถูกบำบัด"
+			ok_txt += " | น้ำเสียยังไม่ถูกบำบัด (ต้องมีท่อน้ำเสียต่อถึงโรงบำบัด)"
 		var shown_name := str(Defs.INFO[t]["name"])
 		if t == Defs.SHOP:
 			shown_name = Defs.SHOP_KINDS[Defs.shop_variant(_mesh_seed(t, i))]
@@ -3237,33 +3361,25 @@ func _track_orient(i: int) -> int:
 	return 0
 
 
-# สายใยแก้วที่พาดบนเสา: เสา Fiber แต่ละต้นต่อกับเสาที่ใกล้ที่สุด 2 ต้นในรัศมี 3 ช่อง
-func _fiber_links() -> Array:
-	var out := []
-	var seen := {}
-	for i in city.fiber.size():
-		if city.fiber[i] != 1:
+# เส้นท่อต่อเนื่อง: ลากริบบิ้นระหว่างช่องท่อที่ติดกัน (รวมทแยง) ช่วงตรงจึงเห็นเป็นเส้นเดียวไม่มีจุดทุกช่อง
+func _pipe_lines(sts: Array, used: Array, arr: PackedByteArray, col: Color, w: float, dy: float, lane: float) -> void:
+	for i in arr.size():
+		if arr[i] != 1:
 			continue
+		var k := city.lk(i)
 		var x := city.lx(i)
 		var z := city.lz(i)
-		var k := city.lk(i)
-		var best := []
-		for dz in range(-3, 4):
-			for dx in range(-3, 4):
-				var d2 := dx * dx + dz * dz
-				if d2 == 0 or d2 > Defs.POLE_LINK_R2 or not city.inb(x + dx, z + dz):
-					continue
-				var j := city.idx(x + dx, z + dz, k)
-				if city.fiber[j] == 1:
-					best.append([d2, j])
-		best.sort_custom(func(a, b): return a[0] < b[0])
-		for n in mini(2, best.size()):
-			var j2: int = best[n][1]
-			var key := Vector2i(mini(i, j2), maxi(i, j2))
-			if not seen.has(key):
-				seen[key] = true
-				out.append(key)
-	return out
+		for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(1, -1)]:
+			if city.inb(x + d.x, z + d.y):
+				var j: int = city.idx(x + d.x, z + d.y, k)
+				if arr[j] == 1:
+					var ca := _cell_center(i)
+					var cb := _cell_center(j)
+					var pd := cb - ca
+					pd.y = 0.0
+					var off := Vector3(-pd.z, 0, pd.x).normalized() * lane + Vector3(0, dy, 0)
+					LP.ribbon(sts[k], ca + off, cb + off, w, col)
+					used[k] = true
 
 
 func _rebuild_cables() -> void:
@@ -3274,22 +3390,35 @@ func _rebuild_cables() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		sts.append(st)
 		used.append(false)
-	for l in city.links_power:
-		if (city.type[l.x] == Defs.POLE and city.lv(l.x) >= 2) or (city.type[l.y] == Defs.POLE and city.lv(l.y) >= 2):
-			continue   # สายไฟที่ฝังแล้วไม่โผล่ให้เห็น
-		var k := city.lk(l.x)
-		LP.ribbon(sts[k], _anchor(l.x, true), _anchor(l.y, true), 0.04, Color("#26262b"))
-		used[k] = true
-	for l in _fiber_links():   # สาย Fiber (ส้ม) ที่ยังไม่ฝัง พาดระหว่างเสา Fiber ที่ใกล้กัน
-		var k := city.lk(l.x)
-		var a := _cell_center(l.x) + Vector3(0, 0.5, 0)
-		var b := _cell_center(l.y) + Vector3(0, 0.5, 0)
-		LP.ribbon(sts[k], a, b, 0.03, Color("#ff9f1c"))
-		used[k] = true
-	for l in city.links_water:
-		var k := city.lk(l.x)
-		LP.ribbon(sts[k], _anchor(l.x, false), _anchor(l.y, false), 0.1, Color("#3a9bdc"))
-		used[k] = true
+	if sub_view:   # โหมดใต้ผิว: สายใต้ดินแยกสี ไฟ=เหลือง สื่อสาร=แดง ยกต่างระดับเล็กน้อยให้ทับกันได้ (ท่อน้ำเป็นฟ้าอยู่แล้ว)
+		for w in city.wires:
+			var wk := city.lk(w[0])
+			var pts: Array = [int(w[0])]
+			for c in (w[2] as PackedInt32Array):
+				pts.append(int(c))
+			pts.append(int(w[1]))
+			for n in range(pts.size() - 1):
+				var pa := _cell_center(pts[n])
+				var pb := _cell_center(pts[n + 1])
+				var dir := pb - pa
+				dir.y = 0.0
+				var perp := Vector3(-dir.z, 0, dir.x).normalized()   # แต่ละชนิดมีเลนของตัวเอง ทับช่องเดียวกันแล้วยังเห็นครบ: ไฟ -0.27 / สื่อสาร -0.09 / ท่อน้ำ +0.09 / น้ำเสีย +0.27
+				if w[3] == 0:
+					LP.ribbon(sts[wk], pa + perp * -0.27 + Vector3(0, 0.07, 0), pb + perp * -0.27 + Vector3(0, 0.07, 0), 0.08, Color("#f2c14e"))
+				else:   # สายสื่อสาร: เยื้องไปอีกข้าง ทับช่องเดียวกับสายไฟแล้วยังเห็นทั้งสองสี
+					LP.ribbon(sts[wk], pa + perp * -0.09 + Vector3(0, 0.07, 0), pb + perp * -0.09 + Vector3(0, 0.07, 0), 0.08, Color("#e0453a"))
+			used[wk] = true
+	if sub_view:   # ท่อน้ำ/ท่อน้ำเสียอยู่ใต้ผิว เห็นเฉพาะโหมดใต้ผิว: ช่วงตรงเป็นเส้นต่อเนื่อง + เส้นเชื่อมเข้าอาคาร
+		_pipe_lines(sts, used, city.pipe, Color("#3a9bdc"), 0.09, 0.07, 0.09)
+		_pipe_lines(sts, used, city.sewer, Color("#8b5a2b"), 0.08, 0.07, 0.27)
+		for l in city.links_water:
+			var k := city.lk(l.x)
+			LP.ribbon(sts[k], _anchor(l.x, false), _anchor(l.y, false), 0.1, Color("#3a9bdc"))
+			used[k] = true
+		for l in city.links_sewer:   # ท่อน้ำเสียเชื่อมอาคาร/โรงบำบัด: สีน้ำตาล
+			var k := city.lk(l.x)
+			LP.ribbon(sts[k], _anchor(l.x, false) + Vector3(0, 0.03, 0), _anchor(l.y, false) + Vector3(0, 0.03, 0), 0.07, Color("#8b5a2b"))
+			used[k] = true
 	for l in city.links_vert:
 		# ปล่องลิฟต์แนวตั้งจากยอดลิฟต์ชั้นล่างขึ้นไปถึงชั้นบน (วาดอยู่กับชั้นล่าง)
 		var k := city.lk(l.x)
@@ -3335,7 +3464,7 @@ func _refresh_text() -> void:
 		L.append("สัญญาณโทรศัพท์: %d%%  (สมาชิก %d คน · เสา/สถานี %d ออนไลน์ %d)" % [int(float(s.get("signal", 0.0)) * 100.0), int(s.get("subs", 0)), int(s.get("towers", 0)), int(s.get("online", 0))])
 		L.append("รายได้ค่าบริการโทรศัพท์: +%d" % int(s.get("telco_rev", 0)))
 	if int(s.get("fiber_n", 0)) > 0:
-		L.append("เสา Fiber: %d ต้น" % int(s.get("fiber_n", 0)))
+		L.append("โมดูลสื่อสาร: %d ตู้  ·  สายใต้ดิน: %d เส้น" % [int(s.get("fiber_n", 0)), int(s.get("wires", 0))])
 	_update_locks()
 	_update_tracker()
 	if int(s.get("ins", 0)) > 0 and not city.sandbox:
@@ -3489,7 +3618,7 @@ func _set_tool(t: int) -> void:
 		cursor.visible = false
 		return
 	cur_tool = t
-	if Defs.is_sub(t) and not sub_view:   # วางท่อ/ราง: เปิดโหมดมองใต้ผิวให้เอง
+	if (Defs.is_sub(t) or _is_wire(t)) and not sub_view:   # วางท่อ/ราง/สายใต้ดิน: เปิดโหมดมองใต้ผิวให้เอง
 		sub_view = true
 		_apply_sub_view()
 	_clear_bp()
@@ -3500,7 +3629,7 @@ func _set_tool(t: int) -> void:
 const CATEGORIES_BASE := [
 	["ก่อสร้าง", [Defs.ROAD, Defs.HOUSE, Defs.CONDO, Defs.BUNKER, Defs.SEADOME, Defs.SPACEHAB, Defs.SHOP, Defs.MALL]],
 	["ท่องเที่ยว", [Defs.HOTEL, Defs.HELIPAD, Defs.BEACHRESORT, Defs.SKIRESORT, Defs.CRYSTALCAVE, Defs.AQUARIUM, Defs.OBSERVATORY]],
-	["สาธารณูปโภค", [Defs.POLE, Defs.PIPE, Defs.POWER, Defs.HYDRO, Defs.WIND, Defs.GEOTHERMAL, Defs.TIDAL, Defs.SOLARARRAY, Defs.WATER, Defs.CLOUDWATER, Defs.DESAL, Defs.ICEPLANT, Defs.LANDFILL, Defs.RECYCLE, Defs.FIBER, Defs.CELLTOWER, Defs.BASESTATION, Defs.TELCO, Defs.SATSTATION]],
+	["สาธารณูปโภค", [Defs.POLE, Defs.WIRE, Defs.COMMWIRE, Defs.PIPE, Defs.SEWER, Defs.POWER, Defs.HYDRO, Defs.WIND, Defs.GEOTHERMAL, Defs.TIDAL, Defs.SOLARARRAY, Defs.WATER, Defs.CLOUDWATER, Defs.DESAL, Defs.ICEPLANT, Defs.LANDFILL, Defs.RECYCLE, Defs.FIBER, Defs.CELLTOWER, Defs.BASESTATION, Defs.TELCO, Defs.SATSTATION]],
 	["สิ่งแวดล้อม", [Defs.SOLAR, Defs.WASTEWATER, Defs.PARK, Defs.PLANT]],
 	["ขนส่ง", [Defs.LANE, Defs.CURVE, Defs.HIGHWAY, Defs.EXPRESSWAY, Defs.LIFT, Defs.STATION, Defs.TRACK, Defs.MSTATION, Defs.MTRACK, Defs.SHUTTLEPORT]],
 	["บริการ", [Defs.FIRESTATION, Defs.WARNCENTER, Defs.SCHOOL, Defs.UNIVERSITY]],
@@ -4337,6 +4466,7 @@ func _build_ui() -> void:
 	sel_bar.offset_bottom = -215.0
 	sel_bar.offset_left = -430.0
 	sel_bar.offset_right = 430.0
+	sel_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var sh2 := HBoxContainer.new()
 	sh2.add_theme_constant_override("separation", 14)
 	sel_bar.add_child(sh2)
@@ -4344,6 +4474,9 @@ func _build_ui() -> void:
 	sel_label.add_theme_font_size_override("font_size", 28)
 	sel_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sel_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# ข้อความยาว (สาย/ท่อ) ต้องตัดบรรทัด ไม่ดันแถบจนปุ่มยืนยันหลุดขอบจอ
+	sel_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	sel_label.custom_minimum_size = Vector2(200, 0)
 	sh2.add_child(sel_label)
 	var ok_b := _big_button("ยืนยัน", Vector2(170, 60), 28)
 	ok_b.pressed.connect(_sel_confirm)

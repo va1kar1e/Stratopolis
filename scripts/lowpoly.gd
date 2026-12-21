@@ -1379,8 +1379,12 @@ static func _cat_build(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, t:
 
 
 static func build(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
-	if t == Defs.POLE and level >= 2:
-		return _buried_pole()
+	if t == Defs.POLE:
+		return _cabinet(level)
+	if t == Defs.WIRE:
+		return _wire_icon(false)
+	if t == Defs.COMMWIRE:
+		return _wire_icon(true)
 	if t == Defs.FIBER:
 		return _fiber_mesh(seed_value, level)
 	var st := SurfaceTool.new()
@@ -1434,6 +1438,9 @@ static func build(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
 		Defs.PIPE:
 			cylinder(st, Vector3(0, 0, 0), 0.16, 0.05, Color("#6fa8cf"), 8)
 			cylinder(st, Vector3(0, 0.05, 0), 0.09, 0.03, Color("#3f78a0"), 8)
+		Defs.SEWER:   # ท่อน้ำเสีย: จานน้ำตาลเล็กกว่าและสูงกว่าท่อน้ำ ซ้อนช่องเดียวกันแล้วยังเห็นทั้งคู่
+			cylinder(st, Vector3(0, 0, 0), 0.11, 0.08, Color("#8b5a2b"), 8)
+			cylinder(st, Vector3(0, 0.08, 0), 0.06, 0.03, Color("#5c3a1a"), 8)
 		Defs.HOUSE:
 			var walls := [Color("#f2e6c9"), Color("#f4c7a1"), Color("#cfe3d4"), Color("#e9d1e8")]
 			var roofs := [Color("#c8553d"), Color("#8a4b3a"), Color("#5f7fa3"), Color("#6f8f5a"), Color("#a35d7e")]
@@ -2243,55 +2250,45 @@ static func _upgrade_extras(st: SurfaceTool, level: int) -> void:
 
 
 # เสาไฟที่ฝังแล้ว: เหลือแค่ฝาบ่อสายไฟเรียบกับพื้น (ไม่มีเสา)
-static func _buried_pole() -> ArrayMesh:
+# ตู้ไฟ/สื่อสารบนดิน (ปลายสายใต้ดิน): ระดับ 1 ตู้เตี้ย, ระดับ 2 ตู้สูงมีแถบฟ้า, ระดับ 3 ตู้คู่มีเสาอากาศ
+static func _cabinet(level: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	cylinder(st, Vector3(0, 0, 0), 0.17, 0.025, Color("#4a4f58"), 10)
-	cylinder(st, Vector3(0, 0.025, 0), 0.12, 0.008, Color("#6b717c"), 10)
-	box(st, Vector3(0, 0.034, 0), Vector3(0.2, 0.006, 0.03), Color("#f2c14e"))
-	box(st, Vector3(0, 0.034, 0), Vector3(0.03, 0.006, 0.2), Color("#f2c14e"))
-	return st.commit()
-
-
-# เสา Fiber: variant bit1 = ติดเสาไฟที่ยังไม่ฝัง (เสริมกล่องต่อสายฟ้า + สายพาดส้ม) bit2 = ฮับ (ติดอาคารสื่อสาร) bit4 = มีเสาไฟฝังอยู่ช่องเดียวกัน
-# level 2 = ฝังใต้ดิน: ฝาบ่อสีฟ้าอมเขียว (ฮับเป็นบ่อใหญ่มีวงแหวน)
-static func _fiber_mesh(variant: int, level: int) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var on_pole := (variant & 1) != 0
-	var hub := (variant & 2) != 0
-	var offset := (variant & 4) != 0
-	var teal := Color("#27d3c4")
-	var org := Color("#ff9f1c")
+	var h := 0.42 + 0.1 * float(level - 1)
+	box(st, Vector3(0, 0.04, 0), Vector3(0.46, 0.08, 0.34), Color("#5b606a"))
+	box(st, Vector3(0, 0.08 + h * 0.5, 0), Vector3(0.38, h, 0.28), Color("#9aa3ad"))
+	box(st, Vector3(0, 0.08 + h + 0.02, 0), Vector3(0.42, 0.04, 0.32), Color("#3c4350"))
+	box(st, Vector3(0, 0.08 + h * 0.5, 0.145), Vector3(0.3, h * 0.82, 0.012), Color("#7c8590"))
+	box(st, Vector3(0, 0.08 + h * 0.7, 0.152), Vector3(0.3, 0.035, 0.01), Color("#f2c14e"))
+	box(st, Vector3(0.09, 0.08 + h * 0.45, 0.152), Vector3(0.05, 0.05, 0.01), Color("#2c3442"))
 	if level >= 2:
-		var o := Vector3(0.3, 0, -0.3) if offset else Vector3.ZERO
-		if hub:
-			cylinder(st, o, 0.2, 0.03, Color("#3b4752"), 12)
-			cylinder(st, o + Vector3(0, 0.03, 0), 0.16, 0.012, teal, 12)
-			cylinder(st, o + Vector3(0, 0.042, 0), 0.12, 0.012, Color("#1f6f78"), 12)
-			box(st, o + Vector3(0, 0.056, 0), Vector3(0.22, 0.008, 0.035), teal)
-			box(st, o + Vector3(0, 0.056, 0), Vector3(0.035, 0.008, 0.22), teal)
-			box(st, o + Vector3(0, 0.062, 0), Vector3(0.05, 0.008, 0.05), org)
-		else:
-			cylinder(st, o, 0.1, 0.02, Color("#3e4a55"), 10)
-			cylinder(st, o + Vector3(0, 0.02, 0), 0.07, 0.008, Color("#56a9b3"), 10)
-			box(st, o + Vector3(0, 0.03, 0), Vector3(0.1, 0.006, 0.02), teal)
-		return st.commit()
-	if on_pole:   # เสริมบนเสาไฟเดิม: กล่องต่อสายสีฟ้า สายส้มพาดลงเสา คานล่างพร้อมปลอกส้ม
-		box(st, Vector3(0.06, 0.34, 0), Vector3(0.07, 0.13, 0.065), Color("#2f8cff"))
-		box(st, Vector3(0.06, 0.4, 0.034), Vector3(0.025, 0.025, 0.012), teal)
-		box(st, Vector3(-0.055, 0.31, 0), Vector3(0.018, 0.46, 0.018), org)
-		box(st, Vector3(0, 0.49, 0), Vector3(0.3, 0.025, 0.05), Color("#2c3442"))
-		box(st, Vector3(-0.13, 0.52, 0), Vector3(0.035, 0.05, 0.05), org)
-		box(st, Vector3(0.13, 0.52, 0), Vector3(0.035, 0.05, 0.05), org)
-		box(st, Vector3(0, 0.455, 0), Vector3(0.26, 0.01, 0.012), org)
-		return st.commit()
-	# เสา Fiber เดี่ยว: เสาสีเทาน้ำเงิน ไม่ใช่เสาไม้
-	cylinder(st, Vector3(0, 0, 0), 0.035, 0.6, Color("#4a5668"), 6)
-	box(st, Vector3(0, 0.56, 0), Vector3(0.3, 0.03, 0.05), Color("#2c3442"))
-	box(st, Vector3(-0.13, 0.6, 0), Vector3(0.035, 0.05, 0.05), org)
-	box(st, Vector3(0.13, 0.6, 0), Vector3(0.035, 0.05, 0.05), org)
-	box(st, Vector3(0.06, 0.34, 0), Vector3(0.07, 0.13, 0.065), Color("#2f8cff"))
-	box(st, Vector3(0.06, 0.4, 0.034), Vector3(0.025, 0.025, 0.012), teal)
-	box(st, Vector3(-0.055, 0.33, 0), Vector3(0.018, 0.5, 0.018), org)
+		box(st, Vector3(0, 0.08 + h * 0.3, 0.152), Vector3(0.3, 0.03, 0.01), Color("#e0453a"))
+	if level >= 3:
+		box(st, Vector3(-0.27, 0.08 + h * 0.4, 0), Vector3(0.14, h * 0.8, 0.26), Color("#8791a0"))
+		cylinder(st, Vector3(0.12, 0.08 + h + 0.04, 0), 0.012, 0.3, Color("#3c4350"), 5)
+		box(st, Vector3(0.12, 0.08 + h + 0.34, 0), Vector3(0.05, 0.03, 0.05), Color("#ff5d5d"))
 	return st.commit()
+
+
+# ไอคอนเครื่องมือสายใต้ดิน: แผ่นตารางเล็กกับเส้นไฟ (เหลือง) และสื่อสาร (แดง) ทับกัน
+static func _wire_icon(comm: bool) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.02, 0), Vector3(0.9, 0.04, 0.9), Color("#cfd8e3"))
+	box(st, Vector3(0, 0.06, 0), Vector3(0.84, 0.03, 0.06), Color("#e0453a") if comm else Color("#f2c14e"))
+	box(st, Vector3(-0.34, 0.14, -0.34), Vector3(0.14, 0.2, 0.14), Color("#9aa3ad"))
+	box(st, Vector3(0.34, 0.14, 0.34), Vector3(0.14, 0.2, 0.14), Color("#9aa3ad"))
+	return st.commit()
+
+
+# โมดูลสื่อสารติดข้างตู้: กล่องแดงพร้อมไฟสถานะ (variant บิต 2 = มีอาคารสื่อสารติดตู้ ไฟเป็นสีส้ม)
+static func _fiber_mesh(variant: int, _level: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var teal := Color("#e0453a")
+	box(st, Vector3(0.27, 0.3, 0), Vector3(0.1, 0.34, 0.24), Color("#8a2a24"))
+	box(st, Vector3(0.325, 0.3, 0), Vector3(0.012, 0.28, 0.18), teal)
+	box(st, Vector3(0.33, 0.43, 0.06), Vector3(0.012, 0.03, 0.03), Color("#ff9f1c") if (variant & 2) != 0 else Color("#9dfcb0"))
+	return st.commit()
+
+
