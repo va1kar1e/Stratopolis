@@ -32,6 +32,15 @@ var unlocked: Array = []         # ชนิดอาคารที่ปลด
 var zones_unlocked: Array = []   # โซน (ชั้น) ที่ปลดล็อกแล้ว นอกจากพื้นดิน/ใต้ดินที่มีตั้งแต่ต้น
 var unlock_events: Array = []    # ข้อความปลดล็อกของรอบนี้ (main อ่านแล้วแสดง)
 var migration_note := ""   # ข้อความแจ้งผู้เล่นหลังย้ายเซฟเก่า
+# --- การค้าระหว่างประเทศ การทูต และป้องกันประเทศ ---
+var nations: Array = []
+var missile_stock := 0
+var missile_refill := 0.0
+var diplo_raid_t := 22
+var intercept_n := 0
+var retal_n := 0
+var diplo_events: Array = []   # ข้อความแจ้งเตือน [{kind, msg}]
+var diplo_fx: Array = []       # คิว FX จรวด/สกัดกั้น/ตอบโต้สำหรับ main.gd
 var unlock_quiet := false        # โหลดเซฟ: ปลดล็อกเงียบๆ ไม่ขึ้นข้อความ
 var quest_events: Array = []    # ข้อความเควสต์สำเร็จของรอบนี้ (main อ่านแล้วแสดง)
 var quest_vals := {}
@@ -118,7 +127,7 @@ func to_dict() -> Dictionary:
 	var hd := {}
 	for i in herd:
 		hd[str(i)] = herd[i]
-	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list()}
+	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list(), "nations": nations, "missile_stock": missile_stock, "diplo_raid_t": diplo_raid_t, "intercept_n": intercept_n, "retal_n": retal_n}
 
 
 # แปลงลำดับช่องของเซฟ (แผนที่ขนาด n_old, จำนวนชั้น layers_in) เป็นลำดับช่องของแผนที่ปัจจุบัน
@@ -460,12 +469,15 @@ func from_dict(d: Dictionary) -> bool:
 	for i in herd.keys():
 		if type[i] != Defs.FARM:
 			herd.erase(i)
+	_load_diplo(d)
 	return true
 
 
 # สร้างแผนที่: พื้นดิน = ทะเลสาบ + แม่น้ำ + ภูเขา(มีแร่) + ป่า, ใต้ดิน = เส้นแร่, ชั้นฟ้า = ที่ราบ
 func generate(seed_value: int) -> void:
 	fires.clear(); floods.clear(); spill_t = 0; ruins.clear()
+	if nations.is_empty():
+		_init_nations()
 	terrain.fill(Defs.T_GRASS)
 	planted.fill(0)
 	_trees_dirty = true
@@ -2188,16 +2200,20 @@ func tick(economy: bool = true) -> void:
 	for i in active_work:
 		work_rev += float(Defs.INFO[type[i]]["rev"]) * lvm(i)
 	work_rev *= skill_mult
+	var diplo := _tick_diplo(economy, pop, export_rev, cnt)
+	var diplo_rev: float = diplo["trade_rev"]
+	var diplo_pacts: int = int(diplo.get("active_pacts", 0))
 	# ความพึงพอใจของประชากร (0-100): ภาษี สวน สิ่งแวดล้อม รถติด มลพิษ ขนส่ง งบ ซากอาคาร และบ้านที่ขาดสาธารณูปโภค
 	var unserved := 1.0 - float(active_houses.size()) / maxf(1.0, float(houses))
 	var sat := 62.0 - (tax_res - Defs.TAX_BASE) * 3.0 + green * 12.0 + (eco - 50.0) * 0.25 - cong * 12.0 - pollution * 10.0 \
 		+ transit_share * 6.0 + (bud_safe - 100) * 0.06 + (bud_env - 100) * 0.05 + (bud_edu - 100) * 0.04 \
-		- minf(10.0, float(ruins.size())) - minf(8.0, fires.size() * 1.5) - unserved * 20.0 + skill * 0.05 + svc_cov * 14.0 + minf(6.0, buried_n * Defs.BURY_SAT) + sig_cov * Defs.SIGNAL_SAT
+		- minf(10.0, float(ruins.size())) - minf(8.0, fires.size() * 1.5) - unserved * 20.0 + skill * 0.05 + svc_cov * 14.0 + minf(6.0, buried_n * Defs.BURY_SAT) + sig_cov * Defs.SIGNAL_SAT + minf(14.0, float(diplo.get("civic_sat", 0.0)))
 	if fx.has("aurora"):
 		sat += 6.0
 	satisfaction = clampf(sat, 0.0, 100.0)
 	var sat_mult := clampf(satisfaction / 55.0, 0.1, 1.4)
-	var tb := Defs.TAX_BONUS
+	var civic_tax_mult := 1.0 + minf(0.18, float(diplo.get("civic_tax", 0.0)))
+	var tb := Defs.TAX_BONUS * civic_tax_mult
 	var res_rev := pop * 1.5 * eco_mult * edu_tax * sat_mult * (tax_res / float(Defs.TAX_BASE)) * tb
 	var com_base := shop_w * 30.0 * trade * (1.0 - 0.5 * cong) + retail_rev + tourism * (0.8 + 0.4 * satisfaction / 100.0) + work_rev
 	com_base *= 1.0 + sig_cov * Defs.SIGNAL_COM   # มีสัญญาณ ค้าขายออนไลน์ได้
@@ -2207,7 +2223,7 @@ func tick(economy: bool = true) -> void:
 	var exp_safe := asset_value * Defs.BUD_COSTS["safe"] * bud_safe / 100.0
 	var exp_env := pop * Defs.BUD_COSTS["env"] * bud_env / 100.0
 	var interest := debt * Defs.DEBT_RATE
-	var income := telco_rev + weird_bonus + res_rev + com_rev + ind_rev + fare - fine - upkeep - premium - exp_edu - exp_safe - exp_env - interest
+	var income := telco_rev + diplo_rev + weird_bonus + res_rev + com_rev + ind_rev + fare - fine - upkeep - premium - exp_edu - exp_safe - exp_env - interest
 	if economy:
 		money += income
 	if sandbox:
@@ -2230,6 +2246,7 @@ func tick(economy: bool = true) -> void:
 		"sat": satisfaction, "res_rev": res_rev, "com_rev": com_rev, "ind_rev": ind_rev, "fare": fare, "upkeep": upkeep, "fine": fine, "exp_edu": exp_edu, "exp_safe": exp_safe, "exp_env": exp_env, "interest": interest, "debt": debt, "debt_max": debt_limit(pop),
 		"pollution": pollution, "eco": eco, "parks": parks.size(),
 		"signal": sig_cov, "subs": comm["subs"], "telco_rev": telco_rev, "fiber_n": fiber_n, "wires": wires.size(), "towers": comm["towers"], "online": comm["online"],
+		"trade_rev": diplo_rev, "radar_n": diplo["radar_n"], "sam_n": diplo["sam_n"], "base_n": diplo["base_n"], "embassy_n": diplo["embassy_n"], "camp_n": diplo["camp_n"], "hq_n": diplo["hq_n"], "civic_n": diplo["civic_n"], "intercept_pct": diplo["intercept_pct"], "missiles": missile_stock, "missile_max": diplo["missile_max"],
 	}
 	quest_vals = {
 		"pop": float(pop), "road": float(cnt.get(Defs.ROAD, 0) + cnt.get(Defs.LANE, 0) + cnt.get(Defs.CURVE, 0) + cnt.get(Defs.HIGHWAY, 0) + cnt.get(Defs.EXPRESSWAY, 0)),
@@ -2247,6 +2264,7 @@ func tick(economy: bool = true) -> void:
 		"trade_n": float(active_prod.size() + active_hubs.size() + active_fact.size()),
 		"variety": float(cnt.size()), "sites": float(active_hotels.size()),
 		"sat": satisfaction, "repaid": repaid_total,
+		"trade_pacts": float(diplo_pacts), "intercepts": float(intercept_n), "retals": float(retal_n),
 	}
 	for tt in cnt:
 		quest_vals["t%d" % tt] = float(cnt[tt])
@@ -2964,3 +2982,332 @@ func repair_all(k: int) -> Dictionary:
 
 func clear_ruin(i: int) -> bool:
 	return ruins.erase(i)
+
+
+# ================================================================ การทูต การค้าระหว่างประเทศ และป้องกันประเทศ
+const DIPLO_DEFAULTS := [
+	{"id": "arura", "name": "สหพันธรัฐอารูรา", "good": "แร่หายาก/โลหะ", "rel": 35, "trade": true, "strength": 55, "rate": 1.15, "war": false, "attacked_us": false, "truce": 0},
+	{"id": "solaris", "name": "เกาะการค้าซอลาริส", "good": "ประมง/ปศุสัตว์", "rel": 18, "trade": false, "strength": 40, "rate": 1.0, "war": false, "attacked_us": false, "truce": 0},
+	{"id": "borea", "name": "สาธารณรัฐบอเรีย", "good": "ไม้/แร่ดิบ", "rel": 2, "trade": false, "strength": 70, "rate": 0.95, "war": false, "attacked_us": false, "truce": 0},
+	{"id": "aura", "name": "จักรวรรดิออร่า", "good": "น้ำมัน/ก๊าซ", "rel": -28, "trade": false, "strength": 95, "rate": 1.25, "war": false, "attacked_us": false, "truce": 0},
+	{"id": "kronos", "name": "นครเหล็กโครนอส", "good": "เหล็กกล้า/อาวุธ", "rel": -48, "trade": false, "strength": 115, "rate": 1.1, "war": false, "attacked_us": false, "truce": 0},
+]
+
+
+func _init_nations() -> void:
+	nations = []
+	for d in DIPLO_DEFAULTS:
+		nations.append(d.duplicate(true))
+	missile_stock = 0
+	missile_refill = 0.0
+	diplo_raid_t = 22
+	intercept_n = 0
+	retal_n = 0
+
+
+func _load_diplo(d: Dictionary) -> void:
+	var ns = d.get("nations")
+	if typeof(ns) == TYPE_ARRAY and ns.size() > 0:
+		nations = []
+		for item in ns:
+			if typeof(item) == TYPE_DICTIONARY and item.has("id"):
+				nations.append({
+					"id": str(item.get("id", "")),
+					"name": str(item.get("name", "")),
+					"good": str(item.get("good", "")),
+					"rel": clampi(int(item.get("rel", 0)), -100, 100),
+					"trade": bool(item.get("trade", false)),
+					"strength": clampi(int(item.get("strength", 50)), 0, 200),
+					"rate": float(item.get("rate", 1.0)),
+					"war": bool(item.get("war", false)),
+					"attacked_us": bool(item.get("attacked_us", false)),
+					"truce": maxi(0, int(item.get("truce", 0))),
+				})
+	if nations.is_empty():
+		_init_nations()
+	missile_stock = maxi(0, int(d.get("missile_stock", 0)))
+	diplo_raid_t = maxi(4, int(d.get("diplo_raid_t", 22)))
+	intercept_n = maxi(0, int(d.get("intercept_n", 0)))
+	retal_n = maxi(0, int(d.get("retal_n", 0)))
+
+
+func _find_nation(nid: String) -> Dictionary:
+	for n in nations:
+		if str(n["id"]) == nid:
+			return n
+	return {}
+
+
+static func nation_status_text(n: Dictionary) -> String:
+	if bool(n.get("war", false)):
+		return "สงคราม"
+	if int(n.get("truce", 0)) > 0:
+		return "สงบศึก"
+	var r := int(n.get("rel", 0))
+	if r >= 55:
+		return "พันธมิตร"
+	if r >= 20:
+		return "เป็นมิตร"
+	if r >= -15:
+		return "เป็นกลาง"
+	if r >= -50:
+		return "ตึงเครียด"
+	return "เป็นศัตรู"
+
+
+func _defense_counts(_cnt: Dictionary) -> Dictionary:
+	var radar_n := 0
+	var sam_n := 0
+	var base_n := 0
+	var embassy_n := 0
+	var camp_n := 0
+	var hq_n := 0
+	var civic_n := 0
+	var radar_bonus := 0
+	var sam_bonus := 0
+	var def_bonus := 0
+	var mmax := 0
+	var refill_rate := 0.0
+	var embassy_bonus := 0.0
+	var embassy_rel := 0.0
+	var civic_sat := 0.0
+	var civic_tax := 0.0
+	var civic_rel := 0.0
+	for i in occ:
+		var t := type[i]
+		var lv := clampi(int(level[i]), 1, Defs.LV_MAX)
+		if t == Defs.RADAR:
+			radar_n += 1
+			var rb: int = [15, 22, 30][lv - 1]
+			radar_bonus += rb
+		elif t == Defs.SAM:
+			sam_n += 1
+			var sb: int = [18, 27, 36][lv - 1]
+			sam_bonus += sb
+		elif t == Defs.MISSILE_BASE:
+			base_n += 1
+			var mc: int = [3, 5, 7][lv - 1]
+			var rr: float = [1.0, 1.5, 2.0][lv - 1]
+			mmax += mc
+			refill_rate += rr
+		elif t == Defs.EMBASSY:
+			embassy_n += 1
+			embassy_bonus += 0.22 * (1.0 + 0.5 * float(lv - 1))
+			embassy_rel += 0.08 * (1.0 + 0.5 * float(lv - 1))
+		elif t == Defs.MILITARY_CAMP:
+			camp_n += 1
+			var cb: int = [6, 10, 14][lv - 1]
+			var cr: float = [0.4, 0.7, 1.0][lv - 1]
+			def_bonus += cb
+			refill_rate += cr
+		elif t == Defs.COMMAND_HQ:
+			hq_n += 1
+			var hb: int = [10, 15, 22][lv - 1]
+			var hr: float = [1.5, 2.2, 3.0][lv - 1]
+			def_bonus += hb
+			refill_rate += hr
+		elif t == Defs.GOV_CENTER:
+			civic_n += 1
+			var gm: float = [1.0, 1.5, 2.0][lv - 1]
+			civic_sat += 1.6 * gm
+			civic_tax += 0.025 * gm
+		elif t == Defs.COURT:
+			civic_n += 1
+			var cm: float = [1.0, 1.5, 2.0][lv - 1]
+			civic_sat += 2.2 * cm
+			civic_tax += 0.015 * cm
+		elif t == Defs.MINISTRY:
+			civic_n += 1
+			var mm: float = [1.0, 1.5, 2.0][lv - 1]
+			civic_sat += 1.8 * mm
+			civic_tax += 0.03 * mm
+			civic_rel += 0.02 * mm
+		elif t == Defs.PARLIAMENT:
+			civic_n += 1
+			var pm: float = [1.0, 1.5, 2.0][lv - 1]
+			civic_sat += 2.8 * pm
+			civic_tax += 0.02 * pm
+			civic_rel += 0.03 * pm
+		elif t == Defs.PM_OFFICE:
+			civic_n += 1
+			var om: float = [1.0, 1.5, 2.0][lv - 1]
+			civic_sat += 3.5 * om
+			civic_tax += 0.045 * om
+			civic_rel += 0.04 * om
+	var pct := 0
+	if sam_n > 0:
+		pct = clampi(32 + sam_bonus + radar_bonus + def_bonus, 0, 95)
+	return {"radar_n": radar_n, "sam_n": sam_n, "base_n": base_n, "embassy_n": embassy_n, "camp_n": camp_n, "hq_n": hq_n, "civic_n": civic_n, "embassy_bonus": embassy_bonus, "embassy_rel": embassy_rel + civic_rel, "civic_sat": civic_sat, "civic_tax": civic_tax, "refill_rate": refill_rate, "intercept_pct": pct, "missile_max": mmax}
+
+
+func _tick_diplo(economy: bool, pop: int, export_rev: float, cnt: Dictionary) -> Dictionary:
+	if nations.is_empty():
+		_init_nations()
+	var d := _defense_counts(cnt)
+	var radar_n: int = d["radar_n"]
+	var sam_n: int = d["sam_n"]
+	var base_n: int = d["base_n"]
+	var embassy_bonus: float = float(d["embassy_bonus"])
+	var embassy_rel: float = float(d["embassy_rel"])
+	var refill_rate: float = float(d["refill_rate"])
+	var mmax: int = d["missile_max"]
+	var trade_rev := 0.0
+	var active_pacts := 0
+	for n in nations:
+		if bool(n["trade"]) and not bool(n["war"]) and int(n["rel"]) >= -10:
+			active_pacts += 1
+			var rel_mult := clampf(0.8 + float(n["rel"]) / 160.0, 0.5, 1.5)
+			var base_val := 35.0 + export_rev * 0.28 + pop * 0.16
+			trade_rev += base_val * float(n["rate"]) * rel_mult * (1.0 + embassy_bonus)
+	d["trade_rev"] = trade_rev
+	d["active_pacts"] = active_pacts
+	if not economy:
+		return d
+	# เติมจรวดตอบโต้อัตโนมัติเมื่อมีฐานจรวด
+	if missile_stock > mmax:
+		missile_stock = mmax
+	elif base_n > 0 and missile_stock < mmax:
+		missile_refill += refill_rate
+		if missile_refill >= 6.0:
+			missile_refill = 0.0
+			missile_stock = mini(mmax, missile_stock + 1)
+			diplo_events.append({"kind": "info", "msg": "ฐานจรวดผลิตจรวดตอบโต้พร้อมใช้ (%d/%d)" % [missile_stock, mmax]})
+	# อัปเดตความสัมพันธ์และสงบศึก
+	for n in nations:
+		if int(n["truce"]) > 0:
+			n["truce"] = int(n["truce"]) - 1
+		if bool(n["trade"]) and not bool(n["war"]) and randf() < 0.18:
+			n["rel"] = mini(100, int(n["rel"]) + 1)
+		elif embassy_rel > 0.0 and not bool(n["war"]) and int(n["rel"]) < 0 and randf() < embassy_rel:
+			n["rel"] = mini(100, int(n["rel"]) + 1)
+	# โอกาสถูกโจมตีจากประเทศที่เป็นศัตรู/สงคราม (ถ้าไม่มีสนธิสัญญาสงบศึก)
+	if pop >= 60:
+		diplo_raid_t -= 1
+		if diplo_raid_t <= 0:
+			diplo_raid_t = randi_range(24, 40)
+			var foes: Array = []
+			for n in nations:
+				if int(n["truce"]) == 0 and int(n["strength"]) >= 25 and (bool(n["war"]) or int(n["rel"]) <= -55):
+					foes.append(n)
+			if not foes.is_empty():
+				var attacker: Dictionary = foes[randi() % foes.size()]
+				_execute_raid(attacker, radar_n, sam_n, int(d["intercept_pct"]))
+	return d
+
+
+func _execute_raid(attacker: Dictionary, radar_n: int, _sam_n: int, intercept_pct: int) -> void:
+	attacker["war"] = true
+	attacker["attacked_us"] = true
+	attacker["trade"] = false
+	var target_i := -1
+	var cands: Array = []
+	for i in occ:
+		if type[i] != Defs.NONE and not Defs.is_road(type[i]) and lk(i) == 1:
+			cands.append(i)
+	if not cands.is_empty():
+		target_i = int(cands[randi() % cands.size()])
+	var detected := radar_n > 0
+	var intercepted := (randi() % 100) < intercept_pct
+	if intercepted:
+		intercept_n += 1
+		diplo_events.append({"kind": "intercept", "msg": "เรดาห์/SAM สกัดกั้นจรวดจาก %s ได้สำเร็จกลางอากาศ! (โอกาส %d%%)" % [attacker["name"], intercept_pct]})
+		diplo_fx.append({"kind": "intercept", "i": target_i, "from": attacker["name"]})
+		return
+	var lost_txt := ""
+	if target_i >= 0 and not ruins.has(target_i):
+		ruins[target_i] = type[target_i]
+		type[target_i] = Defs.NONE
+		lost_txt = " (อาคารเสียหาย 1 หลัง)"
+	var det_txt := "เรดาห์ตรวจจับได้ก่อนตก แต่ " if detected else ""
+	diplo_events.append({"kind": "hit", "msg": "%sจรวดจาก %s โจมตีเมือง%s! สามารถกด 'ยิงตอบโต้' ในหน้าการทูตได้แล้ว" % [det_txt, attacker["name"], lost_txt]})
+	diplo_fx.append({"kind": "hit", "i": target_i, "from": attacker["name"]})
+
+
+func diplo_gift(nid: String) -> String:
+	var n := _find_nation(nid)
+	if n.is_empty():
+		return "ไม่พบประเทศ"
+	var cost := 600.0
+	if not sandbox and money < cost:
+		return "เงินไม่พอ ($600)"
+	if not sandbox:
+		money -= cost
+	n["rel"] = clampi(int(n["rel"]) + 18, -100, 100)
+	if int(n["rel"]) > -20 and not bool(n["attacked_us"]):
+		n["war"] = false
+	diplo_events.append({"kind": "good", "msg": "ส่งของขวัญให้ %s แล้ว (ความสัมพันธ์ +18)" % n["name"]})
+	return ""
+
+
+func diplo_trade(nid: String) -> String:
+	var n := _find_nation(nid)
+	if n.is_empty():
+		return "ไม่พบประเทศ"
+	if bool(n["trade"]):
+		n["trade"] = false
+		n["rel"] = clampi(int(n["rel"]) - 5, -100, 100)
+		return "ยกเลิกข้อตกลงการค้ากับ %s แล้ว" % n["name"]
+	if bool(n["war"]):
+		return "ทำสนธิสัญญาการค้าขณะสงครามไม่ได้"
+	if int(n["rel"]) < 0:
+		return "ความสัมพันธ์ต้อง >= 0 จึงจะเปิดการค้าได้"
+	n["trade"] = true
+	n["rel"] = clampi(int(n["rel"]) + 8, -100, 100)
+	diplo_events.append({"kind": "good", "msg": "เปิดเส้นทางการค้ากับ %s สำเร็จ!" % n["name"]})
+	return ""
+
+
+func diplo_truce(nid: String) -> String:
+	var n := _find_nation(nid)
+	if n.is_empty():
+		return "ไม่พบประเทศ"
+	if not bool(n["war"]) and int(n["rel"]) > -20:
+		return "ประเทศนี้ไม่ได้เป็นศัตรู"
+	var cost := 1500.0
+	if not sandbox and money < cost:
+		return "เงินไม่พอ ($1,500)"
+	if not sandbox:
+		money -= cost
+	n["war"] = false
+	n["attacked_us"] = false
+	n["truce"] = 20
+	n["rel"] = maxi(-15, int(n["rel"]) + 20)
+	diplo_events.append({"kind": "good", "msg": "ลงนามสงบศึกกับ %s สำเร็จ (20 รอบ)" % n["name"]})
+	return ""
+
+
+func diplo_retaliate(nid: String) -> String:
+	var n := _find_nation(nid)
+	if n.is_empty():
+		return "ไม่พบประเทศ"
+	if not bool(n["attacked_us"]) and not bool(n["war"]):
+		return "ห้ามเปิดฉากโจมตีก่อน! ยิงตอบโต้ได้เฉพาะประเทศที่โจมตีเรา"
+	if missile_stock <= 0:
+		return "ไม่มีจรวดพร้อมยิง (สร้างฐานจรวดตอบโต้และรอผลิต)"
+	missile_stock -= 1
+	retal_n += 1
+	var dmg := randi_range(22, 34)
+	n["strength"] = maxi(0, int(n["strength"]) - dmg)
+	var msg := "ยิงจรวดตอบโต้ใส่ %s! กำลังรบศัตรูลดลง %d (เหลือ %d)" % [n["name"], dmg, int(n["strength"])]
+	if int(n["strength"]) <= 20:
+		n["war"] = false
+		n["attacked_us"] = false
+		n["truce"] = 30
+		n["rel"] = -15
+		msg += " — ศัตรูยอมยุติการโจมตีและขอสงบศึก!"
+	diplo_events.append({"kind": "launch", "msg": msg})
+	diplo_fx.append({"kind": "launch", "target": n["name"]})
+	return ""
+
+
+func diplo_force_raid(nid: String = "kronos") -> String:
+	var n := _find_nation(nid)
+	if n.is_empty() and not nations.is_empty():
+		n = nations[nations.size() - 1]
+	if n.is_empty():
+		return "ไม่พบประเทศ"
+	var radar_n := int(stats.get("radar_n", 0))
+	var sam_n := int(stats.get("sam_n", 0))
+	var pct := int(stats.get("intercept_pct", 0))
+	_execute_raid(n, radar_n, sam_n, pct)
+	return ""

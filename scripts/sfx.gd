@@ -443,6 +443,54 @@ static func whale_call() -> AudioStreamWAV:
 	return _make(s)
 
 
+# เรดาห์ตรวจจับสัญญาณ
+static func radar_ping() -> AudioStreamWAV:
+	var dur := 0.36
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var ph := 0.0
+	for i in n:
+		var t := float(i) / float(n)
+		ph += TAU * 1320.0 / RATE
+		var env := minf(1.0, float(i) / (RATE * 0.008)) * pow(1.0 - t, 2.4)
+		s[i] = sin(ph) * env * 0.28
+	_soft_lpf(s, 0.45)
+	return _make(s)
+
+
+# ยิงจรวดตอบโต้ (Whoosh + Rumble)
+static func missile_launch() -> AudioStreamWAV:
+	var dur := 0.95
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var y := 0.0
+	for i in n:
+		var t := float(i) / float(n)
+		y += (randf_range(-1.0, 1.0) - y) * lerpf(0.08, 0.28, minf(1.0, t * 2.0))
+		var env := minf(1.0, t * 8.0) * pow(1.0 - t, 1.25)
+		s[i] = y * env * 0.72
+	_add_tone(s, 0.0, 140.0, 52.0, 0.65, "sine", 0.30, 0.03, 1.5)
+	return _make(s)
+
+
+# สกัดกั้นจรวดสำเร็จกลางอากาศ
+static func intercept_pop() -> AudioStreamWAV:
+	var dur := 0.38
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var y := 0.0
+	for i in n:
+		var t := float(i) / float(n)
+		y += (randf_range(-1.0, 1.0) - y) * 0.22
+		s[i] = y * pow(1.0 - t, 2.6) * 0.42
+	_add_tone(s, 0.0, 620.0, 980.0, 0.14, "sine", 0.22, 0.01, 2.0)
+	_add_tone(s, 0.08, 880.0, 1320.0, 0.24, "sine", 0.18, 0.01, 2.0)
+	return _make(s)
+
+
 # ================================================================ บรรยากาศ (Ambience)
 # เสียงอื้อของเมือง (ลูปไร้รอยต่อด้วย crossfade)
 static func hum(dur: float = 3.0) -> AudioStreamWAV:

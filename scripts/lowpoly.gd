@@ -1802,6 +1802,55 @@ static func build(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
 				box(win, Vector3(-0.3 + 0.2 * k, 0.22, -0.255), Vector3(0.1, 0.12, 0.01), Color.WHITE)
 			cylinder(win, Vector3(0, 0.46, 0.18), 0.04, 0.05, Color.WHITE, 6)
 			has_win = true
+		Defs.RADAR:
+			box(st, Vector3(0, 0.04, 0), Vector3(0.94, 0.08, 0.94), Color("#6d7580"))
+			box(st, Vector3(0, 0.18, 0.18), Vector3(0.46, 0.2, 0.34), Color("#b9c2ce"))
+			cylinder(st, Vector3(0, 0.08, -0.1), 0.12, 0.42, Color("#dde3ea"), 8)
+			cylinder(st, Vector3(0, 0.50, -0.1), 0.30, 0.07, Color("#f2f6fa"), 10)
+			cone(st, Vector3(0, 0.57, -0.1), 0.08, 0.18, Color("#3a86ff"), 6, true)
+			cylinder(win, Vector3(0, 0.72, -0.1), 0.045, 0.06, Color.WHITE, 6)
+			box(win, Vector3(0, 0.20, 0.355), Vector3(0.28, 0.06, 0.01), Color.WHITE)
+			has_win = true
+		Defs.SAM:
+			box(st, Vector3(0, 0.04, 0), Vector3(0.92, 0.08, 0.92), Color("#5c6368"))
+			cylinder(st, Vector3(0, 0.12, 0), 0.28, 0.18, Color("#4b5f4a"), 8)
+			box(st, Vector3(-0.16, 0.32, 0.0), Vector3(0.14, 0.16, 0.44), Color("#6f856d"))
+			box(st, Vector3(0.16, 0.32, 0.0), Vector3(0.14, 0.16, 0.44), Color("#6f856d"))
+			cylinder(st, Vector3(-0.16, 0.36, -0.22), 0.045, 0.22, Color("#f5f5f5"), 6)
+			cylinder(st, Vector3(0.16, 0.36, -0.22), 0.045, 0.22, Color("#f5f5f5"), 6)
+			cone(st, Vector3(-0.16, 0.48, -0.22), 0.045, 0.1, Color("#e63946"), 6, true)
+			cone(st, Vector3(0.16, 0.48, -0.22), 0.045, 0.1, Color("#e63946"), 6, true)
+			box(win, Vector3(0, 0.24, 0.27), Vector3(0.18, 0.05, 0.02), Color.WHITE)
+			has_win = true
+		Defs.MISSILE_BASE:
+			box(st, Vector3(0, 0.04, 0), Vector3(0.96, 0.08, 0.96), Color("#4a4e54"))
+			cylinder(st, Vector3(0, 0.08, 0), 0.30, 0.12, Color("#f4a261"), 10)
+			cylinder(st, Vector3(0, 0.20, 0), 0.12, 0.68, Color("#f1f5f9"), 8)
+			cone(st, Vector3(0, 0.88, 0), 0.12, 0.28, Color("#e63946"), 8, true)
+			box(st, Vector3(-0.22, 0.26, 0), Vector3(0.06, 0.42, 0.06), Color("#6c757d"))
+			box(st, Vector3(0.22, 0.26, 0), Vector3(0.06, 0.42, 0.06), Color("#6c757d"))
+			box(st, Vector3(0.26, 0.16, 0.26), Vector3(0.22, 0.16, 0.22), Color("#343a40"))
+			cylinder(win, Vector3(0, 0.16, 0.375), 0.04, 0.04, Color.WHITE, 6)
+			has_win = true
+		Defs.EMBASSY:
+			box(st, Vector3(0, 0.04, 0), Vector3(0.94, 0.08, 0.94), Color("#d8dde4"))
+			box(st, Vector3(0, 0.30, -0.05), Vector3(0.74, 0.44, 0.54), Color("#f6f1e7"))
+			box(st, Vector3(0, 0.56, -0.05), Vector3(0.80, 0.08, 0.60), Color("#3a6ea5"))
+			for k in 4:
+				cylinder(st, Vector3(-0.27 + 0.18 * k, 0.08, 0.26), 0.038, 0.44, Color("#ffffff"), 6)
+			box(st, Vector3(-0.34, 0.08, 0.36), Vector3(0.02, 0.55, 0.02), Color("#cbd5e1"))
+			box(st, Vector3(0.34, 0.08, 0.36), Vector3(0.02, 0.55, 0.02), Color("#cbd5e1"))
+			box(st, Vector3(-0.29, 0.58, 0.36), Vector3(0.11, 0.07, 0.01), Color("#2a9d8f"))
+			box(st, Vector3(0.29, 0.58, 0.36), Vector3(0.11, 0.07, 0.01), Color("#e9c46a"))
+			for k in 3:
+				box(win, Vector3(-0.20 + 0.20 * k, 0.34, 0.225), Vector3(0.10, 0.18, 0.01), Color.WHITE)
+			has_win = true
+		Defs.GOV_CENTER, Defs.MINISTRY, Defs.PM_OFFICE, Defs.MILITARY_CAMP, Defs.PARLIAMENT, Defs.COURT, Defs.COMMAND_HQ:
+			var lk: int = ((seed_value >> 16) & 7) if (seed_value & 0x80000) != 0 else 1
+			_civic_military(st, win, glass, t, lk, rng)
+			has_win = true
+			if lk == 3:
+				has_glass = true
 		Defs.WARNCENTER:
 			box(st, Vector3(0, 0.03, 0), Vector3(0.96, 0.06, 0.96), Color("#7d838f"))
 			box(st, Vector3(0, 0.12, 0.2), Vector3(0.5, 0.12, 0.3), Color("#c9ced8"))
@@ -2290,5 +2339,143 @@ static func _fiber_mesh(variant: int, _level: int) -> ArrayMesh:
 	box(st, Vector3(0.325, 0.3, 0), Vector3(0.012, 0.28, 0.18), teal)
 	box(st, Vector3(0.33, 0.43, 0.06), Vector3(0.012, 0.03, 0.03), Color("#ff9f1c") if (variant & 2) != 0 else Color("#9dfcb0"))
 	return st.commit()
+
+
+# สิ่งปลูกสร้างราชการและทหาร 7 แบบ พร้อมหน้าตาเฉพาะตัวทั้ง 6 โซน (0 ใต้ดิน, 1 พื้นดิน, 2 พื้นน้ำ, 3 ใต้น้ำ, 4 ดวงจันทร์, 5 บรรยากาศ)
+static func _civic_military(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, t: int, lk: int, _rng: RandomNumberGenerator) -> void:
+	var is_mil := (t == Defs.MILITARY_CAMP or t == Defs.COMMAND_HQ)
+	# ชุดสีตามโซน
+	var base_c := Color("#9aa3b2")
+	var wall := Color("#f4efe4")
+	var roof := Color("#3a6ea5")
+	var acc := Color("#d9a938")
+	var trim := Color("#e8e2d5")
+	match lk:
+		0:   # ใต้ดิน: บังเกอร์หินเข้ม & ทองเหลือง
+			base_c = Color("#3a3530")
+			wall = Color("#57514b") if not is_mil else Color("#42493f")
+			roof = Color("#2d2925")
+			acc = Color("#d99a3a")
+			trim = Color("#787067")
+		1:   # พื้นดิน: นีโอคลาสสิก/ไทย ครีมทอง (ค่ายทหาร=เขียวมะกอก)
+			base_c = Color("#c9ced6")
+			wall = Color("#f7f1e3") if not is_mil else Color("#55664c")
+			roof = Color("#2d5f9a") if not is_mil else Color("#3b4636")
+			acc = Color("#e0b03c") if not is_mil else Color("#d9534f")
+			trim = Color("#ffffff") if not is_mil else Color("#8a9680")
+		2:   # พื้นน้ำ: โป๊ะเรือ/นาวี ฟ้าขาว
+			base_c = Color("#7b8fa3")
+			wall = Color("#eef6fc") if not is_mil else Color("#526d82")
+			roof = Color("#1f6f9e") if not is_mil else Color("#2c3e50")
+			acc = Color("#38bdf8")
+			trim = Color("#cfe8f7")
+		3:   # ใต้น้ำ: อัลลอยเทอร์ควอยซ์ + โดมกระจก
+			base_c = Color("#2c5a6e")
+			wall = Color("#b8e8eb") if not is_mil else Color("#3e6e78")
+			roof = Color("#1c8a8a")
+			acc = Color("#5eead4")
+			trim = Color("#e0f7fa")
+		4:   # ดวงจันทร์: ไทเทเนียมโมโนลิธ + ฟอยล์ทอง
+			base_c = Color("#5e6472")
+			wall = Color("#d8dde6") if not is_mil else Color("#4f5666")
+			roof = Color("#3c4252")
+			acc = Color("#f2c14e")
+			trim = Color("#eef1f7")
+		5:   # บรรยากาศ: ป้อมเวหา ขาวฟ้า + ไอพ่นเรืองแสง
+			base_c = Color("#dcebf7")
+			wall = Color("#f7fbff") if not is_mil else Color("#647c99")
+			roof = Color("#0ea5e9") if not is_mil else Color("#1e3a5f")
+			acc = Color("#67e8f9")
+			trim = Color("#ffffff")
+
+	# ฐานเฉพาะแต่ละโซน
+	if lk == 2:
+		box(st, Vector3(0, 0.04, 0), Vector3(0.98, 0.08, 0.98), base_c)
+		for px in [-0.4, 0.4]:
+			for pz in [-0.4, 0.4]:
+				cylinder(st, Vector3(px, 0.0, pz), 0.07, 0.08, Color("#e2e8f0"), 6)
+	elif lk == 5:
+		cylinder(st, Vector3(0, 0.02, 0), 0.48, 0.06, base_c, 12)
+		cone(st, Vector3(0, 0.02, 0), 0.4, 0.18, roof, 10, false)
+		for k in 4:
+			var a := TAU * float(k) / 4.0 + 0.78
+			cone(win, Vector3(cos(a) * 0.3, 0.0, sin(a) * 0.3), 0.06, 0.14, Color.WHITE, 6, false)
+	else:
+		box(st, Vector3(0, 0.04, 0), Vector3(0.96, 0.08, 0.96), base_c)
+
+	# รูปทรงเฉพาะแต่ละอาคาร (7 แบบ)
+	match t:
+		Defs.GOV_CENTER:
+			box(st, Vector3(0, 0.24, -0.04), Vector3(0.78, 0.32, 0.56), wall)
+			box(st, Vector3(0, 0.42, -0.04), Vector3(0.84, 0.05, 0.62), roof)
+			for k in 4:
+				cylinder(st, Vector3(-0.27 + 0.18 * k, 0.08, 0.25), 0.035, 0.34, trim, 6)
+			box(st, Vector3(0, 0.50, -0.04), Vector3(0.32, 0.12, 0.28), wall)
+			pyramid(st, Vector3(0, 0.56, -0.04), 0.38, 0.34, 0.18, acc)
+			for k in 3:
+				box(win, Vector3(-0.22 + 0.22 * k, 0.26, 0.245), Vector3(0.11, 0.12, 0.015), Color.WHITE)
+		Defs.COURT:
+			box(st, Vector3(0, 0.12, 0), Vector3(0.88, 0.08, 0.68), trim)
+			box(st, Vector3(0, 0.28, -0.04), Vector3(0.72, 0.26, 0.48), wall)
+			for k in 5:
+				cylinder(st, Vector3(-0.30 + 0.15 * k, 0.16, 0.22), 0.032, 0.28, trim, 6)
+			pyramid(st, Vector3(0, 0.41, 0.04), 0.80, 0.42, 0.20, roof)
+			box(st, Vector3(0, 0.60, 0.04), Vector3(0.06, 0.12, 0.06), acc)
+			box(st, Vector3(0, 0.64, 0.04), Vector3(0.24, 0.025, 0.025), acc)
+			box(win, Vector3(0, 0.26, 0.205), Vector3(0.46, 0.1, 0.015), Color.WHITE)
+		Defs.MINISTRY:
+			box(st, Vector3(0, 0.24, 0.0), Vector3(0.82, 0.32, 0.56), wall)
+			box(st, Vector3(-0.26, 0.46, -0.08), Vector3(0.26, 0.26, 0.36), wall)
+			box(st, Vector3(0.26, 0.46, -0.08), Vector3(0.26, 0.26, 0.36), wall)
+			box(st, Vector3(0, 0.62, -0.08), Vector3(0.84, 0.06, 0.42), roof)
+			pyramid(st, Vector3(0, 0.65, -0.08), 0.34, 0.34, 0.22, acc)
+			for k in 3:
+				box(win, Vector3(-0.26 + 0.26 * k, 0.26, 0.285), Vector3(0.14, 0.12, 0.015), Color.WHITE)
+			box(win, Vector3(-0.26, 0.50, 0.105), Vector3(0.12, 0.09, 0.015), Color.WHITE)
+			box(win, Vector3(0.26, 0.50, 0.105), Vector3(0.12, 0.09, 0.015), Color.WHITE)
+		Defs.PARLIAMENT:
+			cylinder(st, Vector3(0, 0.08, 0), 0.40, 0.18, trim, 12)
+			cylinder(st, Vector3(0, 0.26, 0), 0.34, 0.18, wall, 12)
+			cone(st, Vector3(0, 0.44, 0), 0.35, 0.26, roof, 12, true)
+			cylinder(st, Vector3(0, 0.66, 0), 0.08, 0.12, acc, 8)
+			cone(st, Vector3(0, 0.78, 0), 0.06, 0.16, acc, 8, true)
+			for k in 6:
+				var a2 := TAU * float(k) / 6.0
+				box(win, Vector3(cos(a2) * 0.34, 0.34, sin(a2) * 0.34), Vector3(0.08, 0.09, 0.08), Color.WHITE)
+		Defs.PM_OFFICE:
+			box(st, Vector3(0, 0.20, 0), Vector3(0.88, 0.24, 0.64), wall)
+			box(st, Vector3(0, 0.34, 0), Vector3(0.92, 0.04, 0.68), acc)
+			box(st, Vector3(0, 0.48, -0.06), Vector3(0.58, 0.24, 0.46), wall)
+			box(st, Vector3(0, 0.62, -0.06), Vector3(0.64, 0.05, 0.52), roof)
+			cylinder(st, Vector3(0, 0.64, -0.06), 0.18, 0.10, trim, 10)
+			cone(st, Vector3(0, 0.74, -0.06), 0.16, 0.28, acc, 10, true)
+			box(st, Vector3(0.36, 0.08, 0.36), Vector3(0.02, 0.54, 0.02), trim)
+			box(st, Vector3(0.42, 0.56, 0.36), Vector3(0.12, 0.08, 0.015), acc)
+			for k in 4:
+				box(win, Vector3(-0.30 + 0.20 * k, 0.22, 0.325), Vector3(0.10, 0.10, 0.015), Color.WHITE)
+			box(win, Vector3(0, 0.48, 0.175), Vector3(0.34, 0.09, 0.015), Color.WHITE)
+		Defs.MILITARY_CAMP:
+			box(st, Vector3(-0.22, 0.20, -0.14), Vector3(0.42, 0.24, 0.38), wall)
+			box(st, Vector3(0.24, 0.18, -0.18), Vector3(0.34, 0.20, 0.30), wall)
+			box(st, Vector3(-0.22, 0.33, -0.14), Vector3(0.46, 0.04, 0.42), roof)
+			box(st, Vector3(0.24, 0.29, -0.18), Vector3(0.38, 0.04, 0.34), roof)
+			box(st, Vector3(0.32, 0.36, 0.28), Vector3(0.16, 0.52, 0.16), roof)
+			box(st, Vector3(0.32, 0.64, 0.28), Vector3(0.22, 0.06, 0.22), acc)
+			box(st, Vector3(-0.22, 0.10, 0.28), Vector3(0.34, 0.05, 0.18), trim)
+			box(win, Vector3(0.32, 0.54, 0.365), Vector3(0.12, 0.06, 0.015), Color.WHITE)
+			box(win, Vector3(-0.22, 0.22, 0.055), Vector3(0.24, 0.08, 0.015), Color.WHITE)
+		Defs.COMMAND_HQ:
+			box(st, Vector3(0, 0.24, -0.02), Vector3(0.86, 0.32, 0.70), wall)
+			box(st, Vector3(0, 0.43, -0.02), Vector3(0.68, 0.10, 0.54), roof)
+			cylinder(st, Vector3(-0.18, 0.48, -0.02), 0.10, 0.36, trim, 8)
+			cone(st, Vector3(-0.18, 0.84, -0.02), 0.12, 0.16, acc, 8, true)
+			cylinder(st, Vector3(0.22, 0.48, -0.02), 0.14, 0.20, Color("#e2e8f0"), 10)
+			box(st, Vector3(0, 0.20, 0.34), Vector3(0.46, 0.04, 0.02), acc)
+			box(win, Vector3(-0.18, 0.78, -0.02), Vector3(0.12, 0.05, 0.12), Color.WHITE)
+			for k in 3:
+				box(win, Vector3(-0.26 + 0.26 * k, 0.28, 0.335), Vector3(0.12, 0.09, 0.015), Color.WHITE)
+
+	if lk == 3:
+		_glass_dome(glass, 0.48, 0.96, Color(0.55, 0.88, 1.0, 0.13))
 
 

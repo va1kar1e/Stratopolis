@@ -5,6 +5,7 @@ const Defs = preload("res://scripts/defs.gd")
 const City = preload("res://scripts/city.gd")
 const LP = preload("res://scripts/lowpoly.gd")
 const Sfx = preload("res://scripts/sfx.gd")
+const Lang = preload("res://scripts/lang.gd")
 
 const DAY_LEN := 150.0   # วินาทีจริงต่อ 1 วันในเกม
 
@@ -73,6 +74,14 @@ var last_cell := Vector2i(-1, -1)
 var tick_timer := 0.0
 var msg := ""
 var msg_t := 0.0
+var sim_paused := false
+var sim_speed := 1
+var time_btns := {}
+var lang_btn_menu: Button
+var lang_btn_page: Button
+var menu_sub_lbl: Label
+var menu_tag_lbl: Label
+var menu_page_title: Label
 
 
 func _ready() -> void:
@@ -154,6 +163,7 @@ func _ready() -> void:
 	window_on.emission_energy_multiplier = 0.0
 	window_off = BendMat.make(false, false, false, false, Color(0.28, 0.32, 0.42))
 
+	Lang.load_cfg()
 	_setup_audio()
 	_build_ui()
 	_apply_layer_view()
@@ -263,6 +273,9 @@ func _setup_audio() -> void:
 	sfx["sparkle"] = _mk_player(Sfx.magic_sparkle(), -6.0)
 	sfx["ufo"] = _mk_player(Sfx.ufo_warble(), -8.0)
 	sfx["whale"] = _mk_player(Sfx.whale_call(), -6.0)
+	sfx["radar"] = _mk_player(Sfx.radar_ping(), -7.0)
+	sfx["missile"] = _mk_player(Sfx.missile_launch(), -5.0)
+	sfx["intercept"] = _mk_player(Sfx.intercept_pop(), -5.0)
 	hum = _mk_player(Sfx.hum(), -44.0, Sfx.BUS_AMBIENCE)
 	crickets = _mk_player(Sfx.crickets(), -80.0, Sfx.BUS_AMBIENCE)
 	hum.play()
@@ -585,10 +598,10 @@ func _save_game(quiet: bool = false) -> void:
 	d["weird_on"] = weird_on
 	d["pop_now"] = int(city.stats.get("pop", 0))
 	if not _write_slot(current_slot, d):
-		_toast("เซฟไม่สำเร็จ")
+		_toast(Lang.t("Save failed", "เซฟไม่สำเร็จ"))
 		return
 	if not quiet:
-		_toast("บันทึกลงช่อง %d แล้ว" % current_slot)
+		_toast(Lang.t("Saved to Slot %d", "บันทึกลงช่อง %d แล้ว") % current_slot)
 
 
 func _load_game(n: int) -> bool:
@@ -606,14 +619,14 @@ func _load_game(n: int) -> bool:
 			_spawn(city.type[i], i)
 	city.tick()
 	_refresh()
-	_toast(city.migration_note if city.migration_note != "" else "โหลดช่อง %d แล้ว" % n)
+	_toast(city.migration_note if city.migration_note != "" else Lang.t("Loaded Slot %d", "โหลดช่อง %d แล้ว") % n)
 	return true
 
 
 func _sync_disaster_btn() -> void:
 	if disaster_btn != null:
 		disaster_btn.set_pressed_no_signal(not disasters_on)
-		disaster_btn.text = "ภัยพิบัติ: เปิด" if disasters_on else "ภัยพิบัติ: ปิด"
+		disaster_btn.text = Lang.t("Disasters: ON", "ภัยพิบัติ: เปิด") if disasters_on else Lang.t("Disasters: OFF", "ภัยพิบัติ: ปิด")
 
 
 func _new_game(sb: bool = false) -> void:
@@ -727,7 +740,7 @@ func _force_weird() -> void:
 func _sync_weird_btn() -> void:
 	if weird_btn != null:
 		weird_btn.set_pressed_no_signal(not weird_on)
-		weird_btn.text = "แปลก: เปิด" if weird_on else "แปลก: ปิด"
+		weird_btn.text = Lang.t("Weird Events: ON", "แปลก: เปิด") if weird_on else Lang.t("Weird Events: OFF", "แปลก: ปิด")
 
 
 # จุดอ้างอิงตามมุมกล้อง: [ฐานบนพื้น, ทิศขวา, ทิศไปข้างหน้า, ความสูงฐาน]
@@ -1298,12 +1311,7 @@ func _update_locks() -> void:
 		lbtn.modulate = Color(1, 1, 1, 0.5) if zl else Color.WHITE
 		if lbtn.has_meta("lock"):
 			(lbtn.get_meta("lock") as Control).visible = zl
-		if zl:
-			lbtn.text = LAYER_BTN_NAMES[lk]
-		elif lk == 0:
-			lbtn.text = "ใต้ดิน"
-		else:
-			lbtn.text = LAYER_BTN_NAMES[lk]
+		lbtn.text = Lang.layer_name(int(lk))
 	var sk := int(city.stats.get("skill", 0.0))
 	for t in tool_btns:
 		if not Defs.INFO.has(t):
@@ -1313,7 +1321,7 @@ func _update_locks() -> void:
 		var ach_locked := not city.is_unlocked(t)
 		var locked := ach_locked or (need > 0 and not city.sandbox and sk < need)
 		b.modulate = Color(1, 1, 1, 0.5) if locked else Color.WHITE
-		var nm := str(Defs.INFO[t]["name"])
+		var nm := Lang.bldg_name(int(t), str(Defs.INFO[t]["name"]))
 		if ach_locked:
 			var uc: Dictionary = Defs.UNLOCKS.get(t, {})
 			if uc.has("pop"):
@@ -1539,36 +1547,48 @@ func _build_menu() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var sub := Label.new()
-	sub.text = "นครหกชั้น"
+	sub.text = Lang.t("Six-Layer City Builder", "นครหกชั้น")
 	sub.add_theme_font_size_override("font_size", 38)
 	sub.add_theme_color_override("font_color", Color("#ffe9b8"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
+	menu_sub_lbl = sub
 	var tag := Label.new()
-	tag.text = "ดวงจันทร์ / บรรยากาศ / พื้นดิน / พื้นน้ำ / ใต้ดิน / ใต้น้ำ  บนโลกใบเดียว"
+	tag.text = Lang.t("Moon / Atmosphere / Ground / Water / Underground / Underwater", "ดวงจันทร์ / บรรยากาศ / พื้นดิน / พื้นน้ำ / ใต้ดิน / ใต้น้ำ  บนโลกใบเดียว")
 	tag.add_theme_font_size_override("font_size", 22)
 	tag.add_theme_color_override("font_color", Color(0.85, 0.9, 1.0))
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tag.custom_minimum_size = Vector2(620, 0)
 	box.add_child(tag)
+	menu_tag_lbl = tag
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 10)
 	box.add_child(gap)
-	var bb := _big_button("กลับเข้าเกม", Vector2(620, 62), 30)
+	var bb := _big_button(Lang.t("Resume Game", "กลับเข้าเกม"), Vector2(620, 62), 30)
 	bb.pressed.connect(_menu_press.bind("back"))
 	box.add_child(bb)
 	menu_buttons["back"] = bb
 	slot_box = VBoxContainer.new()
 	slot_box.add_theme_constant_override("separation", 8)
 	box.add_child(slot_box)
+	var mt_btn := _big_button(Lang.t("Create Test Save (Diplo/Missile → Slot 5)", "สร้างเซฟทดสอบ (การทูต/จรวด → ช่อง 5)"), Vector2(620, 56), 24)
+	mt_btn.pressed.connect(_menu_press.bind("make_test:5"))
+	box.add_child(mt_btn)
+	menu_buttons["make_test"] = mt_btn
+	lang_btn_menu = _big_button(Lang.toggle_label(), Vector2(620, 52), 24)
+	lang_btn_menu.pressed.connect(func():
+		Lang.toggle()
+		_apply_lang()
+		_play("click"))
+	box.add_child(lang_btn_menu)
 	menu_info = Label.new()
 	menu_info.add_theme_font_size_override("font_size", 20)
 	menu_info.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
 	menu_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_info.custom_minimum_size = Vector2(620, 0)
-	menu_info.text = "ปกติ: เงินเริ่ม $5000 มีภัยพิบัติและประกัน  ·  Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ"
+	menu_info.text = Lang.t("Normal: Start $5000, disasters & insurance  ·  Sandbox: Unlimited money, no disasters", "ปกติ: เงินเริ่ม $5000 มีภัยพิบัติและประกัน  ·  Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ")
 	box.add_child(menu_info)
 	_menu_refresh()
 
@@ -1584,10 +1604,10 @@ func _menu_refresh() -> void:
 		row.add_theme_constant_override("separation", 8)
 		slot_box.add_child(row)
 		if meta.is_empty():
-			var lb := _big_button("ช่อง %d  ว่าง" % n, Vector2(300, 62), 26)
+			var lb := _big_button(Lang.t("Slot %d  Empty", "ช่อง %d  ว่าง") % n, Vector2(300, 62), 26)
 			lb.disabled = true
 			row.add_child(lb)
-			var bn := _big_button("ปกติ", Vector2(150, 62), 26)
+			var bn := _big_button(Lang.t("Normal", "ปกติ"), Vector2(150, 62), 26)
 			bn.pressed.connect(_menu_press.bind("new_n:%d" % n))
 			row.add_child(bn)
 			var bs := _big_button("Sandbox", Vector2(150, 62), 24)
@@ -1596,15 +1616,15 @@ func _menu_refresh() -> void:
 			continue
 		var main_b: Button
 		if meta.has("broken"):
-			main_b = _big_button("ช่อง %d  ไฟล์เสียหาย (ลบเพื่อใช้ช่องนี้ใหม่)" % n, Vector2(522, 62), 21)
+			main_b = _big_button(Lang.t("Slot %d  Corrupted (delete to reuse)", "ช่อง %d  ไฟล์เสียหาย (ลบเพื่อใช้ช่องนี้ใหม่)") % n, Vector2(522, 62), 21)
 			main_b.disabled = true
 		else:
 			var mark := "▶ " if (menu_from_game and n == current_slot) else ""
-			main_b = _big_button("%sช่อง %d · %s · %s\nประชากร %d · เงิน $%s" % [mark, n, "Sandbox" if bool(meta.get("sandbox", false)) else "ปกติ", str(meta.get("saved", "")), int(meta.get("pop", 0)), "ไม่จำกัด" if bool(meta.get("sandbox", false)) else str(int(meta.get("money", 0)))], Vector2(522, 62), 21)
+			main_b = _big_button(Lang.t("%sSlot %d · %s · %s\nPop %d · Money $%s", "%sช่อง %d · %s · %s\nประชากร %d · เงิน $%s") % [mark, n, "Sandbox" if bool(meta.get("sandbox", false)) else Lang.t("Normal", "ปกติ"), str(meta.get("saved", "")), int(meta.get("pop", 0)), Lang.t("Unlimited", "ไม่จำกัด") if bool(meta.get("sandbox", false)) else str(int(meta.get("money", 0)))], Vector2(522, 62), 21)
 			main_b.pressed.connect(_menu_press.bind("load:%d" % n))
 		main_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(main_b)
-		var db := _big_button("แน่ใจ?" if menu_confirm == "del:%d" % n else "ลบ", Vector2(90, 62), 22)
+		var db := _big_button(Lang.t("Sure?", "แน่ใจ?") if menu_confirm == "del:%d" % n else Lang.t("Del", "ลบ"), Vector2(90, 62), 22)
 		db.pressed.connect(_menu_press.bind("del:%d" % n))
 		row.add_child(db)
 
@@ -1646,7 +1666,7 @@ func _menu_press(which: String) -> void:
 			else:
 				current_slot = 0
 				_new_game(true)   # โหลดไม่ได้: กลับไปเมืองฉากหลัง ไม่แตะไฟล์เซฟ
-				_toast("โหลดช่อง %d ไม่สำเร็จ (ไฟล์เสียหาย)" % n)
+				_toast(Lang.t("Failed to load Slot %d (corrupted)", "โหลดช่อง %d ไม่สำเร็จ (ไฟล์เสียหาย)") % n)
 				_menu_refresh()
 		"new_n", "new_s":
 			_new_game(kind == "new_s")
@@ -1655,7 +1675,7 @@ func _menu_press(which: String) -> void:
 			_save_game(true)
 		"del":
 			if menu_from_game and n == current_slot:
-				_toast("ช่องที่กำลังเล่นอยู่ลบไม่ได้ (เปิดช่องอื่นหรือกลับหน้าแรกก่อน)")
+				_toast(Lang.t("Cannot delete active slot (switch slots first)", "ช่องที่กำลังเล่นอยู่ลบไม่ได้ (เปิดช่องอื่นหรือกลับหน้าแรกก่อน)"))
 				return
 			if menu_confirm != which:
 				menu_confirm = which
@@ -1670,6 +1690,112 @@ func _menu_press(which: String) -> void:
 					if da.file_exists(fn):
 						da.remove(fn)
 			_menu_refresh()
+		"make_test":
+			var ok := _create_diplo_test_save(n)
+			if ok:
+				_play("unlock")
+				menu_info.text = Lang.t("Test save created in Slot %d. Tap Slot %d to play.", "สร้างเซฟทดสอบในช่อง %d แล้ว แตะช่อง %d เพื่อเข้าเล่นได้ทันที") % [n, n]
+			else:
+				_play("error")
+				menu_info.text = Lang.t("Failed to create test save", "สร้างเซฟทดสอบไม่สำเร็จ")
+			_menu_refresh()
+
+
+func _create_diplo_test_save(slot: int = 5) -> bool:
+	var k_layer: int = 1
+	var c := City.new()
+	c.sandbox = false
+	c.money = 80000.0
+	c.peak_pop = 140
+	c.generate(20261221)
+	for x in range(34, 68):
+		for z in range(42, 62):
+			c.terrain[c.idx(x, z, k_layer)] = Defs.T_GRASS
+	for t in [Defs.EMBASSY, Defs.RADAR, Defs.SAM, Defs.MISSILE_BASE, Defs.SOLAR, Defs.PARK, Defs.FIRESTATION, Defs.WARNCENTER]:
+		if not c.unlocked.has(t):
+			c.unlocked.append(t)
+	for x in range(39, 63):
+		c.place(Defs.ROAD, x, 50, k_layer)
+		c.place(Defs.ROAD, x, 54, k_layer)
+	for z in range(50, 55):
+		c.place(Defs.ROAD, 45, z, k_layer)
+		c.place(Defs.ROAD, 55, z, k_layer)
+	for x in [40, 41, 42, 43, 46, 47, 48, 49, 51, 52, 53, 56, 57, 58]:
+		c.place(Defs.HOUSE, x, 49, k_layer)
+		c.place(Defs.HOUSE, x, 55, k_layer)
+	for x in [44, 50, 54, 59]:
+		c.place(Defs.SHOP, x, 49, k_layer)
+		c.place(Defs.SHOP, x, 55, k_layer)
+	c.place(Defs.POWER, 37, 47, k_layer)
+	c.place(Defs.POWER, 37, 52, k_layer)
+	c.place(Defs.SOLAR, 37, 55, k_layer)
+	c.terrain[c.idx(36, 49, k_layer)] = Defs.T_WATER
+	c.place(Defs.WATER, 37, 49, k_layer)
+	c.place(Defs.WASTEWATER, 36, 48, k_layer)
+	c.place(Defs.LANDFILL, 46, 51, k_layer)
+	c.place(Defs.LANDFILL, 56, 51, k_layer)
+	c.place(Defs.PARK, 48, 52, k_layer)
+	c.place(Defs.PARK, 52, 52, k_layer)
+	c.place(Defs.FIRESTATION, 50, 52, k_layer)
+	var cab: Array[int] = [38, 44, 50, 56, 61]
+	for cx in cab:
+		c.place(Defs.POLE, cx, 48, k_layer)
+	for k in range(cab.size() - 1):
+		var path: Array = []
+		for x in range(cab[k], cab[k + 1] + 1):
+			path.append(c.idx(x, 48, k_layer))
+		c.place_wire(path, 0)
+	for x in range(38, 62):
+		c.place(Defs.PIPE, x, 48, k_layer)
+		c.place(Defs.SEWER, x, 48, k_layer)
+	c.place(Defs.EMBASSY, 60, 49, k_layer)
+	c.place(Defs.RADAR, 61, 49, k_layer)
+	c.place(Defs.SAM, 60, 55, k_layer)
+	c.place(Defs.MISSILE_BASE, 61, 55, k_layer)
+	c._init_nations()
+	for nat in c.nations:
+		match str(nat["id"]):
+			"arura":
+				nat["rel"] = 40
+				nat["trade"] = true
+			"solaris":
+				nat["rel"] = 25
+				nat["trade"] = false
+			"borea":
+				nat["rel"] = 5
+				nat["trade"] = false
+			"aura":
+				nat["rel"] = -30
+				nat["trade"] = false
+			"kronos":
+				nat["rel"] = -60
+				nat["trade"] = false
+				nat["strength"] = 90
+	for _i in 20:
+		c.tick(false)
+	c.missile_stock = 3
+	c.money = 35000.0
+	c.peak_pop = maxi(c.peak_pop, maxi(140, int(c.stats.get("pop", 0))))
+	var d: Dictionary = c.to_dict()
+	d["day_t"] = 0.42
+	d["disasters_on"] = false
+	d["weird_on"] = false
+	d["pop_now"] = int(c.stats.get("pop", 0))
+	if not _write_slot(slot, d):
+		return false
+	var m: Dictionary = {
+		"sandbox": false,
+		"pop": d["pop_now"],
+		"peak": c.peak_pop,
+		"money": int(c.money),
+		"ver": int(d["version"]),
+		"saved": "ทดสอบ การทูต/จรวด",
+	}
+	var fm := FileAccess.open(_slot_meta_path(slot), FileAccess.WRITE)
+	if fm != null:
+		fm.store_string(JSON.stringify(m))
+		fm.close()
+	return true
 
 
 func _reset_scene() -> void:
@@ -2615,9 +2741,9 @@ func _sel_confirm() -> void:
 	_sync_fiber()
 	_play("place_road" if Defs.is_road(t) else ("place_pipe" if (t == Defs.PIPE or t == Defs.SEWER) else ("place_wire" if t == Defs.FIBER else "place")))
 	if first_err == "":
-		_toast("สร้าง %s %d ช่องแล้ว" % [Defs.INFO[t]["name"], built])
+		_toast(Lang.t("Built %s x%d", "สร้าง %s %d ช่องแล้ว") % [Lang.bldg_name(int(t), str(Defs.INFO[t]["name"])), built])
 	else:
-		_toast("สร้างได้ %d/%d ช่อง (%s)" % [built, want, first_err])
+		_toast(Lang.t("Built %d/%d (%s)", "สร้างได้ %d/%d ช่อง (%s)") % [built, want, first_err])
 	_flush_terrain()
 	city.tick(false)
 	_refresh()
@@ -2661,7 +2787,7 @@ func _tap_build(c: Vector2i) -> void:
 	_move_cursor(c)
 	(cursor.material_override as BendMat).albedo_color = Color(1.0, 0.85, 0.2, 0.6)
 	_play("click")
-	_toast("%s $%d  แตะซ้ำที่ช่องเดิมเพื่อสร้าง" % [Defs.INFO[cur_tool]["name"], int(city.cost_at(cur_tool, L))])
+	_toast(Lang.t("%s $%d  Tap again to build", "%s $%d  แตะซ้ำที่ช่องเดิมเพื่อสร้าง") % [Lang.bldg_name(int(cur_tool), str(Defs.INFO[cur_tool]["name"])), int(city.cost_at(cur_tool, L))])
 
 
 # อัปเกรด: แตะครั้งแรกดูราคา+ผลประโยชน์ แตะซ้ำที่ช่องเดิมเพื่อยืนยัน
@@ -2711,23 +2837,23 @@ func _apply(c: Vector2i) -> void:
 			city.clear_ruin(city.idx(c.x, c.y, L))
 			_sync_hazards()
 			_play("bulldoze")
-			_toast("เคลียร์ซากแล้ว")
+			_toast(Lang.t("Ruin cleared", "เคลียร์ซากแล้ว"))
 		elif sub_view and (city.bulldoze_sub(c.x, c.y, L, 1) or city.bulldoze_sub(c.x, c.y, L, 3) or city.bulldoze_sub(c.x, c.y, L, 2)):
 			_sync_sub()
 			_play("bulldoze")
-			_toast("รื้อท่อ/รางใต้ผิวแล้ว (คืนเงิน 50%)")
+			_toast(Lang.t("Sub-utility removed (50% refund)", "รื้อท่อ/รางใต้ผิวแล้ว (คืนเงิน 50%)"))
 		elif city.bulldoze(c.x, c.y, L):
 			for i in city.last_removed:
 				nodes[i].queue_free()
 				nodes.erase(i)
 			_sync_fiber()
 			_play("bulldoze")
-			_toast("รื้อถอนแล้ว (คืนเงิน 50%)")
+			_toast(Lang.t("Demolished (50% refund)", "รื้อถอนแล้ว (คืนเงิน 50%)"))
 		else:
 			var terr_err := city.clear_terrain(c.x, c.y, L)
 			if terr_err == "":
 				_play("bulldoze")
-				_toast("ปรับพื้นที่แล้ว")
+				_toast(Lang.t("Terrain cleared", "ปรับพื้นที่แล้ว"))
 			else:
 				_play("error")
 				_toast(terr_err)
@@ -2870,14 +2996,14 @@ func _strike(plan: Dictionary) -> void:
 func _cycle_insurance() -> void:
 	_play("click")
 	if city.sandbox:
-		_toast("โหมด Sandbox เงินไม่จำกัด ไม่ต้องใช้ประกัน")
+		_toast(Lang.t("Sandbox has unlimited money — no insurance needed", "โหมด Sandbox เงินไม่จำกัด ไม่ต้องใช้ประกัน"))
 		return
 	var lv := (city.insurance + 1) % Defs.INSURANCE.size()
 	city.set_insurance(lv)
 	city.tick(false)
 	var cfg: Dictionary = Defs.INSURANCE[lv]
 	if lv == 0:
-		_toast("ยกเลิกประกันแล้ว ไม่เสียเบี้ย แต่ไม่มีเงินเคลม")
+		_toast(Lang.t("Insurance canceled — no premium, no claims", "ยกเลิกประกันแล้ว ไม่เสียเบี้ย แต่ไม่มีเงินเคลม"))
 	else:
 		var st := city.stats
 		_toast("ประกัน%s: เบี้ย $%d/รอบ (ลดแล้ว %d%%) จ่ายค่าซ่อม %d%%%s มีผลหลังรอ %d รอบ\nลดเบี้ยได้สูงสุด 50%%: สถานีดับเพลิงคลุมอาคาร %d%% (ลด 30%%) ศูนย์เตือนภัยคลุม %d%% (ลด 20%%)" % [
@@ -3063,7 +3189,7 @@ func _toggle_sub_view() -> void:
 	sub_view = not sub_view
 	_play("click")
 	_apply_sub_view()
-	_toast("มองใต้ผิว: ตารางขาวให้ลากแนวสาย  ·  เหลือง=สายไฟ  แดง=สื่อสาร  ฟ้า=ท่อน้ำ  น้ำตาล=ท่อน้ำเสีย  (สายไฟ/สื่อสาร/ท่อน้ำ/ท่อน้ำเสียทับกันได้ แต่รางรถไฟต้องมีช่องของตัวเอง)  ·  แตะอีกครั้งเพื่อกลับ" if sub_view else "กลับสู่มุมมองปกติ")
+	_toast(Lang.t("Sub-View: Yellow=Power  Red=Fiber  Blue=Water  Brown=Sewer (pipes/cables overlap; rail needs its own cell)  ·  Tap again to exit", "มองใต้ผิว: ตารางขาวให้ลากแนวสาย  ·  เหลือง=สายไฟ  แดง=สื่อสาร  ฟ้า=ท่อน้ำ  น้ำตาล=ท่อน้ำเสีย  (สายไฟ/สื่อสาร/ท่อน้ำ/ท่อน้ำเสียทับกันได้ แต่รางรถไฟต้องมีช่องของตัวเอง)  ·  แตะอีกครั้งเพื่อกลับ") if sub_view else Lang.t("Back to normal view", "กลับสู่มุมมองปกติ"))
 
 
 func _clear_fiber_nodes() -> void:
@@ -3143,7 +3269,7 @@ func _repair_all() -> void:
 		_spawn_placed()
 	if r["n"] == 0:
 		_play("error")
-		_toast("ไม่มีซากให้ซ่อมในชั้นนี้" if r["left"] == 0 else "เงินไม่พอซ่อม (ซากถูกสุดต้องใช้ $%d)" % int(ceil(_cheapest_ruin())))
+		_toast(Lang.t("No ruins to repair on this layer", "ไม่มีซากให้ซ่อมในชั้นนี้") if r["left"] == 0 else Lang.t("Not enough money to repair (cheapest $%d)", "เงินไม่พอซ่อม (ซากถูกสุดต้องใช้ $%d)") % int(ceil(_cheapest_ruin())))
 		return
 	_play("place", 1.2)
 	_toast("ซ่อมแล้ว %d หลัง ใช้เงิน $%d%s" % [r["n"], int(r["cost"]), ("" if r["left"] == 0 else " (เหลือซาก %d หลังในชั้นนี้ เงินไม่พอ)" % r["left"])])
@@ -3419,6 +3545,8 @@ func _mesh_seed(t: int, i: int) -> int:
 		return _road_mask(i)
 	if t == Defs.ROAD:   # bit0-3 ทิศที่ต่อ bit4-6 ชั้น ส่วนบนใช้สุ่มลวดลาย/โคมไฟ
 		return (city.lx(i) * 131 + city.lz(i) * 17 + city.lk(i) * 7) * 128 + city.lk(i) * 16 + _road_mask(i)
+	if t >= Defs.GOV_CENTER and t <= Defs.COMMAND_HQ:
+		return ((city.lk(i) & 7) << 16) | 0x80000 | ((city.lx(i) * 131 + city.lz(i) * 17 + t) & 0xFFFF)
 	return city.lx(i) * 131 + city.lz(i) * 17 + t + city.lk(i) * 7
 
 
@@ -3684,56 +3812,56 @@ func _refresh_text() -> void:
 	var s := city.stats
 	var hrs := day_t * 24.0
 	var L: Array = []
-	L.append("เงิน: %s" % ("ไม่จำกัด" if city.sandbox else str(int(city.money))))
-	L.append("รายได้ต่อรอบ: %+d" % int(s.get("income", 0)))
-	L.append("ประชากร: %d" % int(s.get("pop", 0)))
-	L.append("เวลา: %02d:%02d" % [int(hrs), int(fposmod(hrs, 1.0) * 60.0)])
-	L.append("ไฟฟ้า: %d / %d" % [int(s.get("pw_dem", 0)), int(s.get("pw_cap", 0))])
-	L.append("น้ำประปา: %d / %d" % [int(s.get("wt_dem", 0)), int(s.get("wt_cap", 0))])
-	L.append("ขยะ: %d / %d" % [int(s.get("ws_dem", 0)), int(s.get("ws_cap", 0))])
-	L.append("น้ำเสีย: %d / %d" % [int(s.get("sew_dem", 0)), int(s.get("sew_cap", 0))])
-	L.append("รถติด: %d%%" % int(float(s.get("cong", 0.0)) * 100.0))
-	L.append("รถไฟ: %d / %d" % [int(s.get("metro", 0)), int(s.get("metro_cap", 0))])
-	L.append("รถไฟแม่เหล็ก: %d / %d" % [int(s.get("maglev", 0)), int(s.get("maglev_cap", 0))])
-	L.append("ยานอวกาศรับส่ง: %d / %d" % [int(s.get("shuttle", 0)), int(s.get("shuttle_cap", 0))])
-	L.append("รายได้ค้าปลีก: +%d" % int(s.get("retail", 0)))
-	L.append("รายได้ส่งออก: +%d" % int(s.get("export", 0)))
-	L.append("รายได้ขายส่ง: +%d" % int(s.get("dump", 0)))
-	L.append("รายได้ท่องเที่ยว: +%d" % int(s.get("tourism", 0)))
-	L.append("ความพึงพอใจ: %d / 100" % int(s.get("sat", 60.0)))
-	L.append("ภาษี อยู่อาศัย/การค้า/อุตสาหกรรม: %d%% / %d%% / %d%%" % [city.tax_res, city.tax_com, city.tax_ind])
-	L.append("งบ การศึกษา/ปลอดภัย/สิ่งแวดล้อม: %d%% / %d%% / %d%%" % [city.bud_edu, city.bud_safe, city.bud_env])
-	L.append("เงินกู้ค้างชำระ: $%d" % int(city.debt))
-	L.append("พลังงานสะอาด: %d%%" % int(float(s.get("clean", 0.0)) * 100.0))
-	L.append("ดัชนีสิ่งแวดล้อม: %d / 100" % int(s.get("eco", 0.0)))
-	L.append("ทักษะประชากร: %d" % int(s.get("skill", 0.0)))
+	L.append(Lang.t("Money: %s", "เงิน: %s") % (Lang.t("Unlimited", "ไม่จำกัด") if city.sandbox else str(int(city.money))))
+	L.append(Lang.t("Income/tick: %+d", "รายได้ต่อรอบ: %+d") % int(s.get("income", 0)))
+	L.append(Lang.t("Population: %d", "ประชากร: %d") % int(s.get("pop", 0)))
+	L.append(Lang.t("Time: %02d:%02d", "เวลา: %02d:%02d") % [int(hrs), int(fposmod(hrs, 1.0) * 60.0)])
+	L.append(Lang.t("Power: %d / %d", "ไฟฟ้า: %d / %d") % [int(s.get("pw_dem", 0)), int(s.get("pw_cap", 0))])
+	L.append(Lang.t("Water: %d / %d", "น้ำประปา: %d / %d") % [int(s.get("wt_dem", 0)), int(s.get("wt_cap", 0))])
+	L.append(Lang.t("Waste: %d / %d", "ขยะ: %d / %d") % [int(s.get("ws_dem", 0)), int(s.get("ws_cap", 0))])
+	L.append(Lang.t("Sewage: %d / %d", "น้ำเสีย: %d / %d") % [int(s.get("sew_dem", 0)), int(s.get("sew_cap", 0))])
+	L.append(Lang.t("Congestion: %d%%", "รถติด: %d%%") % int(float(s.get("cong", 0.0)) * 100.0))
+	L.append(Lang.t("Metro: %d / %d", "รถไฟ: %d / %d") % [int(s.get("metro", 0)), int(s.get("metro_cap", 0))])
+	L.append(Lang.t("Maglev: %d / %d", "รถไฟแม่เหล็ก: %d / %d") % [int(s.get("maglev", 0)), int(s.get("maglev_cap", 0))])
+	L.append(Lang.t("Shuttles: %d / %d", "ยานอวกาศรับส่ง: %d / %d") % [int(s.get("shuttle", 0)), int(s.get("shuttle_cap", 0))])
+	L.append(Lang.t("Retail Income: +%d", "รายได้ค้าปลีก: +%d") % int(s.get("retail", 0)))
+	L.append(Lang.t("Export Income: +%d", "รายได้ส่งออก: +%d") % int(s.get("export", 0)))
+	L.append(Lang.t("Wholesale Income: +%d", "รายได้ขายส่ง: +%d") % int(s.get("dump", 0)))
+	L.append(Lang.t("Tourism Income: +%d", "รายได้ท่องเที่ยว: +%d") % int(s.get("tourism", 0)))
+	L.append(Lang.t("Satisfaction: %d / 100", "ความพึงพอใจ: %d / 100") % int(s.get("sat", 60.0)))
+	L.append(Lang.t("Tax (Res/Com/Ind): %d%% / %d%% / %d%%", "ภาษี อยู่อาศัย/การค้า/อุตสาหกรรม: %d%% / %d%% / %d%%") % [city.tax_res, city.tax_com, city.tax_ind])
+	L.append(Lang.t("Budget (Edu/Safety/Env): %d%% / %d%% / %d%%", "งบ การศึกษา/ปลอดภัย/สิ่งแวดล้อม: %d%% / %d%% / %d%%") % [city.bud_edu, city.bud_safe, city.bud_env])
+	L.append(Lang.t("Debt: $%d", "เงินกู้ค้างชำระ: $%d") % int(city.debt))
+	L.append(Lang.t("Clean Energy: %d%%", "พลังงานสะอาด: %d%%") % int(float(s.get("clean", 0.0)) * 100.0))
+	L.append(Lang.t("Eco Index: %d / 100", "ดัชนีสิ่งแวดล้อม: %d / 100") % int(s.get("eco", 0.0)))
+	L.append(Lang.t("Skill: %d", "ทักษะประชากร: %d") % int(s.get("skill", 0.0)))
 	if int(s.get("towers", 0)) > 0:
-		L.append("สัญญาณโทรศัพท์: %d%%  (สมาชิก %d คน · เสา/สถานี %d ออนไลน์ %d)" % [int(float(s.get("signal", 0.0)) * 100.0), int(s.get("subs", 0)), int(s.get("towers", 0)), int(s.get("online", 0))])
-		L.append("รายได้ค่าบริการโทรศัพท์: +%d" % int(s.get("telco_rev", 0)))
+		L.append(Lang.t("Phone Signal: %d%%  (%d subs · %d/%d online)", "สัญญาณโทรศัพท์: %d%%  (สมาชิก %d คน · เสา/สถานี %d ออนไลน์ %d)") % [int(float(s.get("signal", 0.0)) * 100.0), int(s.get("subs", 0)), int(s.get("online", 0)) if not Lang.is_th() else int(s.get("towers", 0)), int(s.get("towers", 0)) if not Lang.is_th() else int(s.get("online", 0))])
+		L.append(Lang.t("Telco Revenue: +%d", "รายได้ค่าบริการโทรศัพท์: +%d") % int(s.get("telco_rev", 0)))
 	if int(s.get("fiber_n", 0)) > 0:
-		L.append("โมดูลสื่อสาร: %d ตู้  ·  สายใต้ดิน: %d เส้น" % [int(s.get("fiber_n", 0)), int(s.get("wires", 0))])
+		L.append(Lang.t("Comm Modules: %d  ·  Cables: %d", "โมดูลสื่อสาร: %d ตู้  ·  สายใต้ดิน: %d เส้น") % [int(s.get("fiber_n", 0)), int(s.get("wires", 0))])
 	_update_locks()
 	_update_tracker()
 	if int(s.get("ins", 0)) > 0 and not city.sandbox:
-		L.append("ประกัน: %s" % Defs.INSURANCE[int(s["ins"])]["name"])
-		L.append("เบี้ยประกัน: $%d ต่อรอบ (ลด %d%%)" % [int(s.get("premium", 0)), int(float(s.get("disc", 0.0)) * 100.0)])
-		L.append("เคลมแล้ว: $%d" % int(s.get("claims", 0)))
+		L.append(Lang.t("Insurance: %s", "ประกัน: %s") % Defs.INSURANCE[int(s["ins"])]["name"])
+		L.append(Lang.t("Premium: $%d/tick (-%d%%)", "เบี้ยประกัน: $%d ต่อรอบ (ลด %d%%)") % [int(s.get("premium", 0)), int(float(s.get("disc", 0.0)) * 100.0)])
+		L.append(Lang.t("Claims Paid: $%d", "เคลมแล้ว: $%d") % int(s.get("claims", 0)))
 		if int(s.get("ins_wait", 0)) > 0:
-			L.append("รอประกันมีผล: %d รอบ" % int(s["ins_wait"]))
+			L.append(Lang.t("Waiting Period: %d ticks", "รอประกันมีผล: %d รอบ") % int(s["ins_wait"]))
 	if ins_btn != null:
-		ins_btn.text = "ประกัน: —" if city.sandbox else "ประกัน: " + Defs.INSURANCE[int(s.get("ins", 0))]["name"]
+		ins_btn.text = Lang.t("Insurance: —", "ประกัน: —") if city.sandbox else (Lang.t("Insurance: ", "ประกัน: ") + Defs.INSURANCE[int(s.get("ins", 0))]["name"])
 	var fxd: Dictionary = s.get("fx", {})
 	for k in fxd:
-		L.append("%s: เหลือ %d วินาที" % [Defs.WEIRD_FX_NAMES.get(k, k), int(fxd[k]) * int(Defs.TICK_SECONDS)])
+		L.append(Lang.t("%s: %ds left", "%s: เหลือ %d วินาที") % [Defs.WEIRD_FX_NAMES.get(k, k), int(fxd[k]) * int(Defs.TICK_SECONDS)])
 	if int(s.get("ruin_n", 0)) > 0:
-		L.append("ซากอาคาร: %d หลัง" % int(s.get("ruin_n", 0)))
-		L.append("ค่าซ่อมทั้งหมด: $%d" % int(s.get("ruin_cost", 0)))
+		L.append(Lang.t("Ruins: %d", "ซากอาคาร: %d หลัง") % int(s.get("ruin_n", 0)))
+		L.append(Lang.t("Repair Cost: $%d", "ค่าซ่อมทั้งหมด: $%d") % int(s.get("ruin_cost", 0)))
 	if int(s.get("fires", 0)) > 0:
-		L.append("ไฟไหม้: %d จุด" % int(s.get("fires", 0)))
+		L.append(Lang.t("Fires: %d", "ไฟไหม้: %d จุด") % int(s.get("fires", 0)))
 	if int(s.get("floods", 0)) > 0:
-		L.append("น้ำท่วม: %d หลัง" % int(s.get("floods", 0)))
+		L.append(Lang.t("Floods: %d", "น้ำท่วม: %d หลัง") % int(s.get("floods", 0)))
 	if int(s.get("spill", 0)) > 0:
-		L.append("น้ำมันรั่ว: %d" % int(s.get("spill", 0)))
+		L.append(Lang.t("Oil Spills: %d", "น้ำมันรั่ว: %d") % int(s.get("spill", 0)))
 	var line := "\n".join(L)
 	stats_label.text = line
 	_update_chips()
@@ -3771,34 +3899,36 @@ func _process(delta: float) -> void:
 			menu_confirm = ""
 			_menu_refresh()
 		return
-	_update_disasters(delta)
-	_update_weird(delta)
-	_update_fx(delta)
-	_update_ships(delta)
-	tick_timer += delta
+	var sim_dt := 0.0 if sim_paused else delta * float(sim_speed)
+	_update_disasters(sim_dt)
+	_update_weird(sim_dt)
+	_update_fx(sim_dt)
+	_update_ships(sim_dt)
+	tick_timer += sim_dt
 	if tick_timer >= Defs.TICK_SECONDS:
 		tick_timer = 0.0
 		city.tick()
 		for e in city.hazard_events:
 			_toast(e)
+		_drain_diplo()
 		_drop_destroyed()
 		_refresh()
 	if msg_t > 0.0:
 		msg_t -= delta
 		if msg_t <= 0.0:
 			_refresh_text()
-	_update_movers(delta)
-	_update_shuttles(delta)
-	_update_peds(delta)
-	_update_fish(delta)
-	_update_clouds(delta)
-	_animate_farms(delta)
+	_update_movers(sim_dt)
+	_update_shuttles(sim_dt)
+	_update_peds(sim_dt)
+	_update_fish(sim_dt)
+	_update_clouds(sim_dt)
+	_animate_farms(sim_dt)
 	_animate_hover()
 	var ty: float = Defs.LAYER_Y[layer]
 	if absf(focus.y - ty) > 0.005:
 		focus.y = lerpf(focus.y, ty, 1.0 - exp(-7.0 * delta))
 		_update_cam()
-	day_t = fposmod(day_t + delta / DAY_LEN, 1.0)
+	day_t = fposmod(day_t + sim_dt / DAY_LEN, 1.0)
 	_update_daynight()
 	_update_bgm(delta)
 	ui_t += delta
@@ -3852,7 +3982,7 @@ func _set_bus_vol(val: float, bus_name: String, val_lbl: Label) -> void:
 
 func _on_mute(on: bool, btn: Button) -> void:
 	AudioServer.set_bus_mute(0, on)
-	btn.text = "เสียง: ปิด" if on else "เสียง: เปิด"
+	btn.text = Lang.t("Audio: OFF", "เสียง: ปิด") if on else Lang.t("Audio: ON", "เสียง: เปิด")
 	_save_audio_cfg()
 
 
@@ -3860,7 +3990,7 @@ func _toggle_bus(off: bool, bus_name: String, label: String, btn: Button) -> voi
 	var idx := AudioServer.get_bus_index(bus_name)
 	if idx >= 0:
 		AudioServer.set_bus_mute(idx, off)
-	btn.text = "%s: ปิด" % label if off else "%s: เปิด" % label
+	btn.text = ("%s: " + Lang.t("OFF", "ปิด")) % label if off else ("%s: " + Lang.t("ON", "เปิด")) % label
 	_save_audio_cfg()
 	if not off and bus_name == Sfx.BUS_SFX:
 		_play("click")
@@ -3876,7 +4006,7 @@ func _apply_layer_view() -> void:
 	for t in tool_btns:
 		var b: Button = tool_btns[t]
 		if Defs.INFO.has(t):
-			_set_tool_text(b, str(Defs.INFO[t]["name"]), "$%d" % int(round(city.cost_at(t, _price_layer(t)))))
+			_set_tool_text(b, Lang.bldg_name(int(t), str(Defs.INFO[t]["name"])), "$%d" % int(round(city.cost_at(t, _price_layer(t)))))
 	if cat_tabs.size() > 0:
 		_refresh_toolbar()
 	_apply_thumb_layer()
@@ -3904,7 +4034,7 @@ func _set_layer(k: int) -> void:
 	_apply_layer_view()
 	_update_daynight()
 	_play("layer_up" if going_up else "layer_down")
-	_toast("ชั้น: " + Defs.LAYER_NAMES[k])
+	_toast(Lang.t("Layer: ", "ชั้น: ") + Lang.layer_name(int(k)))
 
 
 func _set_tool(t: int) -> void:
@@ -3934,7 +4064,9 @@ const CATEGORIES_BASE := [
 	["สิ่งแวดล้อม", [Defs.SOLAR, Defs.WASTEWATER, Defs.PARK, Defs.PLANT]],
 	["ขนส่ง", [Defs.LANE, Defs.CURVE, Defs.HIGHWAY, Defs.EXPRESSWAY, Defs.LIFT, Defs.STATION, Defs.TRACK, Defs.MSTATION, Defs.MTRACK, Defs.SHUTTLEPORT]],
 	["บริการ", [Defs.FIRESTATION, Defs.WARNCENTER, Defs.SCHOOL, Defs.UNIVERSITY]],
+	["ราชการ", [Defs.GOV_CENTER, Defs.COURT, Defs.MINISTRY, Defs.PARLIAMENT, Defs.PM_OFFICE]],
 	["ผลิต/ค้าขาย", [Defs.LUMBER, Defs.FISHERY, Defs.MINE, Defs.FARM, Defs.SEAFARM, Defs.DEEPFISH, Defs.OILRIG, Defs.GASRIG, Defs.ASTEROIDMINE, Defs.FACTORY, Defs.EXPORT, Defs.PORT, Defs.AIRFIELD, Defs.AIRPORT, Defs.LAUNCHPAD]],
+	["การทูต/ทหาร", [Defs.EMBASSY, Defs.RADAR, Defs.SAM, Defs.MILITARY_CAMP, Defs.COMMAND_HQ, Defs.MISSILE_BASE]],
 ]
 static var CATEGORIES: Array = _build_cats()
 var cur_cat := 0
@@ -4080,6 +4212,18 @@ class IconDraw extends Control:
 				draw_circle(o + Vector2(0.5, 0.5) * s, s * 0.38, Color("#2b3550"))
 				draw_line(o + Vector2(0.5, 0.5) * s, o + Vector2(0.5, 0.22) * s, col, s * 0.07)
 				draw_line(o + Vector2(0.5, 0.5) * s, o + Vector2(0.72, 0.6) * s, col, s * 0.07)
+			"pause":
+				draw_rect(Rect2(o + Vector2(0.22, 0.16) * s, Vector2(0.20, 0.68) * s), col)
+				draw_rect(Rect2(o + Vector2(0.58, 0.16) * s, Vector2(0.20, 0.68) * s), col)
+			"play":
+				draw_colored_polygon(_pts(o, s, [[0.24, 0.14], [0.86, 0.5], [0.24, 0.86]]), col)
+			"ff2":
+				draw_colored_polygon(_pts(o, s, [[0.10, 0.18], [0.50, 0.5], [0.10, 0.82]]), col)
+				draw_colored_polygon(_pts(o, s, [[0.48, 0.18], [0.88, 0.5], [0.48, 0.82]]), col)
+			"ff3":
+				draw_colored_polygon(_pts(o, s, [[0.04, 0.20], [0.36, 0.5], [0.04, 0.80]]), col)
+				draw_colored_polygon(_pts(o, s, [[0.34, 0.20], [0.66, 0.5], [0.34, 0.80]]), col)
+				draw_colored_polygon(_pts(o, s, [[0.64, 0.20], [0.96, 0.5], [0.64, 0.80]]), col)
 			"menu":
 				for k in 3:
 					draw_rect(Rect2(o + Vector2(0.14, 0.2 + 0.26 * k) * s, Vector2(0.72, 0.12) * s), col)
@@ -4160,7 +4304,7 @@ func _update_chips() -> void:
 	var s := city.stats
 	var bad := Color("#ff8a7a")
 	var inc := int(s.get("income", 0))
-	_chip("money", "ไม่จำกัด" if city.sandbox else "%s %+d" % [_short(city.money), inc], Color("#a8ffaa") if (inc >= 0 or city.sandbox) else bad)
+	_chip("money", Lang.t("Unlimited", "ไม่จำกัด") if city.sandbox else "%s %+d" % [_short(city.money), inc], Color("#a8ffaa") if (inc >= 0 or city.sandbox) else bad)
 	_chip("pop", str(int(s.get("pop", 0))))
 	for pair in [["power", "pw"], ["water", "wt"], ["waste", "ws"], ["sewage", "sew"]]:
 		var d := int(s.get(pair[1] + "_dem", 0))
@@ -4176,7 +4320,8 @@ func _update_chips() -> void:
 	var dbt := float(s.get("debt", 0.0))
 	_chip("debt", _short(dbt), Color("#ffb070") if dbt > 0.0 else Color("#9aa4b4"))
 	var hrs := day_t * 24.0
-	_chip("time", "%02d:%02d" % [int(hrs), int(fposmod(hrs, 1.0) * 60.0)])
+	var t_sfx := " ⏸" if sim_paused else (" x%d" % sim_speed if sim_speed > 1 else "")
+	_chip("time", "%02d:%02d%s" % [int(hrs), int(fposmod(hrs, 1.0) * 60.0), t_sfx])
 
 
 func _ignore_mouse(n: Node) -> void:
@@ -4263,7 +4408,7 @@ func _build_budget() -> void:
 	budget_root = mv[0]
 	var v: VBoxContainer = mv[1]
 	var title := Label.new()
-	title.text = "งบประมาณและภาษี"
+	title.text = Lang.t("Budget & Taxes", "งบประมาณและภาษี")
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color("#ffd98a"))
 	v.add_child(title)
@@ -4278,7 +4423,7 @@ func _build_budget() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		var nm := Label.new()
-		nm.text = r[1]
+		nm.text = Lang.t({"tax_res": "Residential Tax", "tax_com": "Commercial/Tourism Tax", "tax_ind": "Industrial/Export Tax", "bud_edu": "Education Budget", "bud_safe": "Safety Budget", "bud_env": "Environment Budget"}.get(str(r[0]), str(r[1])), str(r[1]))
 		nm.custom_minimum_size = Vector2(250, 0)
 		nm.add_theme_font_size_override("font_size", 23)
 		row.add_child(nm)
@@ -4297,9 +4442,9 @@ func _build_budget() -> void:
 		left.add_child(row)
 	var loan := HBoxContainer.new()
 	loan.add_theme_constant_override("separation", 8)
-	var b1 := _big_button("กู้ +$%d" % Defs.LOAN_STEP, Vector2(238, 52), 23)
+	var b1 := _big_button(Lang.t("Borrow +$%d", "กู้ +$%d") % Defs.LOAN_STEP, Vector2(238, 52), 23)
 	b1.pressed.connect(_do_loan.bind(true))
-	var b2 := _big_button("คืน $%d" % Defs.LOAN_STEP, Vector2(238, 52), 23)
+	var b2 := _big_button(Lang.t("Repay $%d", "คืน $%d") % Defs.LOAN_STEP, Vector2(238, 52), 23)
 	b2.pressed.connect(_do_loan.bind(false))
 	loan.add_child(b1)
 	loan.add_child(b2)
@@ -4309,13 +4454,13 @@ func _build_budget() -> void:
 	budget_sum.custom_minimum_size = Vector2(380, 0)
 	hb.add_child(budget_sum)
 	var hint := Label.new()
-	hint.text = "ภาษีธุรกิจเกิน ~14% รายได้จะลดลง / ภาษีที่อยู่อาศัยสูงทำให้ไม่พอใจ / งบความปลอดภัยสูงลดความเสียหายภัยพิบัติ / งบการศึกษาและสิ่งแวดล้อมเพิ่มทักษะและพื้นที่สีเขียว"
+	hint.text = Lang.t("Business tax over ~14% reduces revenue / High residential tax lowers satisfaction / Safety budget reduces disaster damage / Education & Environment boost skill & eco.", "ภาษีธุรกิจเกิน ~14% รายได้จะลดลง / ภาษีที่อยู่อาศัยสูงทำให้ไม่พอใจ / งบความปลอดภัยสูงลดความเสียหายภัยพิบัติ / งบการศึกษาและสิ่งแวดล้อมเพิ่มทักษะและพื้นที่สีเขียว")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(900, 0)
 	hint.add_theme_font_size_override("font_size", 18)
 	hint.add_theme_color_override("font_color", Color("#9fb0c8"))
 	v.add_child(hint)
-	var close := _big_button("ปิด", Vector2(880, 56), 26)
+	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(880, 56), 26)
 	close.pressed.connect(_hide_modal.bind(budget_root))
 	v.add_child(close)
 
@@ -4347,21 +4492,21 @@ func _refresh_budget() -> void:
 		budget_vals[r[0]].text = "%d%%" % int(city.get(r[0]))
 	var s := city.stats
 	var sat := int(s.get("sat", 60.0))
-	var mood := "มีความสุข" if sat >= 75 else ("พอใจ" if sat >= 50 else ("ไม่พอใจ" if sat >= 30 else "ประท้วง"))
+	var mood := Lang.t("Happy", "มีความสุข") if sat >= 75 else (Lang.t("Content", "พอใจ") if sat >= 50 else (Lang.t("Unhappy", "ไม่พอใจ") if sat >= 30 else Lang.t("Protesting", "ประท้วง")))
 	var L: Array = []
-	L.append("ความพึงพอใจ %d / 100 (%s)" % [sat, mood])
-	L.append("— รายรับต่อรอบ —")
-	L.append("ภาษีที่อยู่อาศัย  +%d" % int(s.get("res_rev", 0)))
-	L.append("ภาษีการค้า  +%d" % int(s.get("com_rev", 0)))
-	L.append("ภาษีอุตสาหกรรม  +%d" % int(s.get("ind_rev", 0)))
-	L.append("ค่าโดยสารขนส่ง  +%d" % int(s.get("fare", 0)))
-	L.append("— รายจ่ายต่อรอบ —")
-	L.append("บำรุงอาคาร  -%d" % int(s.get("upkeep", 0)))
-	L.append("ประกัน/ค่าปรับ  -%d" % int(float(s.get("premium", 0)) + float(s.get("fine", 0))))
-	L.append("งบการศึกษา / ปลอดภัย / สิ่งแวดล้อม  -%d / -%d / -%d" % [int(s.get("exp_edu", 0)), int(s.get("exp_safe", 0)), int(s.get("exp_env", 0))])
-	L.append("ดอกเบี้ยเงินกู้  -%d" % int(s.get("interest", 0)))
-	L.append("สุทธิต่อรอบ  %+d" % int(s.get("income", 0)))
-	L.append("เงินกู้ $%d / เพดาน $%d" % [int(city.debt), int(s.get("debt_max", 0))])
+	L.append(Lang.t("Satisfaction %d / 100 (%s)", "ความพึงพอใจ %d / 100 (%s)") % [sat, mood])
+	L.append(Lang.t("— Revenue / tick —", "— รายรับต่อรอบ —"))
+	L.append(Lang.t("Residential Tax  +%d", "ภาษีที่อยู่อาศัย  +%d") % int(s.get("res_rev", 0)))
+	L.append(Lang.t("Commercial Tax  +%d", "ภาษีการค้า  +%d") % int(s.get("com_rev", 0)))
+	L.append(Lang.t("Industrial Tax  +%d", "ภาษีอุตสาหกรรม  +%d") % int(s.get("ind_rev", 0)))
+	L.append(Lang.t("Transit Fares  +%d", "ค่าโดยสารขนส่ง  +%d") % int(s.get("fare", 0)))
+	L.append(Lang.t("— Expenses / tick —", "— รายจ่ายต่อรอบ —"))
+	L.append(Lang.t("Upkeep  -%d", "บำรุงอาคาร  -%d") % int(s.get("upkeep", 0)))
+	L.append(Lang.t("Insurance / Fines  -%d", "ประกัน/ค่าปรับ  -%d") % int(float(s.get("premium", 0)) + float(s.get("fine", 0))))
+	L.append(Lang.t("Edu / Safety / Env  -%d / -%d / -%d", "งบการศึกษา / ปลอดภัย / สิ่งแวดล้อม  -%d / -%d / -%d") % [int(s.get("exp_edu", 0)), int(s.get("exp_safe", 0)), int(s.get("exp_env", 0))])
+	L.append(Lang.t("Loan Interest  -%d", "ดอกเบี้ยเงินกู้  -%d") % int(s.get("interest", 0)))
+	L.append(Lang.t("Net / tick  %+d", "สุทธิต่อรอบ  %+d") % int(s.get("income", 0)))
+	L.append(Lang.t("Debt $%d / Limit $%d", "เงินกู้ $%d / เพดาน $%d") % [int(city.debt), int(s.get("debt_max", 0))])
 	budget_sum.text = "\n".join(L)
 
 
@@ -4518,6 +4663,8 @@ func _thumb_mesh(t: int, k: int = 1) -> Mesh:
 		return LP.build(t, 5)
 	if t == Defs.ROAD:
 		return LP.build(t, 21)   # ถนนตรงแนวเหนือ-ใต้ บนพื้นดิน
+	if t >= Defs.GOV_CENTER and t <= Defs.COMMAND_HQ:
+		return LP.build(t, ((k & 7) << 16) | 0x80000 | 7)
 	return LP.build(t, 7)
 
 
@@ -4559,7 +4706,7 @@ func _make_thumbs() -> void:
 	var jobs := []
 	for t in icon_rects.keys():
 		jobs.append([t, 1])
-		if t == Defs.ROAD or t == Defs.SHOP:
+		if t == Defs.ROAD or t == Defs.SHOP or (t >= Defs.GOV_CENTER and t <= Defs.COMMAND_HQ):
 			for k in Defs.LAYERS:
 				if k != 1 and Defs.LAYER_ALLOWED[k].has(t):
 					jobs.append([t, k])
@@ -4617,7 +4764,7 @@ func _build_details() -> void:
 	detail_root = mv[0]
 	var v: VBoxContainer = mv[1]
 	var title := Label.new()
-	title.text = "รายละเอียดเมือง"
+	title.text = Lang.t("City Details", "รายละเอียดเมือง")
 	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color("#ffd98a"))
 	v.add_child(title)
@@ -4638,7 +4785,7 @@ func _build_details() -> void:
 	eco_bar.show_percentage = false
 	eco_bar.custom_minimum_size = Vector2(840, 20)
 	inner.add_child(eco_bar)
-	var close := _big_button("ปิด", Vector2(860, 60), 28)
+	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(860, 60), 28)
 	close.pressed.connect(_hide_modal.bind(detail_root))
 	v.add_child(close)
 
@@ -4648,10 +4795,11 @@ func _build_menu_page() -> void:
 	menu_page = mv[0]
 	var v: VBoxContainer = mv[1]
 	var title := Label.new()
-	title.text = "เมนู"
+	title.text = Lang.t("Menu", "เมนู")
 	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color("#ffd98a"))
 	v.add_child(title)
+	menu_page_title = title
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 10)
@@ -4663,62 +4811,68 @@ func _build_menu_page() -> void:
 			b.pressed.connect(_then(f) if close_after else f)
 		grid.add_child(b)
 		return b
-	add.call("บันทึกเกม", _save_game.bind(false), false)
-	add.call("กลับหน้าแรก", _open_menu, true)
-	var mute: Button = add.call("เสียง: เปิด", Callable(), false)
+	add.call(Lang.t("Save Game", "บันทึกเกม"), _save_game.bind(false), false)
+	add.call(Lang.t("Main Menu", "กลับหน้าแรก"), _open_menu, true)
+	var mute: Button = add.call(Lang.t("Audio: ON", "เสียง: เปิด"), Callable(), false)
 	mute.toggle_mode = true
 	mute.button_pressed = AudioServer.is_bus_mute(0)
-	mute.text = "เสียง: ปิด" if mute.button_pressed else "เสียง: เปิด"
+	mute.text = Lang.t("Audio: OFF", "เสียง: ปิด") if mute.button_pressed else Lang.t("Audio: ON", "เสียง: เปิด")
 	mute.toggled.connect(_on_mute.bind(mute))
-	var b_music: Button = add.call("เพลง: เปิด", Callable(), false)
+	var b_music: Button = add.call(Lang.t("Music: ON", "เพลง: เปิด"), Callable(), false)
 	b_music.toggle_mode = true
 	b_music.button_pressed = AudioServer.get_bus_index(Sfx.BUS_MUSIC) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_MUSIC))
-	b_music.text = "เพลง: ปิด" if b_music.button_pressed else "เพลง: เปิด"
-	b_music.toggled.connect(_toggle_bus.bind(Sfx.BUS_MUSIC, "เพลง", b_music))
-	var b_sfx: Button = add.call("เอฟเฟกต์: เปิด", Callable(), false)
+	b_music.text = Lang.t("Music: OFF", "เพลง: ปิด") if b_music.button_pressed else Lang.t("Music: ON", "เพลง: เปิด")
+	b_music.toggled.connect(_toggle_bus.bind(Sfx.BUS_MUSIC, Lang.t("Music", "เพลง"), b_music))
+	var b_sfx: Button = add.call(Lang.t("SFX: ON", "เอฟเฟกต์: เปิด"), Callable(), false)
 	b_sfx.toggle_mode = true
 	b_sfx.button_pressed = AudioServer.get_bus_index(Sfx.BUS_SFX) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_SFX))
-	b_sfx.text = "เอฟเฟกต์: ปิด" if b_sfx.button_pressed else "เอฟเฟกต์: เปิด"
-	b_sfx.toggled.connect(_toggle_bus.bind(Sfx.BUS_SFX, "เอฟเฟกต์", b_sfx))
-	var b_amb: Button = add.call("บรรยากาศ: เปิด", Callable(), false)
+	b_sfx.text = Lang.t("SFX: OFF", "เอฟเฟกต์: ปิด") if b_sfx.button_pressed else Lang.t("SFX: ON", "เอฟเฟกต์: เปิด")
+	b_sfx.toggled.connect(_toggle_bus.bind(Sfx.BUS_SFX, Lang.t("SFX", "เอฟเฟกต์"), b_sfx))
+	var b_amb: Button = add.call(Lang.t("Ambience: ON", "บรรยากาศ: เปิด"), Callable(), false)
 	b_amb.toggle_mode = true
 	b_amb.button_pressed = AudioServer.get_bus_index(Sfx.BUS_AMBIENCE) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_AMBIENCE))
-	b_amb.text = "บรรยากาศ: ปิด" if b_amb.button_pressed else "บรรยากาศ: เปิด"
-	b_amb.toggled.connect(_toggle_bus.bind(Sfx.BUS_AMBIENCE, "บรรยากาศ", b_amb))
-	add.call("เควสต์ทั้งหมด", _open_quests, true)
-	curve_btn = add.call("โลกโค้ง: เปิด", Callable(), false)
+	b_amb.text = Lang.t("Ambience: OFF", "บรรยากาศ: ปิด") if b_amb.button_pressed else Lang.t("Ambience: ON", "บรรยากาศ: เปิด")
+	b_amb.toggled.connect(_toggle_bus.bind(Sfx.BUS_AMBIENCE, Lang.t("Ambience", "บรรยากาศ"), b_amb))
+	add.call(Lang.t("All Quests", "เควสต์ทั้งหมด"), _open_quests, true)
+	curve_btn = add.call(Lang.t("Curved World: ON", "โลกโค้ง: เปิด"), Callable(), false)
 	curve_btn.toggle_mode = true
 	curve_btn.button_pressed = not curve_on
 	curve_btn.toggled.connect(func(off: bool):
 		curve_on = not off
-		curve_btn.text = "โลกโค้ง: ปิด" if off else "โลกโค้ง: เปิด"
+		curve_btn.text = Lang.t("Curved World: OFF", "โลกโค้ง: ปิด") if off else Lang.t("Curved World: ON", "โลกโค้ง: เปิด")
 		BendMat.set_enabled(curve_on)
 		_play("click"))
-	add.call("งบประมาณ/ภาษี", _open_budget, true)
-	disaster_btn = add.call("ภัยพิบัติ: เปิด" if disasters_on else "ภัยพิบัติ: ปิด", Callable(), false)
+	add.call(Lang.t("Budget / Tax", "งบประมาณ/ภาษี"), _open_budget, true)
+	add.call(Lang.t("Diplomacy / Trade", "การทูต/การค้า"), _open_diplo, true)
+	disaster_btn = add.call(Lang.t("Disasters: ON", "ภัยพิบัติ: เปิด") if disasters_on else Lang.t("Disasters: OFF", "ภัยพิบัติ: ปิด"), Callable(), false)
 	disaster_btn.toggle_mode = true
 	disaster_btn.button_pressed = not disasters_on
 	disaster_btn.toggled.connect(func(off: bool):
 		disasters_on = not off
-		disaster_btn.text = "ภัยพิบัติ: ปิด" if off else "ภัยพิบัติ: เปิด"
+		disaster_btn.text = Lang.t("Disasters: OFF", "ภัยพิบัติ: ปิด") if off else Lang.t("Disasters: ON", "ภัยพิบัติ: เปิด")
 		if off:
 			pending = {}
 		_play("click"))
-	add.call("ทดสอบภัย", _force_disaster, true)
-	add.call("ซ่อมทั้งหมด", _repair_all, true)
-	ins_btn = add.call("ประกัน: ไม่มี", _cycle_insurance, false)
-	weird_btn = add.call("แปลก: เปิด", Callable(), false)
+	add.call(Lang.t("Test Disaster", "ทดสอบภัย"), _force_disaster, true)
+	add.call(Lang.t("Repair All", "ซ่อมทั้งหมด"), _repair_all, true)
+	ins_btn = add.call(Lang.t("Insurance: None", "ประกัน: ไม่มี"), _cycle_insurance, false)
+	weird_btn = add.call(Lang.t("Weird Events: ON", "แปลก: เปิด"), Callable(), false)
 	weird_btn.toggle_mode = true
 	weird_btn.button_pressed = not weird_on
 	weird_btn.toggled.connect(func(off: bool):
 		weird_on = not off
-		weird_btn.text = "แปลก: ปิด" if off else "แปลก: เปิด"
+		weird_btn.text = Lang.t("Weird Events: OFF", "แปลก: ปิด") if off else Lang.t("Weird Events: ON", "แปลก: เปิด")
 		if off:
 			weird_plan = {}
 		_play("click"))
-	add.call("สุ่มเรื่องแปลก", _force_weird, true)
+	add.call(Lang.t("Trigger Weird", "สุ่มเรื่องแปลก"), _force_weird, true)
+	var on_lang := func():
+		Lang.toggle()
+		_apply_lang()
+		_play("click")
+	lang_btn_page = add.call(Lang.toggle_label(), on_lang, false)
 	var vol_title := Label.new()
-	vol_title.text = "ระดับเสียง"
+	vol_title.text = Lang.t("Volume", "ระดับเสียง")
 	vol_title.add_theme_font_size_override("font_size", 24)
 	vol_title.add_theme_color_override("font_color", Color("#ffd98a"))
 	v.add_child(vol_title)
@@ -4727,7 +4881,7 @@ func _build_menu_page() -> void:
 	vgrid.add_theme_constant_override("h_separation", 24)
 	vgrid.add_theme_constant_override("v_separation", 8)
 	v.add_child(vgrid)
-	for row in [["Master", "เสียงรวม"], [Sfx.BUS_MUSIC, "เพลง"], [Sfx.BUS_SFX, "เอฟเฟกต์"], [Sfx.BUS_AMBIENCE, "บรรยากาศ"]]:
+	for row in [["Master", Lang.t("Master", "เสียงรวม")], [Sfx.BUS_MUSIC, Lang.t("Music", "เพลง")], [Sfx.BUS_SFX, Lang.t("SFX", "เอฟเฟกต์")], [Sfx.BUS_AMBIENCE, Lang.t("Ambience", "บรรยากาศ")]]:
 		var bn: String = row[0]
 		var lbl_txt: String = row[1]
 		var box := VBoxContainer.new()
@@ -4754,7 +4908,7 @@ func _build_menu_page() -> void:
 		box.add_child(hdr)
 		box.add_child(sl)
 		vgrid.add_child(box)
-	var close := _big_button("ปิด", Vector2(880, 62), 28)
+	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(880, 62), 28)
 	close.pressed.connect(_hide_modal.bind(menu_page))
 	v.add_child(close)
 
@@ -4769,6 +4923,7 @@ func _build_ui() -> void:
 	_build_details()
 	_build_menu_page()
 	_build_budget()
+	_build_diplo()
 
 	# ซ้ายบน: แถบไอคอนสถานะ (กดเพื่อดูรายละเอียดทั้งหมด) + แท็บหมวดอาคาร
 	var lbox := VBoxContainer.new()
@@ -4835,10 +4990,10 @@ func _build_ui() -> void:
 	sel_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	sel_label.custom_minimum_size = Vector2(200, 0)
 	sh2.add_child(sel_label)
-	var ok_b := _big_button("ยืนยัน", Vector2(170, 60), 28)
+	var ok_b := _big_button(Lang.t("Confirm", "ยืนยัน"), Vector2(170, 60), 28)
 	ok_b.pressed.connect(_sel_confirm)
 	sh2.add_child(ok_b)
-	var no_b := _big_button("ยกเลิก", Vector2(150, 60), 28)
+	var no_b := _big_button(Lang.t("Cancel", "ยกเลิก"), Vector2(150, 60), 28)
 	no_b.pressed.connect(_sel_clear)
 	sh2.add_child(no_b)
 	toast_label = Label.new()
@@ -4862,7 +5017,7 @@ func _build_ui() -> void:
 	vb.add_child(gap)
 	var lgroup := ButtonGroup.new()
 	for k in [4, 5, 1, 2, 0, 3]:
-		var lb := _big_button(LAYER_BTN_NAMES[k], Vector2(140, 60), 25)
+		var lb := _big_button(Lang.layer_name(int(k)), Vector2(140, 60), 25)
 		lb.toggle_mode = true
 		lb.button_group = lgroup
 		if k == 1:
@@ -4882,7 +5037,7 @@ func _build_ui() -> void:
 	var sgap := Control.new()
 	sgap.custom_minimum_size = Vector2(0, 8)
 	vb.add_child(sgap)
-	sub_btn = _big_button("ใต้ผิว", Vector2(140, 60), 25)   # โหมดมองท่อน้ำ รางรถไฟ ใต้อาคารและถนน
+	sub_btn = _big_button(Lang.t("Sub-View", "ใต้ผิว"), Vector2(140, 60), 25)   # โหมดมองท่อน้ำ รางรถไฟ ใต้อาคารและถนน
 	sub_btn.toggle_mode = true
 	sub_btn.pressed.connect(_toggle_sub_view)
 	vb.add_child(sub_btn)
@@ -4922,6 +5077,34 @@ func _build_ui() -> void:
 	_ignore_mouse(tracker_panel)
 	_make_tappable(tracker_panel, _open_quests)
 
+	var time_bar := HBoxContainer.new()
+	time_bar.add_theme_constant_override("separation", 6)
+	time_bar.alignment = BoxContainer.ALIGNMENT_END
+	rbox.add_child(time_bar)
+	var mk_tbtn := func(key: String, icon_k: String, cb: Callable) -> void:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(54, 46)
+		b.focus_mode = Control.FOCUS_NONE
+		var ic := IconDraw.new(icon_k, Color.WHITE)
+		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ic.offset_left = 10
+		ic.offset_top = 8
+		ic.offset_right = -10
+		ic.offset_bottom = -8
+		b.add_child(ic)
+		b.pressed.connect(func():
+			cb.call()
+			_sync_time_btns()
+			_update_chips()
+			_play("click"))
+		time_bar.add_child(b)
+		time_btns[key] = [b, ic]
+	mk_tbtn.call("pause", "pause", _toggle_sim_pause)
+	mk_tbtn.call("1", "play", _set_sim_speed.bind(1))
+	mk_tbtn.call("2", "ff2", _set_sim_speed.bind(2))
+	mk_tbtn.call("3", "ff3", _set_sim_speed.bind(3))
+	_sync_time_btns()
+
 	flash = ColorRect.new()
 	flash.color = Color(1, 1, 1, 0)
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4935,7 +5118,7 @@ func _build_ui() -> void:
 	lbox.add_child(cb)
 	var cgroup := ButtonGroup.new()
 	for ci in CATEGORIES.size():
-		var tb := _big_button(CATEGORIES[ci][0], Vector2(150, 40), 20)
+		var tb := _big_button(Lang.cat_name(CATEGORIES[ci][0]), Vector2(150, 40), 20)
 		tb.toggle_mode = true
 		tb.button_group = cgroup
 		if ci == 0:
@@ -4955,7 +5138,7 @@ func _build_ui() -> void:
 	bar.offset_left = 6.0
 	bar.offset_right = -6.0
 	var group := ButtonGroup.new()
-	var pan_b := _tool_button(Defs.PAN, "เลื่อนดู", "", "pan", group)
+	var pan_b := _tool_button(Defs.PAN, Lang.t("Pan", "เลื่อนดู"), "", "pan", group)
 	pan_b.button_pressed = true
 	bar.add_child(pan_b)
 	var sc := ScrollContainer.new()
@@ -4970,11 +5153,235 @@ func _build_ui() -> void:
 	for ci in CATEGORIES.size():
 		cat_btns[ci] = []
 		for t in CATEGORIES[ci][1]:
-			var nm := "ปลูกต้นไม้" if t == Defs.PLANT else str(Defs.INFO[t]["name"])
+			var nm := Lang.t("Plant Tree", "ปลูกต้นไม้") if t == Defs.PLANT else Lang.bldg_name(int(t), str(Defs.INFO[t]["name"]))
 			var pr := ("$%d" % Defs.PLANT_COST) if t == Defs.PLANT else ""
 			var b := _tool_button(t, nm, pr, "", group)
 			hb.add_child(b)
 			cat_btns[ci].append(b)
-	bar.add_child(_tool_button(Defs.UPGRADE, "อัปเกรด", "", "upgrade", group))
-	bar.add_child(_tool_button(Defs.BULLDOZE, "รื้อ", "", "bulldoze", group))
+	bar.add_child(_tool_button(Defs.UPGRADE, Lang.t("Upgrade", "อัปเกรด"), "", "upgrade", group))
+	bar.add_child(_tool_button(Defs.BULLDOZE, Lang.t("Bulldoze", "รื้อ"), "", "bulldoze", group))
 	_set_category(0)
+
+
+# ================================================================ หน้าต่างการทูต การค้าระหว่างประเทศ & ป้องกันประเทศ
+var diplo_root: Control
+var diplo_sum: Label
+var diplo_list: VBoxContainer
+
+
+func _drain_diplo() -> void:
+	if city == null:
+		return
+	if not city.diplo_fx.is_empty():
+		var fxs: Array = city.diplo_fx.duplicate()
+		city.diplo_fx.clear()
+		for fx_item in fxs:
+			var k := str(fx_item.get("kind", ""))
+			var par: Node3D = layer_roots[1]
+			var ti := int(fx_item.get("i", -1))
+			var tgt := _cell_center(ti) if ti >= 0 else Vector3(24.0, 0.0, 24.0)
+			if k == "intercept":
+				_play("radar")
+				_play("intercept")
+				_flash(Color(0.3, 0.9, 1.0, 0.35), 0.65)
+				_boom(par, tgt + Vector3(0, 6.0, 0), Color(0.5, 0.95, 1.0, 0.9), 2.8)
+			elif k == "hit":
+				_play("alarm")
+				_play("quake", 0.9)
+				shake_t = 1.4
+				_flash(Color(1.0, 0.35, 0.15, 0.45), 0.85)
+				_boom(par, tgt + Vector3(0, 0.8, 0), Color(1.0, 0.45, 0.15, 0.9), 3.0)
+			elif k == "launch":
+				_play("missile")
+				_flash(Color(1.0, 0.8, 0.3, 0.3), 0.5)
+				var base_p := Vector3(focus.x - _layer_off(1), 0.6, focus.z)
+				var m := _fx_mesh(LP.meteor(), mat_glow, par, base_p, false)
+				_fx_add(m, "move", 1.8, base_p, base_p + Vector3(12.0, 22.0, -10.0), {})
+	if not city.diplo_events.is_empty():
+		var evs: Array = city.diplo_events.duplicate()
+		city.diplo_events.clear()
+		var last_msg := str(evs[evs.size() - 1].get("msg", ""))
+		if last_msg != "":
+			_toast(last_msg)
+	if diplo_root != null and diplo_root.visible:
+		_refresh_diplo()
+
+
+func _build_diplo() -> void:
+	var mv := _make_modal(920.0, 760.0)
+	diplo_root = mv[0]
+	var v: VBoxContainer = mv[1]
+	var title := Label.new()
+	title.text = Lang.t("Trade · Diplomacy · Defense", "การค้าระหว่างประเทศ · การทูต · ป้องกันประเทศ")
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", Color("#ffd98a"))
+	v.add_child(title)
+	diplo_sum = Label.new()
+	diplo_sum.add_theme_font_size_override("font_size", 20)
+	diplo_sum.add_theme_color_override("font_color", Color("#cfe6f7"))
+	diplo_sum.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(diplo_sum)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(880, 480)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	diplo_list = VBoxContainer.new()
+	diplo_list.custom_minimum_size = Vector2(860, 0)
+	diplo_list.add_theme_constant_override("separation", 10)
+	sc.add_child(diplo_list)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 10)
+	v.add_child(btns)
+	var b_test := _big_button(Lang.t("Simulate Attack (Kronos)", "จำลองการโจมตี (โครนอส)"), Vector2(430, 56), 22)
+	b_test.pressed.connect(func():
+		var e := city.diplo_force_raid("kronos")
+		if e != "":
+			_toast(e)
+		_drain_diplo()
+		_drop_destroyed()
+		city.tick(false)
+		_refresh()
+		_refresh_diplo())
+	var b_close := _big_button(Lang.t("Close", "ปิด"), Vector2(430, 56), 24)
+	b_close.pressed.connect(_hide_modal.bind(diplo_root))
+	btns.add_child(b_test)
+	btns.add_child(b_close)
+
+
+func _open_diplo() -> void:
+	_play("click")
+	_refresh_diplo()
+	_show_modal(diplo_root)
+
+
+func _refresh_diplo() -> void:
+	if diplo_root == null or city == null:
+		return
+	if city.nations.is_empty():
+		city._init_nations()
+	var s := city.stats
+	diplo_sum.text = Lang.t("Trade Income/tick: +$%d  ·  Embassies: %d  ·  Radars: %d  ·  SAM: %d (Intercept %d%%)  ·  Missiles: %d/%d\nDefensive Policy: No preemptive strikes — Retaliate only after being attacked or at war.", "รายได้การค้า/รอบ: +$%d  ·  สถานทูต: %d  ·  เรดาห์: %d  ·  SAM: %d (สกัดกั้น %d%%)  ·  จรวดตอบโต้: %d/%d\nหลักการป้องกัน: ห้ามเปิดฉากโจมตีก่อน — ปุ่ม 'ยิงตอบโต้' ใช้ได้เฉพาะเมื่อถูกโจมตีหรืออยู่ในภาวะสงคราม") % [
+		int(s.get("trade_rev", 0)),
+		int(s.get("embassy_n", 0)),
+		int(s.get("radar_n", 0)),
+		int(s.get("sam_n", 0)),
+		int(s.get("intercept_pct", 0)),
+		int(s.get("missiles", 0)),
+		int(s.get("missile_max", 0)),
+	]
+	for ch in diplo_list.get_children():
+		ch.queue_free()
+	for n in city.nations:
+		var nid := str(n["id"])
+		var card := PanelContainer.new()
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 6)
+		card.add_child(vb)
+		var st_txt := city.nation_status_text(n)
+		var tr_txt := " · ค้าขายอยู่" if bool(n["trade"]) else ""
+		var tr_left := (" · สงบศึกเหลือ %d รอบ" % int(n["truce"])) if int(n["truce"]) > 0 else ""
+		var info := Label.new()
+		info.text = "%s  [%s%s%s]   ความสัมพันธ์: %+d   กำลังรบ: %d   สินค้า: %s" % [
+			str(n["name"]), st_txt, tr_txt, tr_left, int(n["rel"]), int(n["strength"]), str(n["good"])
+		]
+		info.add_theme_font_size_override("font_size", 21)
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if bool(n["war"]) or int(n["rel"]) <= -50:
+			info.add_theme_color_override("font_color", Color("#ff9b85"))
+		elif int(n["rel"]) >= 20:
+			info.add_theme_color_override("font_color", Color("#a8f0b2"))
+		vb.add_child(info)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		vb.add_child(row)
+		var bg := _big_button(Lang.t("Gift (-$600)", "ของขวัญ (-$600)"), Vector2(205, 48), 18)
+		bg.pressed.connect(func():
+			var e := city.diplo_gift(nid)
+			if e != "": _play("error"); _toast(e)
+			else: _play("coin"); _drain_diplo()
+			city.tick(false); _refresh(); _refresh_diplo())
+		var bt := _big_button(Lang.t("Stop Trade", "หยุดค้า") if bool(n["trade"]) else Lang.t("Open Trade", "เปิดการค้า"), Vector2(185, 48), 18)
+		bt.pressed.connect(func():
+			var e := city.diplo_trade(nid)
+			if e != "": _play("error"); _toast(e)
+			else: _play("quest"); _drain_diplo()
+			city.tick(false); _refresh(); _refresh_diplo())
+		var bp := _big_button(Lang.t("Truce (-$1500)", "สงบศึก (-$1500)"), Vector2(205, 48), 18)
+		bp.disabled = not bool(n["war"]) and int(n["rel"]) > -20
+		bp.pressed.connect(func():
+			var e := city.diplo_truce(nid)
+			if e != "": _play("error"); _toast(e)
+			else: _play("unlock"); _drain_diplo()
+			city.tick(false); _refresh(); _refresh_diplo())
+		var can_retal := bool(n["attacked_us"]) or bool(n["war"])
+		var br := _big_button(Lang.t("Retaliate", "ยิงตอบโต้") if can_retal else Lang.t("Defense Only", "ห้ามเปิดก่อน"), Vector2(205, 48), 18)
+		br.disabled = (not can_retal) or (city.missile_stock <= 0)
+		br.pressed.connect(func():
+			var e := city.diplo_retaliate(nid)
+			if e != "": _play("error"); _toast(e)
+			else: _drain_diplo()
+			city.tick(false); _refresh(); _refresh_diplo())
+		row.add_child(bg)
+		row.add_child(bt)
+		row.add_child(bp)
+		row.add_child(br)
+		diplo_list.add_child(card)
+
+
+func _toggle_sim_pause() -> void:
+	sim_paused = not sim_paused
+
+
+func _set_sim_speed(spd: int) -> void:
+	sim_paused = false
+	sim_speed = spd
+
+
+func _sync_time_btns() -> void:
+	for k in time_btns:
+		var pair: Array = time_btns[k]
+		var b: Button = pair[0]
+		var ic: Control = pair[1]
+		var active: bool = (str(k) == "pause" and sim_paused) or (not sim_paused and str(k) == str(sim_speed))
+		ic.set("col", Color("#ffd98a") if active else Color("#cbd5e1"))
+		ic.queue_redraw()
+		b.modulate = Color(1.0, 0.96, 0.85, 1.0) if active else Color(0.85, 0.88, 0.95, 0.82)
+
+
+func _apply_lang() -> void:
+	if menu_sub_lbl != null:
+		menu_sub_lbl.text = Lang.t("Six-Layer City Builder", "นครหกชั้น")
+	if menu_tag_lbl != null:
+		menu_tag_lbl.text = Lang.t("Moon / Atmosphere / Ground / Water / Underground / Underwater", "ดวงจันทร์ / บรรยากาศ / พื้นดิน / พื้นน้ำ / ใต้ดิน / ใต้น้ำ  บนโลกใบเดียว")
+	if menu_buttons.has("back"):
+		(menu_buttons["back"] as Button).text = Lang.t("Resume Game", "กลับเข้าเกม")
+	if menu_buttons.has("make_test"):
+		(menu_buttons["make_test"] as Button).text = Lang.t("Create Test Save (Diplo/Missile → Slot 5)", "สร้างเซฟทดสอบ (การทูต/จรวด → ช่อง 5)")
+	if menu_info != null:
+		menu_info.text = Lang.t("Normal: Start $5000, disasters & insurance  ·  Sandbox: Unlimited money, no disasters", "ปกติ: เงินเริ่ม $5000 มีภัยพิบัติและประกัน  ·  Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ")
+	if lang_btn_menu != null:
+		lang_btn_menu.text = Lang.toggle_label()
+	if lang_btn_page != null:
+		lang_btn_page.text = Lang.toggle_label()
+	if menu_page_title != null:
+		menu_page_title.text = Lang.t("Menu", "เมนู")
+	for ci in mini(cat_tabs.size(), CATEGORIES.size()):
+		(cat_tabs[ci] as Button).text = Lang.cat_name(CATEGORIES[ci][0])
+	for k in layer_btns:
+		(layer_btns[k] as Button).text = Lang.layer_name(int(k))
+	if sub_btn != null:
+		sub_btn.text = Lang.t("Sub-View", "ใต้ผิว")
+	if tool_btns.has(Defs.PAN):
+		_set_tool_text(tool_btns[Defs.PAN], Lang.t("Pan", "เลื่อนดู"), "")
+	if tool_btns.has(Defs.UPGRADE):
+		_set_tool_text(tool_btns[Defs.UPGRADE], Lang.t("Upgrade", "อัปเกรด"), "")
+	if tool_btns.has(Defs.BULLDOZE):
+		_set_tool_text(tool_btns[Defs.BULLDOZE], Lang.t("Bulldoze", "รื้อ"), "")
+	if tool_btns.has(Defs.PLANT):
+		_set_tool_text(tool_btns[Defs.PLANT], Lang.t("Plant Tree", "ปลูกต้นไม้"), "$%d" % Defs.PLANT_COST)
+	_menu_refresh()
+	_update_locks()
+	_update_tracker()
+	_refresh_text()
+	if diplo_root != null and diplo_root.visible:
+		_refresh_diplo()

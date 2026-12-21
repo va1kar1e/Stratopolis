@@ -148,6 +148,17 @@ const INFO_BASE := {
 	SATSTATION: {"name": "สถานีดาวเทียม", "cost": 6000, "upkeep": 60.0, "skill": 20, "comm": {"r": 22, "cap": 500.0, "sat": true}},
 	UNIVERSITY: {"name": "มหาวิทยาลัย", "cost": 2400, "upkeep": 80.0, "skill": 10},
 	WARNCENTER: {"name": "ศูนย์เตือนภัย", "cost": 1200, "upkeep": 10.0, "skill": 20},
+	RADAR: {"name": "สถานีเรดาห์", "cost": 1800, "power": 16.0, "water": 4.0, "upkeep": 22.0, "skill": 25},
+	SAM: {"name": "แบตเตอรี่สกัดกั้น", "cost": 2400, "power": 18.0, "water": 3.0, "upkeep": 28.0, "skill": 25},
+	MISSILE_BASE: {"name": "ฐานจรวดตอบโต้", "cost": 4200, "power": 24.0, "water": 6.0, "upkeep": 45.0, "skill": 35},
+	EMBASSY: {"name": "สถานทูตการค้า", "cost": 2000, "power": 10.0, "water": 5.0, "waste": 4.0, "upkeep": 20.0, "skill": 15},
+	GOV_CENTER: {"name": "ศูนย์ราชการ", "cost": 2200, "power": 14.0, "water": 6.0, "waste": 6.0, "upkeep": 24.0, "skill": 15},
+	MINISTRY: {"name": "กระทรวง", "cost": 2800, "power": 18.0, "water": 8.0, "waste": 8.0, "upkeep": 30.0, "skill": 20},
+	PM_OFFICE: {"name": "สำนักนายกรัฐมนตรี", "cost": 4500, "power": 24.0, "water": 10.0, "waste": 10.0, "upkeep": 46.0, "skill": 30},
+	MILITARY_CAMP: {"name": "ค่ายทหาร", "cost": 3000, "power": 20.0, "water": 8.0, "waste": 8.0, "upkeep": 34.0, "skill": 25},
+	PARLIAMENT: {"name": "รัฐสภา", "cost": 3800, "power": 22.0, "water": 9.0, "waste": 8.0, "upkeep": 38.0, "skill": 28},
+	COURT: {"name": "ศาลยุติธรรม", "cost": 2600, "power": 15.0, "water": 6.0, "waste": 6.0, "upkeep": 26.0, "skill": 20},
+	COMMAND_HQ: {"name": "กองบัญชาการป้องกัน", "cost": 5200, "power": 30.0, "water": 10.0, "waste": 10.0, "upkeep": 52.0, "skill": 38},
 	SPACEHAB: {"name": "โมดูลที่พักจันทร์", "cost": 900, "power": 24.0, "water": 14.0, "waste": 10.0, "pop": 16},
 	SOLARARRAY: {"name": "แผงโซลาร์อวกาศ", "cost": 900, "supply": 160.0, "upkeep": 2.0},
 	ICEPLANT: {"name": "โรงน้ำแข็งจันทร์", "cost": 1100, "supply": 140.0, "upkeep": 6.0},
@@ -165,12 +176,12 @@ const INFO_BASE := {
 
 # สิ่งปลูกสร้างที่แต่ละชั้นสร้างได้ (0 = ใต้ดิน, 1 = พื้นดิน, 2 = ชั้นฟ้า)
 const LAYER_ALLOWED_BASE := [
-	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, SEWER, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, SEWER, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
-	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, SEWER, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SEWER, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, SEWER, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, SEWER, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, SEWER, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SEWER, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
 ]
 const LAYER_BLURB := [
 	"ใต้ดิน (ใต้แผ่นดิน): เหมือง โรงถลุง ที่ฝังกลบ ความร้อนใต้พิภพ ที่พักใต้ดิน",
@@ -203,6 +214,17 @@ const CELLTOWER := 62     # เสาสัญญาณมือถือ
 const BASESTATION := 63   # สถานีรับส่งสัญญาณ (ไกลกว่าเสา)
 const TELCO := 64         # บริษัทโทรศัพท์ (ชุมสาย: รับสมาชิก เก็บค่าบริการ)
 const SATSTATION := 65    # สถานีดาวเทียม (ครอบคลุมทุกชั้น)
+const RADAR := 66         # สถานีเรดาห์ป้องกันประเทศ (เตือนภัย + เพิ่มความแม่นยำสกัดกั้น)
+const SAM := 67           # ระบบสกัดกั้นจรวด (SAM)
+const MISSILE_BASE := 68  # ฐานยิงจรวดตอบโต้ (ห้ามเปิดฉากก่อน ยิงได้เฉพาะตอนถูกโจมตี/สงคราม)
+const EMBASSY := 69       # สถานทูต/ศูนย์การค้าระหว่างประเทศ
+const GOV_CENTER := 70    # ศูนย์ราชการ (เพิ่มความพึงพอใจและประสิทธิภาพภาษี)
+const MINISTRY := 71      # กระทรวง (เพิ่มความพึงพอใจ ภาษี และความสัมพันธ์)
+const PM_OFFICE := 72     # สำนักนายกรัฐมนตรี (ศูนย์บริหารสูงสุดของเมือง)
+const MILITARY_CAMP := 73 # ค่ายทหาร (เพิ่มกำลังป้องกันและการป้องปราม ห้ามบุกก่อน)
+const PARLIAMENT := 74    # รัฐสภา (เพิ่มความพึงพอใจและเสถียรภาพทางการทูต)
+const COURT := 75         # ศาลยุติธรรม (เพิ่มความพึงพอใจและความเชื่อมั่น)
+const COMMAND_HQ := 76    # กองบัญชาการป้องกันประเทศ (เพิ่มโอกาสสกัดกั้นและการเติมจรวดตอบโต้)
 const FIBER := 9004       # เครื่องมือติดโมดูลสื่อสาร (Fiber) บนตู้ไฟ: ตู้เดียวใช้ร่วมกันทั้งไฟและสื่อสาร
 const COMMWIRE := 9006   # เครื่องมือลากสายสื่อสารใต้ดินระหว่างตู้ (แยกจากสายไฟ ทับช่องเดียวกันได้)
 const SEWER := 9007        # ท่อน้ำเสียใต้ผิว (สีน้ำตาล) ต่อบ้านไปโรงบำบัด ทับท่อน้ำ/สายได้ แต่ทับรางไม่ได้
@@ -358,7 +380,7 @@ const ATTACH_R2 := 2      # อาคารต้องอยู่ติดเ�
 # ---------------------------------------------------------------- สร้างรายการเควสต์ (200+ ข้อ) จากแม่แบบ
 const QUEST_CATS := ["เมือง", "การศึกษา", "สิ่งแวดล้อม", "สิ่งก่อสร้าง", "เศรษฐกิจ", "ภัยพิบัติ/แปลก", "หลายชั้น", "บทสอน"]
 const CAT_GUIDE := 7
-const QUEST_VER := 16     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
+const QUEST_VER := 17     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
 
 static var CAT: Dictionary = _build_cat()
 static var INFO: Dictionary = _build_info()
@@ -380,9 +402,9 @@ static func _cat_of(m: String) -> int:
 		return 0
 	if m == "repaid":
 		return 4
-	if m == "export" or m == "retail" or m == "tourism" or m == "produced" or m == "transit" or m == "shuttle" or m == "smelted" or m == "asset" or m == "trade_n" or m == "sites" or m == "upgraded" or m == "upgraded3" or m == "buried" or m == "signal" or m == "subs" or m == "fiber" or m == "wires" or m == "sewers" or m == "sats":
+	if m == "export" or m == "retail" or m == "tourism" or m == "produced" or m == "transit" or m == "shuttle" or m == "smelted" or m == "asset" or m == "trade_n" or m == "sites" or m == "upgraded" or m == "upgraded3" or m == "buried" or m == "signal" or m == "subs" or m == "fiber" or m == "wires" or m == "sewers" or m == "sats" or m == "trade_pacts":
 		return 4
-	if m == "disasters" or m == "ins" or m == "claims" or m == "weird":
+	if m == "disasters" or m == "ins" or m == "claims" or m == "weird" or m == "intercepts" or m == "retals":
 		return 5
 	if m.begins_with("layer"):
 		return 6
@@ -404,6 +426,8 @@ const UNLOCKS_BASE := {
 	SEAFARM: {"pop": 120}, DEEPFISH: {"pop": 150}, OILRIG: {"pop": 200}, GASRIG: {"pop": 200},
 	FIBER: {"pop": 60}, CELLTOWER: {"pop": 60}, BASESTATION: {"pop": 150}, TELCO: {"pop": 100}, SATSTATION: {"pop": 350},
 	AIRFIELD: {"pop": 300}, AIRPORT: {"pop": 400}, ASTEROIDMINE: {"pop": 350}, LAUNCHPAD: {"pop": 500},
+	EMBASSY: {"pop": 40}, RADAR: {"pop": 60}, SAM: {"pop": 80}, MISSILE_BASE: {"pop": 120},
+	GOV_CENTER: {"pop": 30}, COURT: {"pop": 45}, MINISTRY: {"pop": 55}, MILITARY_CAMP: {"pop": 65}, PARLIAMENT: {"pop": 85}, PM_OFFICE: {"pop": 110}, COMMAND_HQ: {"pop": 130},
 }
 
 
@@ -464,6 +488,11 @@ static func _build_dome_only() -> Dictionary:
 	o[PARK] = true
 	o[SCHOOL] = true
 	o[UNIVERSITY] = true
+	o[GOV_CENTER] = true
+	o[MINISTRY] = true
+	o[PM_OFFICE] = true
+	o[PARLIAMENT] = true
+	o[COURT] = true
 	return o
 
 
@@ -594,6 +623,20 @@ static func _guide_quests() -> Array:
 			"ปลดล็อกเมื่อประชากรถึง 100 คน  ·  วางไว้ติดตู้ที่มีโมดูลสื่อสารซึ่งต่อสายมาจากเสาสัญญาณ  ·  รับสมาชิกได้ 400 คนต่อแห่ง และเก็บค่าบริการทุกรอบ ช่วงแรกสมาชิกน้อยอาจยังไม่คุ้มค่าดูแล $30 ต่อรอบ"],
 		["subs", "ผู้ใช้บริการ", "มีสมาชิกโทรศัพท์ 50 คน", "subs", 50, 600,
 			"แตะเสาสัญญาณหรือบริษัทโทรศัพท์ดูว่าออนไลน์ไหม  ·  บ้านต้องอยู่ในรัศมีสัญญาณและเสาต้องต่อ Fiber ถึงบริษัท  ·  สัญญาณครอบคลุมเพิ่มความพึงพอใจและรายได้ค้าขาย"],
+		["embassy", "สถานทูตแรก", "สร้างสถานทูตการค้า 1 แห่ง ($2,000)", "t%d" % EMBASSY, 1, 500,
+			"ปลดล็อกเมื่อประชากรถึง 40 คน  ·  สถานทูตช่วยเพิ่มรายได้การค้าระหว่างประเทศ +22% ต่อหลัง และช่วยฟื้นความสัมพันธ์กับประเทศเพื่อนบ้าน  ·  อัปเกรดเป็นระดับ 2/3 เพื่อรับโบนัสการค้าเพิ่ม"],
+		["trade2", "คู่ค้าต่างแดน", "ทำสัญญาการค้ากับ 2 ประเทศขึ้นไป", "trade_pacts", 2, 600,
+			"กดปุ่ม ≡ มุมขวาบน → 'การทูต/การค้า'  ·  ตอนเริ่มจะมีอารูราค้าขายอยู่แล้ว ลองกด 'ของขวัญ' ให้ประเทศที่เป็นมิตรหรือเป็นกลางจนความสัมพันธ์ >= 0 แล้วกด 'เปิดการค้า'"],
+		["radar", "เรดาห์เฝ้าระวัง", "สร้างสถานีเรดาห์ 1 แห่ง ($1,800)", "t%d" % RADAR, 1, 600,
+			"ปลดล็อกเมื่อประชากรถึง 60 คน  ·  เรดาห์ช่วยตรวจจับจรวดล่วงหน้าและเพิ่มความแม่นยำการสกัดกั้น (+15% ที่ระดับ 1)  ·  อัปเกรดระดับ 2/3 เพื่อเพิ่มความแม่นยำ"],
+		["sam", "ร่มป้องกันภัย", "สร้างแบตเตอรี่สกัดกั้น (SAM) 1 แห่ง ($2,400)", "t%d" % SAM, 1, 750,
+			"ปลดล็อกเมื่อประชากรถึง 80 คน  ·  ระบบ SAM จะยิงสกัดกั้นจรวดข้าศึกอัตโนมัติกลางอากาศ ยิ่งมีเรดาห์ช่วยยิ่งแม่น (สูงสุด 92%)"],
+		["intercept", "สกัดกั้นสำเร็จ", "สกัดกั้นจรวดข้าศึกกลางอากาศ 1 ครั้ง", "intercepts", 1, 900,
+			"เปิดหน้า 'การทูต/การค้า' แล้วกด 'จำลองการโจมตี (โครนอส)' เพื่อทดสอบระบบป้องกัน (หรือรอประเทศศัตรูบุกจริง)  ·  มีเรดาห์+SAM ช่วยเพิ่มโอกาสสกัดกั้น"],
+		["mbase", "กำลังตอบโต้", "สร้างฐานจรวดตอบโต้ 1 แห่ง ($4,200)", "t%d" % MISSILE_BASE, 1, 900,
+			"ปลดล็อกเมื่อประชากรถึง 120 คน  ·  ผลิตจรวดตอบโต้อัตโนมัติ (3/5/7 ลูกตามระดับฐาน)  ·  หลักการเกม: ห้ามเปิดฉากโจมตีก่อน ยิงตอบโต้ได้เฉพาะตอนถูกโจมตีหรือภาวะสงคราม"],
+		["retal", "ปกป้องอธิปไตย", "ยิงจรวดตอบโต้ประเทศที่โจมตีเรา 1 ครั้ง", "retals", 1, 1200,
+			"เมื่อถูกโครนอสหรือประเทศศัตรูโจมตีแล้ว มีจรวดพร้อมยิงอย่างน้อย 1 ลูก ให้เปิดหน้า 'การทูต/การค้า' แล้วกดปุ่ม 'ยิงตอบโต้'"],
 	]
 	var out: Array = []
 	for e in g:
@@ -635,6 +678,8 @@ static func _make_quests() -> Array:
 		[SPACEHAB, [50, 80], 6], [SOLARARRAY, [15], 2], [ICEPLANT, [5], 3], [ASTEROIDMINE, [5], 4], [LAUNCHPAD, [3, 4], 4],
 		[CONDO, [40, 60], 6], [BUNKER, [25], 6], [SEADOME, [25], 6], [HOTEL, [5, 8], 6], [MALL, [5, 8], 6], [AIRPORT, [3], 6],
 		[EXPORT, [6, 8], 4], [PORT, [6], 4], [FACTORY, [5], 4],
+		[EMBASSY, [2, 4], 4], [RADAR, [2, 4], 5], [SAM, [2, 4], 5], [MISSILE_BASE, [2, 3], 5],
+		[GOV_CENTER, [1, 3], 3], [COURT, [1, 2], 3], [MINISTRY, [1, 3], 3], [PARLIAMENT, [1, 2], 3], [PM_OFFICE, [1], 3], [MILITARY_CAMP, [1, 3], 5], [COMMAND_HQ, [1], 5],
 		[BEACHRESORT, [5, 8], 4], [SKIRESORT, [5, 8], 4], [CRYSTALCAVE, [5], 4], [AQUARIUM, [5], 4], [OBSERVATORY, [3, 4], 4],
 		[SHUTTLEPORT, [12], 4], [OILRIG, [5, 8], 4], [GASRIG, [5, 8], 4], [DEEPFISH, [5], 4], [SEAFARM, [5], 4],
 	])
@@ -774,6 +819,27 @@ static func upgrade_blurb(t: int, nlv: int) -> String:
 		return "ผู้ใช้สูงสุด x%.1f  ·  ครอบคลุมไกลขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [m, LV_RADIUS[nlv - 1], LV_UPKEEP[nlv - 1]]
 	if t == CELLTOWER or t == BASESTATION:
 		return "ครอบคลุมไกลขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [LV_RADIUS[nlv - 1], LV_UPKEEP[nlv - 1]]
+	if t == EMBASSY:
+		var em_pct := int(round(22.0 * (1.0 + 0.5 * (nlv - 1))))
+		return "โบนัสการค้า +%d%% ต่อหลัง  ·  ฟื้นความสัมพันธ์เร็วขึ้น  ·  ค่าบำรุง x%.2f" % [em_pct, LV_UPKEEP[nlv - 1]]
+	if t == RADAR:
+		var rd_pct: int = [15, 22, 30][nlv - 1]
+		return "ความแม่นยำสกัดกั้น +%d%% ต่อหลัง  ·  ค่าบำรุง x%.2f" % [rd_pct, LV_UPKEEP[nlv - 1]]
+	if t == SAM:
+		var sm_pct: int = [18, 27, 36][nlv - 1]
+		return "โอกาสสกัดกั้น +%d%% ต่อหลัง (รวมสูงสุด 92%%)  ·  ค่าบำรุง x%.2f" % [sm_pct, LV_UPKEEP[nlv - 1]]
+	if t == MISSILE_BASE:
+		var mc: int = [3, 5, 7][nlv - 1]
+		return "เก็บจรวดได้ %d ลูก/ฐาน  ·  ผลิตจรวดเร็วขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [mc, [1.0, 1.5, 2.0][nlv - 1], LV_UPKEEP[nlv - 1]]
+	if t == GOV_CENTER or t == MINISTRY or t == PM_OFFICE or t == PARLIAMENT or t == COURT:
+		var lv_b: float = [1.0, 1.5, 2.0][nlv - 1]
+		return "ความพึงพอใจและประสิทธิภาพภาษี x%.1f  ·  ค่าบำรุง x%.2f" % [lv_b, LV_UPKEEP[nlv - 1]]
+	if t == MILITARY_CAMP:
+		var cb: int = [6, 10, 14][nlv - 1]
+		return "เพิ่มโอกาสสกัดกั้น +%d%%  ·  เติมจรวดตอบโต้เร็วขึ้น  ·  ค่าบำรุง x%.2f" % [cb, LV_UPKEEP[nlv - 1]]
+	if t == COMMAND_HQ:
+		var hb: int = [10, 15, 22][nlv - 1]
+		return "เพิ่มโอกาสสกัดกั้น +%d%%  ·  เติมจรวดเร็วขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [hb, [1.5, 2.2, 3.0][nlv - 1], LV_UPKEEP[nlv - 1]]
 	if t == SCHOOL or t == UNIVERSITY or t == FIRESTATION or t == WARNCENTER or t == PARK or t == LANDFILL or t == WASTEWATER:
 		return "ครอบคลุมไกลขึ้น x%.1f  ·  ค่าบำรุง x%.2f" % [LV_RADIUS[nlv - 1], LV_UPKEEP[nlv - 1]]
 	return "ผลผลิต/ความจุ/รายได้ x%.1f  ·  ค่าบำรุง x%.2f  ·  หน้าตาเปลี่ยน" % [m, LV_UPKEEP[nlv - 1]]
