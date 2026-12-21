@@ -42,6 +42,24 @@ var ui_t := 0.0
 var sfx := {}
 var hum: AudioStreamPlayer
 var crickets: AudioStreamPlayer
+var bgm_pads: Array[AudioStreamPlayer] = []
+var bgm_keys: Array[AudioStreamPlayer] = []
+var bgm_plucks: Array[AudioStreamPlayer] = []
+var bgm_bass: AudioStreamPlayer
+var bgm_kick: AudioStreamPlayer
+var bgm_snare: AudioStreamPlayer
+var bgm_hat: AudioStreamPlayer
+var bgm_cache := {}
+var bgm_pad_idx := 0
+var bgm_key_idx := 0
+var bgm_pluck_idx := 0
+var bgm_chord_t := 0.8
+var bgm_beat_t := 0.25
+var bgm_tick := 0
+var bgm_step := 0
+var bgm_group := ""
+const AUDIO_CFG := "user://audio.cfg"
+var audio_vols := {"Master": 1.0, "Music": 0.95, "SFX": 0.95, "Ambience": 0.85}
 var stats_label: Label
 var eco_bar: ProgressBar
 var toast_panel: PanelContainer
@@ -150,30 +168,249 @@ func _ready() -> void:
 	_apply_safe_area()
 
 
-# ---------------------------------------------------------------- เสียง
-func _mk_player(stream: AudioStream, db: float) -> AudioStreamPlayer:
+# ---------------------------------------------------------------- เสียง & ดนตรี (Lo-fi / Warm Ambient)
+const BGM_SETS := {
+	"day": {
+		"chords": [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]],
+		"roots": [41, 40, 38, 36],
+		"scale": [67, 69, 72, 74, 76, 79, 81, 84],
+		"bpm": 106.0, "swing": 0.14,
+		"kicks": [0, 3, 6], "snares": [2, 6], "hats": [0, 1, 2, 3, 4, 5, 6, 7],
+		"play": 0.66,
+		"motifs": [
+			[0, -1, 2, 4, -1, 5, 4, 2],
+			[2, 4, -1, 7, 5, -1, 4, 2],
+		],
+	},
+	"night": {
+		"chords": [[50, 53, 57, 60, 64], [45, 52, 55, 60], [46, 53, 57, 62], [48, 52, 55, 59]],
+		"roots": [38, 33, 34, 36],
+		"scale": [64, 67, 69, 72, 74, 76, 79],
+		"bpm": 88.0, "swing": 0.16,
+		"kicks": [0, 5], "snares": [2, 6], "hats": [0, 2, 3, 4, 6, 7],
+		"play": 0.52,
+		"motifs": [
+			[0, -1, -1, 2, 4, -1, 3, -1],
+			[4, -1, 3, 2, -1, 0, -1, 2],
+		],
+	},
+	"under": {
+		"chords": [[50, 53, 57, 60], [43, 50, 53, 57], [52, 55, 59, 62], [45, 52, 55, 59]],
+		"roots": [38, 31, 40, 33],
+		"scale": [62, 65, 67, 69, 72, 74, 77],
+		"bpm": 92.0, "swing": 0.13,
+		"kicks": [0, 4, 6], "snares": [2, 6], "hats": [0, 2, 4, 5, 6],
+		"play": 0.58,
+		"motifs": [
+			[0, 2, -1, 3, -1, 2, 0, -1],
+			[3, -1, 5, 4, -1, 2, 3, 0],
+		],
+	},
+	"aqua": {
+		"chords": [[48, 55, 59, 64], [55, 59, 62, 66], [45, 52, 55, 60], [53, 57, 60, 64]],
+		"roots": [36, 43, 33, 41],
+		"scale": [64, 67, 71, 72, 74, 76, 79, 83],
+		"bpm": 95.0, "swing": 0.11,
+		"kicks": [0, 3, 5], "snares": [2, 6], "hats": [0, 1, 2, 4, 5, 6],
+		"play": 0.60,
+		"motifs": [
+			[0, -1, 3, 5, -1, 4, 2, -1],
+			[2, -1, 4, 7, 5, -1, 3, 2],
+		],
+	},
+	"space": {
+		"chords": [[53, 57, 60, 64, 66], [55, 59, 62, 69], [52, 55, 59, 62], [48, 55, 59, 62, 64]],
+		"roots": [41, 43, 40, 36],
+		"scale": [66, 67, 71, 74, 76, 79, 83, 86],
+		"bpm": 99.0, "swing": 0.12,
+		"kicks": [0, 3, 6], "snares": [2, 6], "hats": [0, 1, 2, 3, 4, 5, 6, 7],
+		"play": 0.62,
+		"motifs": [
+			[0, -1, 2, 5, -1, 4, 7, -1],
+			[5, -1, 4, 2, -1, 3, 5, 4],
+		],
+	},
+}
+
+
+func _mk_player(stream: AudioStream, db: float, bus: String = Sfx.BUS_SFX) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
 	p.volume_db = db
+	p.bus = bus
 	add_child(p)
 	return p
 
 
 func _setup_audio() -> void:
-	sfx["place"] = _mk_player(Sfx.tone(520.0, 400.0, 0.10, "sine", 0.6), -6.0)
-	sfx["error"] = _mk_player(Sfx.tone(160.0, 110.0, 0.18, "square", 0.4), -10.0)
-	sfx["bulldoze"] = _mk_player(Sfx.noise_burst(0.2, 0.7), -8.0)
-	sfx["click"] = _mk_player(Sfx.tone(900.0, 900.0, 0.04, "sine", 0.5), -12.0)
-	hum = _mk_player(Sfx.hum(), -42.0)
-	crickets = _mk_player(Sfx.crickets(), -80.0)
+	Sfx.setup_buses()
+	sfx["place"] = _mk_player(Sfx.place_soft(), -6.0)
+	sfx["place_road"] = _mk_player(Sfx.place_road(), -6.0)
+	sfx["place_wire"] = _mk_player(Sfx.place_wire(), -7.0)
+	sfx["place_pipe"] = _mk_player(Sfx.place_pipe(), -7.0)
+	sfx["plant"] = _mk_player(Sfx.plant_tree(), -6.0)
+	sfx["error"] = _mk_player(Sfx.error_soft(), -9.0)
+	sfx["bulldoze"] = _mk_player(Sfx.bulldoze_soft(), -7.0)
+	sfx["click"] = _mk_player(Sfx.soft_click(), -11.0)
+	sfx["upgrade"] = _mk_player(Sfx.upgrade_chime(), -6.0)
+	sfx["quest"] = _mk_player(Sfx.quest_fanfare(), -6.0)
+	sfx["unlock"] = _mk_player(Sfx.unlock_chime(), -5.0)
+	sfx["coin"] = _mk_player(Sfx.coin_chime(), -8.0)
+	sfx["layer_up"] = _mk_player(Sfx.layer_whoosh(true), -9.0)
+	sfx["layer_down"] = _mk_player(Sfx.layer_whoosh(false), -9.0)
+	sfx["alarm"] = _mk_player(Sfx.alarm_warn(), -8.0)
+	sfx["quake"] = _mk_player(Sfx.quake_rumble(), -5.0)
+	sfx["sparkle"] = _mk_player(Sfx.magic_sparkle(), -6.0)
+	sfx["ufo"] = _mk_player(Sfx.ufo_warble(), -8.0)
+	sfx["whale"] = _mk_player(Sfx.whale_call(), -6.0)
+	hum = _mk_player(Sfx.hum(), -44.0, Sfx.BUS_AMBIENCE)
+	crickets = _mk_player(Sfx.crickets(), -80.0, Sfx.BUS_AMBIENCE)
 	hum.play()
 	crickets.play()
+	for _i in 2:
+		bgm_pads.append(_mk_player(null, -5.0, Sfx.BUS_MUSIC))
+	for _i in 4:
+		bgm_keys.append(_mk_player(null, -6.5, Sfx.BUS_MUSIC))
+	for _i in 3:
+		bgm_plucks.append(_mk_player(null, -7.0, Sfx.BUS_MUSIC))
+	bgm_bass = _mk_player(null, -6.0, Sfx.BUS_MUSIC)
+	bgm_kick = _mk_player(Sfx.lofi_kick(0.62), -9.0, Sfx.BUS_MUSIC)
+	bgm_snare = _mk_player(Sfx.lofi_snare(0.38), -13.0, Sfx.BUS_MUSIC)
+	bgm_hat = _mk_player(Sfx.lofi_hat(0.26), -14.0, Sfx.BUS_MUSIC)
+	_load_audio_cfg()
 
 
 func _play(key: String, pitch: float = 1.0) -> void:
+	if not sfx.has(key):
+		return
 	var p: AudioStreamPlayer = sfx[key]
-	p.pitch_scale = pitch * randf_range(0.95, 1.05)
+	p.pitch_scale = pitch * randf_range(0.96, 1.04)
 	p.play()
+
+
+func _bgm_target_group() -> String:
+	if in_menu:
+		return "night" if night > 0.55 else "day"
+	match layer:
+		0:
+			return "under"
+		3:
+			return "aqua"
+		4, 5:
+			return "space"
+		_:
+			return "night" if night > 0.55 else "day"
+
+
+func _bgm_get_pad(group: String, idx: int, midis: Array) -> AudioStreamWAV:
+	var k := "pad_%s_%d" % [group, idx]
+	if not bgm_cache.has(k):
+		bgm_cache[k] = Sfx.pad_chord(midis, 9.2, 0.28)
+	return bgm_cache[k]
+
+
+func _bgm_get_key(midi: int) -> AudioStreamWAV:
+	var k := "key_%d" % midi
+	if not bgm_cache.has(k):
+		bgm_cache[k] = Sfx.rhodes_note(midi, 2.2, 0.42)
+	return bgm_cache[k]
+
+
+func _bgm_get_pluck(midi: int) -> AudioStreamWAV:
+	var k := "plk_%d" % midi
+	if not bgm_cache.has(k):
+		bgm_cache[k] = Sfx.marimba_note(midi, 0.52, 0.40)
+	return bgm_cache[k]
+
+
+func _bgm_get_bass(midi: int) -> AudioStreamWAV:
+	var k := "bas_%d" % midi
+	if not bgm_cache.has(k):
+		bgm_cache[k] = Sfx.pluck_bass(midi, 0.42, 0.50)
+	return bgm_cache[k]
+
+
+func _update_bgm(delta: float) -> void:
+	if bgm_pads.is_empty() or bgm_keys.is_empty() or bgm_plucks.is_empty():
+		return
+	var grp := _bgm_target_group()
+	if grp != bgm_group:
+		bgm_group = grp
+		bgm_step = 0
+		bgm_tick = 0
+		bgm_beat_t = minf(bgm_beat_t, 0.25)
+	var cfg: Dictionary = BGM_SETS[grp]
+	var chords: Array = cfg["chords"]
+	var roots: Array = cfg["roots"]
+	var scale: Array = cfg["scale"]
+	var eighth := 30.0 / float(cfg["bpm"])
+	bgm_beat_t -= delta
+	if bgm_beat_t > 0.0:
+		return
+	var sub := bgm_tick % 8
+	var ci := int(bgm_tick / 16) % chords.size()
+	var root: int = roots[ci]
+	var is_new_chord := (bgm_tick % 16) == 0
+	# แพดคอร์ดอบอุ่นปูพื้นทุก 2 ห้อง (16 โน้ตเขบ็ตหนึ่งชั้น)
+	if is_new_chord:
+		var pp: AudioStreamPlayer = bgm_pads[bgm_pad_idx]
+		bgm_pad_idx = (bgm_pad_idx + 1) % bgm_pads.size()
+		pp.stream = _bgm_get_pad(grp, ci, chords[ci])
+		pp.volume_db = -7.5 if in_menu else -5.5
+		pp.play()
+	# จังหวะ Lo-fi เด้งๆ (เบาลงตอนอยู่หน้าเมนู)
+	var vol_off := -5.5 if in_menu else 0.0
+	if sub in cfg["kicks"]:
+		bgm_kick.volume_db = -9.0 + vol_off
+		bgm_kick.pitch_scale = randf_range(0.97, 1.03)
+		bgm_kick.play()
+	if sub in cfg["snares"] and (not in_menu or sub == 6):
+		bgm_snare.volume_db = -13.0 + vol_off
+		bgm_snare.pitch_scale = randf_range(0.95, 1.06)
+		bgm_snare.play()
+	if sub in cfg["hats"]:
+		var accent := 0.0 if (sub % 2 == 1) else -3.5
+		bgm_hat.volume_db = -14.5 + accent + vol_off
+		bgm_hat.pitch_scale = randf_range(0.92, 1.08)
+		bgm_hat.play()
+	# เบสเด้งขี้เล่น (Root + Fifth + Octave hop)
+	if sub == 0 or sub == 3 or sub == 5 or (sub == 7 and randf() < 0.55):
+		var bm := root
+		if sub == 3:
+			bm = root + 7
+		elif sub == 5:
+			bm = root + 12
+		elif sub == 7:
+			bm = root + (10 if randf() < 0.5 else 7)
+		bgm_bass.stream = _bgm_get_bass(bm)
+		bgm_bass.volume_db = (-6.5 if sub == 0 else -9.0) + vol_off
+		bgm_bass.play()
+	# เมโลดี้ติดหู: เล่นแพตเทิร์นทำนองซ้ำสลับห้อง A/B + ลูกเล่นเล็กน้อยไม่ให้น่าเบื่อ
+	var motifs: Array = cfg["motifs"]
+	var bar_idx := int(bgm_tick / 8)
+	var pat: Array = motifs[bar_idx % motifs.size()]
+	var deg: int = int(pat[sub])
+	if deg >= 0 and (not in_menu or randf() < 0.78):
+		if randf() < 0.16:
+			deg = clampi(deg + (1 if randf() < 0.5 else -1), 0, scale.size() - 1)
+		var midi: int = scale[clampi(deg, 0, scale.size() - 1)]
+		if (bar_idx % 2 == 0 and randf() < 0.72) or randf() < 0.45:
+			var pk: AudioStreamPlayer = bgm_plucks[bgm_pluck_idx]
+			bgm_pluck_idx = (bgm_pluck_idx + 1) % bgm_plucks.size()
+			pk.stream = _bgm_get_pluck(midi)
+			pk.volume_db = randf_range(-8.5, -5.0) + (vol_off * 0.5)
+			pk.pitch_scale = randf_range(0.996, 1.004)
+			pk.play()
+		else:
+			var kp: AudioStreamPlayer = bgm_keys[bgm_key_idx]
+			bgm_key_idx = (bgm_key_idx + 1) % bgm_keys.size()
+			kp.stream = _bgm_get_key(midi)
+			kp.volume_db = randf_range(-9.0, -5.5) + (vol_off * 0.5)
+			kp.pitch_scale = randf_range(0.996, 1.004)
+			kp.play()
+	var sw: float = float(cfg["swing"])
+	bgm_beat_t = eighth * ((1.0 + sw) if (sub % 2 == 0) else (1.0 - sw))
+	bgm_tick += 1
 
 
 # ---------------------------------------------------------------- กลางวัน/กลางคืน
@@ -210,9 +447,9 @@ func _update_daynight() -> void:
 		sun.rotation_degrees = Vector3(-38.0, -50.0, 0.0)
 		under = true
 	window_on.emission_energy_multiplier = (1.0 if under else night) * 2.5
-	crickets.volume_db = linear_to_db(maxf(0.0 if under else night * 0.18, 0.0001))
+	crickets.volume_db = linear_to_db(maxf(0.0 if under else night * 0.09, 0.0001))
 	var pop: float = city.stats.get("pop", 0)
-	hum.volume_db = lerpf(-42.0, -26.0, clampf(pop / 80.0, 0.0, 1.0))
+	hum.volume_db = lerpf(-34.0, -21.0, clampf(pop / 80.0, 0.0, 1.0))
 
 
 # ---------------------------------------------------------------- เซฟ/โหลด
@@ -520,7 +757,7 @@ func _begin_weird(plan: Dictionary) -> void:
 		"meteor":
 			weird_apply_t += 0.5
 			_toast("เตือนภัย: ตรวจพบฝนอุกกาบาตพุ่งเข้าหา%sใน %d วินาที%s" % [Defs.LAYER_NAMES[plan["layer"]], int(plan["delay"]), where])
-			_play("error")
+			_play("alarm")
 			_flash(Color(1.0, 0.8, 0.1, 0.35), 0.6)
 			var k := 0
 			for p in plan["pts"]:
@@ -533,7 +770,7 @@ func _begin_weird(plan: Dictionary) -> void:
 				k += 1
 		"ufo":
 			_toast("ท้องฟ้าส่องแสงประหลาด... มียานลึกลับกำลังลงมา!")
-			_play("click", 0.5)
+			_play("ufo")
 			var tgt2 := _cell_center(i0) + Vector3(0, 5.5, 0)
 			var u := _fx_mesh(LP.ufo(), mat_glow, par, tgt2 + Vector3(-30, 8, -22))
 			var bm := _fx_mesh(LP.beam(), mat_alpha, u, Vector3.ZERO, false)
@@ -542,7 +779,7 @@ func _begin_weird(plan: Dictionary) -> void:
 		"kraken":
 			weird_apply_t += 0.3
 			_toast("เตือนภัย: น้ำใต้ทะเลปั่นป่วน มีบางอย่างกำลังโผล่ขึ้นมาที่ชั้นใต้น้ำ%s" % where)
-			_play("error")
+			_play("alarm")
 			_flash(Color(0.1, 0.1, 0.5, 0.4), 0.6)
 			var base := _cell_center(i0)
 			var t := _fx_mesh(LP.tentacles(), mat_vc, par, base + Vector3(0, -0.9, 0))
@@ -550,7 +787,7 @@ func _begin_weird(plan: Dictionary) -> void:
 			_fx_add(t, "tent", 0.9, t.position, t.position, {})
 		"solar":
 			_toast("เตือนภัย: จุดดับบนดวงอาทิตย์ปะทุ! พายุสุริยะกำลังมาถึง")
-			_play("error")
+			_play("alarm")
 			_flash(Color(1.0, 0.5, 0.1, 0.4), 0.8)
 		"comet":
 			_toast("ผู้คนชี้ขึ้นฟ้า... มีดาวหางกำลังมา!")
@@ -578,7 +815,7 @@ func _apply_weird(plan: Dictionary) -> void:
 		"meteor":
 			col = Color(1.0, 0.5, 0.1, 0.5)
 			shake_t = 1.2
-			_play("bulldoze")
+			_play("quake")
 		"ufo":
 			col = Color(0.5, 1.0, 0.7, 0.35)
 			for e in fx_anims:
@@ -590,17 +827,17 @@ func _apply_weird(plan: Dictionary) -> void:
 			elif plan["sub"] == "abduct":
 				col = Color(0.9, 0.3, 0.9, 0.45)
 			_boom(par, base + Vector3(0, 1.0, 0), Color(0.6, 1.0, 0.8, 0.8), 2.4)
-			_play("place", 1.5)
+			_play("ufo", 1.15)
 		"solar":
 			col = Color(1.0, 0.45, 0.1, 0.5)
-			_play("error", 0.7)
+			_play("alarm", 0.82)
 		"kraken":
 			col = Color(0.1, 0.1, 0.4, 0.5)
 			shake_t = 1.5
 			for e in fx_anims:
 				if e["k"] == "tent":
 					e["leave"] = true
-			_play("bulldoze", 0.7)
+			_play("quake", 0.78)
 		"comet":
 			col = Color(0.7, 0.9, 1.0, 0.3)
 			var vc := _view_anchor()
@@ -609,7 +846,7 @@ func _apply_weird(plan: Dictionary) -> void:
 			var cn := _fx_mesh(LP.comet(), mat_glow, layer_roots[1], from_p, false)
 			cn.basis = Basis(Quaternion(Vector3.UP, -(to - from_p).normalized()))
 			_fx_add(cn, "move", 24.0, cn.position, to, {})
-			_play("place", 1.8)
+			_play("sparkle", 1.05)
 		"aurora":
 			col = Color(0.4, 1.0, 0.6, 0.3)
 			_fx_materials()
@@ -620,28 +857,28 @@ func _apply_weird(plan: Dictionary) -> void:
 			an.rotation.y = atan2(-rgt.z, rgt.x)
 			an.scale = Vector3(0.8, 0.8, 0.8)
 			_fx_add(an, "aurora", 90.0, an.position, an.position, {"mat": am})
-			_play("place", 1.7)
+			_play("sparkle", 0.92)
 		"whale":
 			col = Color(0.5, 0.8, 1.0, 0.3)
 			var z := randf_range(10.0, float(City.N) - 10.0)
 			var w := _fx_mesh(LP.whale(), mat_vc, layer_roots[3], Vector3(-6, Defs.LAYER_Y[3] + 1.4, z))
 			_fx_add(w, "move", 34.0, w.position, Vector3(City.N + 8.0, Defs.LAYER_Y[3] + 1.4, z + randf_range(-6.0, 6.0)), {"bob": true})
-			_play("place", 0.6)
+			_play("whale")
 		"discover":
 			col = Color(0.4, 0.9, 0.6, 0.35)
 			_boom(par, base + Vector3(0, 0.6, 0), Color(0.5, 1.0, 0.6, 0.85), 3.0)
-			_play("place", 1.3)
+			_play("sparkle", 0.96)
 		"forest":
 			col = Color(0.3, 0.9, 0.3, 0.35)
 			_boom(par, base + Vector3(0, 0.6, 0), Color(0.4, 1.0, 0.4, 0.7), 4.5)
-			_play("place", 1.2)
+			_play("plant", 0.95)
 		"rain":
 			col = Color(1.0, 0.9, 0.4, 0.3) if plan["sub"] == "gold" else Color(0.5, 0.7, 1.0, 0.3)
 			for k in 34:
 				var off := Vector3(randf_range(-4.0, 4.0), 0.3, randf_range(-4.0, 4.0))
 				var pk := _fx_mesh(LP.pickup(plan["sub"]), mat_vc, par, base + off + Vector3(0, 14, 0))
 				_fx_add(pk, "move", randf_range(0.9, 1.5), pk.position, base + off, {"delay": randf() * 1.2, "spin": randf_range(2.0, 6.0)})
-			_play("place", 1.6)
+			_play("sparkle", 1.1)
 	_flash(col, 1.0)
 	city.tick(false)
 	_refresh()
@@ -1033,7 +1270,9 @@ var tracker_hint: Label
 
 
 func _drain_quests() -> void:
+	var had_unlock := false
 	if not city.unlock_events.is_empty():
+		had_unlock = true
 		var ue: Array = city.unlock_events.duplicate()
 		city.unlock_events.clear()
 		city.quest_events.append_array(ue)
@@ -1045,7 +1284,7 @@ func _drain_quests() -> void:
 	var txt := "\n".join(evs.slice(0, 3))
 	if evs.size() > 3:
 		txt += "\nและอีก %d รายการ" % (evs.size() - 3)
-	_play("place", 1.6)
+	_play("unlock" if had_unlock else "quest")
 	_toast(txt)
 
 
@@ -2354,7 +2593,7 @@ func _sel_confirm() -> void:
 			_toast(werr)
 			return
 		_sel_clear()
-		_play("place", 1.35)
+		_play("place_wire")
 		_toast("ลากสายใต้ดิน %d ช่องแล้ว  ·  ไฟและสื่อสารไปตามสายนี้ (ท่อน้ำแยกต่างหาก)" % (wp.size() - 2))
 		city.tick(false)
 		_refresh()
@@ -2374,7 +2613,7 @@ func _sel_confirm() -> void:
 			first_err = err
 	_sel_clear()
 	_sync_fiber()
-	_play("place", 0.75 if Defs.is_road(t) else (1.35 if (t == Defs.PIPE or t == Defs.FIBER) else 1.0))
+	_play("place_road" if Defs.is_road(t) else ("place_pipe" if (t == Defs.PIPE or t == Defs.SEWER) else ("place_wire" if t == Defs.FIBER else "place")))
 	if first_err == "":
 		_toast("สร้าง %s %d ช่องแล้ว" % [Defs.INFO[t]["name"], built])
 	else:
@@ -2455,7 +2694,7 @@ func _upgrade_tap(ui: int) -> void:
 			nodes[j].queue_free()
 			nodes.erase(j)
 		_spawn(city.type[j], j)
-	_play("place", 1.4)
+	_play("upgrade")
 	city.tick()
 	_refresh()
 	if true:
@@ -2497,7 +2736,7 @@ func _apply(c: Vector2i) -> void:
 	elif cur_tool == Defs.PLANT:
 		var perr := city.plant_tree(c.x, c.y, L)
 		if perr == "":
-			_play("place", 1.6)
+			_play("plant")
 		else:
 			_play("error")
 			_toast(perr)
@@ -2508,8 +2747,14 @@ func _apply(c: Vector2i) -> void:
 				_spawn(cur_tool, i)
 			if cur_tool == Defs.LIFT and city.last_placed.size() < Defs.LAYERS - 1:
 				_toast("สร้างลิฟต์ได้ %d/%d ชั้น (บางชั้นมีของขวางอยู่)" % [city.last_placed.size(), Defs.LAYERS])
-			var pitch := 0.75 if Defs.is_road(cur_tool) else (1.35 if (cur_tool == Defs.POLE or cur_tool == Defs.PIPE) else 1.0)
-			_play("place", pitch)
+			if Defs.is_road(cur_tool):
+				_play("place_road")
+			elif cur_tool == Defs.PIPE or cur_tool == Defs.SEWER:
+				_play("place_pipe")
+			elif cur_tool == Defs.POLE or cur_tool == Defs.FIBER:
+				_play("place_wire")
+			else:
+				_play("place")
 		else:
 			_play("error")
 			_toast(err)
@@ -2596,7 +2841,7 @@ func _warn(plan: Dictionary, quick: bool) -> void:
 	if center:
 		where = " ที่%s (%d,%d)" % [Defs.LAYER_NAMES[plan["layer"]], plan["x"], plan["z"]]
 	_toast("เตือนภัย: %s กำลังจะเกิดใน %d วินาที%s" % [plan["name"], int(pending_t), where])
-	_play("error")
+	_play("alarm")
 	_flash(Color(1.0, 0.8, 0.1, 0.35), 0.6)
 
 
@@ -2613,7 +2858,9 @@ func _strike(plan: Dictionary) -> void:
 	_flash(col.get(r["kind"], Color(1, 0, 0, 0.5)), 1.0)
 	if r["kind"] == "quake":
 		shake_t = 2.0
-	_play("bulldoze")
+		_play("quake")
+	else:
+		_play("bulldoze")
 	city.tick(false)
 	_refresh()
 	_toast(r["msg"])
@@ -3518,6 +3765,7 @@ func _process(delta: float) -> void:
 		_update_cam()
 		day_t = fposmod(day_t + delta / DAY_LEN, 1.0)
 		_update_daynight()
+		_update_bgm(delta)
 		menu_confirm_t = maxf(0.0, menu_confirm_t - delta)
 		if menu_confirm_t <= 0.0 and menu_confirm != "":
 			menu_confirm = ""
@@ -3552,6 +3800,7 @@ func _process(delta: float) -> void:
 		_update_cam()
 	day_t = fposmod(day_t + delta / DAY_LEN, 1.0)
 	_update_daynight()
+	_update_bgm(delta)
 	ui_t += delta
 	if ui_t >= 0.5:
 		ui_t = 0.0
@@ -3563,9 +3812,58 @@ func _process(delta: float) -> void:
 
 
 # ---------------------------------------------------------------- UI
+func _apply_bus_vol(bus_name: String, v: float) -> void:
+	var idx := AudioServer.get_bus_index(bus_name)
+	if idx >= 0:
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.0001)))
+
+
+func _save_audio_cfg() -> void:
+	var cf := ConfigFile.new()
+	for bn in ["Master", Sfx.BUS_MUSIC, Sfx.BUS_SFX, Sfx.BUS_AMBIENCE]:
+		var idx := AudioServer.get_bus_index(bn)
+		cf.set_value("vol", bn, float(audio_vols.get(bn, 1.0)))
+		cf.set_value("mute", bn, idx >= 0 and AudioServer.is_bus_mute(idx))
+	cf.save(AUDIO_CFG)
+
+
+func _load_audio_cfg() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(AUDIO_CFG) != OK:
+		for bn in audio_vols:
+			_apply_bus_vol(bn, float(audio_vols[bn]))
+		return
+	for bn in ["Master", Sfx.BUS_MUSIC, Sfx.BUS_SFX, Sfx.BUS_AMBIENCE]:
+		var v := clampf(float(cf.get_value("vol", bn, float(audio_vols.get(bn, 1.0)))), 0.0, 1.5)
+		audio_vols[bn] = v
+		_apply_bus_vol(bn, v)
+		var idx := AudioServer.get_bus_index(bn)
+		if idx >= 0:
+			AudioServer.set_bus_mute(idx, bool(cf.get_value("mute", bn, false)))
+
+
+func _set_bus_vol(val: float, bus_name: String, val_lbl: Label) -> void:
+	var v := clampf(val, 0.0, 1.5)
+	audio_vols[bus_name] = v
+	_apply_bus_vol(bus_name, v)
+	val_lbl.text = "%d%%" % int(round(v * 100.0))
+	_save_audio_cfg()
+
+
 func _on_mute(on: bool, btn: Button) -> void:
 	AudioServer.set_bus_mute(0, on)
 	btn.text = "เสียง: ปิด" if on else "เสียง: เปิด"
+	_save_audio_cfg()
+
+
+func _toggle_bus(off: bool, bus_name: String, label: String, btn: Button) -> void:
+	var idx := AudioServer.get_bus_index(bus_name)
+	if idx >= 0:
+		AudioServer.set_bus_mute(idx, off)
+	btn.text = "%s: ปิด" % label if off else "%s: เปิด" % label
+	_save_audio_cfg()
+	if not off and bus_name == Sfx.BUS_SFX:
+		_play("click")
 
 
 # เลือกชั้นที่จะดู/สร้าง: ชั้นที่สูงกว่าถูกซ่อน (มองจากฟ้าจะเห็นพื้นดินอยู่ข้างล่าง)
@@ -3589,8 +3887,10 @@ const LAYER_BTN_NAMES := {4: "ดวงจันทร์", 5: "บรรยา�
 
 
 func _set_layer(k: int) -> void:
-	_play("click")
+	var rank := {3: 0, 0: 1, 1: 2, 2: 2, 5: 3, 4: 4}
+	var going_up: bool = int(rank.get(k, 2)) >= int(rank.get(layer, 2))
 	if not city.is_zone_unlocked(k):   # โซนยังล็อก: บอกเงื่อนไข และคงอยู่ชั้นเดิม
+		_play("error")
 		_toast("โซน%s ยังล็อกอยู่: ต้อง%s" % [Defs.ZONE_NAMES[k], Defs.zone_text(k)])
 		if layer_btns.has(layer):
 			(layer_btns[layer] as Button).button_pressed = true
@@ -3603,6 +3903,7 @@ func _set_layer(k: int) -> void:
 	last_cell = Vector2i(-1, -1)
 	_apply_layer_view()
 	_update_daynight()
+	_play("layer_up" if going_up else "layer_down")
 	_toast("ชั้น: " + Defs.LAYER_NAMES[k])
 
 
@@ -4028,10 +4329,12 @@ func _adjust_budget(key: String, delta: int, lo: int, hi: int) -> void:
 
 
 func _do_loan(take: bool) -> void:
-	_play("click")
 	var msg: String = city.borrow(float(Defs.LOAN_STEP)) if take else city.repay(float(Defs.LOAN_STEP))
 	if msg != "":
+		_play("error")
 		_toast(msg)
+	else:
+		_play("coin")
 	city.tick(false)
 	_refresh_budget()
 	_update_chips()
@@ -4341,7 +4644,7 @@ func _build_details() -> void:
 
 
 func _build_menu_page() -> void:
-	var mv := _make_modal(920.0, 700.0)
+	var mv := _make_modal(920.0, 860.0)
 	menu_page = mv[0]
 	var v: VBoxContainer = mv[1]
 	var title := Label.new()
@@ -4364,7 +4667,24 @@ func _build_menu_page() -> void:
 	add.call("กลับหน้าแรก", _open_menu, true)
 	var mute: Button = add.call("เสียง: เปิด", Callable(), false)
 	mute.toggle_mode = true
+	mute.button_pressed = AudioServer.is_bus_mute(0)
+	mute.text = "เสียง: ปิด" if mute.button_pressed else "เสียง: เปิด"
 	mute.toggled.connect(_on_mute.bind(mute))
+	var b_music: Button = add.call("เพลง: เปิด", Callable(), false)
+	b_music.toggle_mode = true
+	b_music.button_pressed = AudioServer.get_bus_index(Sfx.BUS_MUSIC) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_MUSIC))
+	b_music.text = "เพลง: ปิด" if b_music.button_pressed else "เพลง: เปิด"
+	b_music.toggled.connect(_toggle_bus.bind(Sfx.BUS_MUSIC, "เพลง", b_music))
+	var b_sfx: Button = add.call("เอฟเฟกต์: เปิด", Callable(), false)
+	b_sfx.toggle_mode = true
+	b_sfx.button_pressed = AudioServer.get_bus_index(Sfx.BUS_SFX) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_SFX))
+	b_sfx.text = "เอฟเฟกต์: ปิด" if b_sfx.button_pressed else "เอฟเฟกต์: เปิด"
+	b_sfx.toggled.connect(_toggle_bus.bind(Sfx.BUS_SFX, "เอฟเฟกต์", b_sfx))
+	var b_amb: Button = add.call("บรรยากาศ: เปิด", Callable(), false)
+	b_amb.toggle_mode = true
+	b_amb.button_pressed = AudioServer.get_bus_index(Sfx.BUS_AMBIENCE) >= 0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Sfx.BUS_AMBIENCE))
+	b_amb.text = "บรรยากาศ: ปิด" if b_amb.button_pressed else "บรรยากาศ: เปิด"
+	b_amb.toggled.connect(_toggle_bus.bind(Sfx.BUS_AMBIENCE, "บรรยากาศ", b_amb))
 	add.call("เควสต์ทั้งหมด", _open_quests, true)
 	curve_btn = add.call("โลกโค้ง: เปิด", Callable(), false)
 	curve_btn.toggle_mode = true
@@ -4397,6 +4717,43 @@ func _build_menu_page() -> void:
 			weird_plan = {}
 		_play("click"))
 	add.call("สุ่มเรื่องแปลก", _force_weird, true)
+	var vol_title := Label.new()
+	vol_title.text = "ระดับเสียง"
+	vol_title.add_theme_font_size_override("font_size", 24)
+	vol_title.add_theme_color_override("font_color", Color("#ffd98a"))
+	v.add_child(vol_title)
+	var vgrid := GridContainer.new()
+	vgrid.columns = 2
+	vgrid.add_theme_constant_override("h_separation", 24)
+	vgrid.add_theme_constant_override("v_separation", 8)
+	v.add_child(vgrid)
+	for row in [["Master", "เสียงรวม"], [Sfx.BUS_MUSIC, "เพลง"], [Sfx.BUS_SFX, "เอฟเฟกต์"], [Sfx.BUS_AMBIENCE, "บรรยากาศ"]]:
+		var bn: String = row[0]
+		var lbl_txt: String = row[1]
+		var box := VBoxContainer.new()
+		box.custom_minimum_size = Vector2(420, 56)
+		var hdr := HBoxContainer.new()
+		var nm := Label.new()
+		nm.text = lbl_txt
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.add_theme_font_size_override("font_size", 22)
+		var pct := Label.new()
+		var cur_v := float(audio_vols.get(bn, 1.0))
+		pct.text = "%d%%" % int(round(cur_v * 100.0))
+		pct.add_theme_font_size_override("font_size", 22)
+		pct.add_theme_color_override("font_color", Color("#cfe6f7"))
+		hdr.add_child(nm)
+		hdr.add_child(pct)
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 1.5
+		sl.step = 0.05
+		sl.value = cur_v
+		sl.custom_minimum_size = Vector2(420, 32)
+		sl.value_changed.connect(_set_bus_vol.bind(bn, pct))
+		box.add_child(hdr)
+		box.add_child(sl)
+		vgrid.add_child(box)
 	var close := _big_button("ปิด", Vector2(880, 62), 28)
 	close.pressed.connect(_hide_modal.bind(menu_page))
 	v.add_child(close)
