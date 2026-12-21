@@ -11,7 +11,7 @@ const CELLS := NN * LAYERS
 
 var type := PackedInt32Array()
 var level := PackedByteArray()   # ระดับอัปเกรดต่อช่อง (1-3)
-var fiber := PackedByteArray()   # สาย Fiber ต่อช่อง (ชั้นข้อมูลแยกจากอาคาร): 0 ไม่มี 1 เสาลอย 2 ฝังใต้ดิน
+var fiber := PackedByteArray()   # โมดูลสื่อสารบนตู้ (ระบบเก่าเรียกสาย Fiber; ชั้นข้อมูลแยกจากอาคาร): 0 ไม่มี 1 มี
 var pipe := PackedByteArray()    # ท่อน้ำใต้ผิว (ชั้นข้อมูลแยกจากอาคาร) 0/1
 var sewer := PackedByteArray()   # ท่อน้ำเสียใต้ผิว 0/1 (ทับท่อน้ำ/สายได้ ทับรางไม่ได้)
 var rail := PackedByteArray()    # รางใต้ผิว 0 ไม่มี 1 รางรถไฟฟ้า 2 รางแม่เหล็ก
@@ -122,7 +122,7 @@ func to_dict() -> Dictionary:
 
 
 # แปลงลำดับช่องของเซฟ (แผนที่ขนาด n_old, จำนวนชั้น layers_in) เป็นลำดับช่องของแผนที่ปัจจุบัน
-# ระบบสื่อสาร: เสาสัญญาณ/สถานีรับส่ง/ดาวเทียม ต้องต่อถึงบริษัทโทรศัพท์ (ผ่านสาย Fiber หรืออยู่ติดกัน)
+# ระบบสื่อสาร: เสาสัญญาณ/สถานีรับส่ง/ดาวเทียม ต้องต่อถึงบริษัทโทรศัพท์ (ผ่านสายสื่อสารใต้ดินระหว่างตู้ หรืออยู่ติดกัน)
 # ดาวเทียมไม่ต้องต่อสาย ครอบคลุมทุกชั้นในรัศมี คืน {signal 0..1, subs, rev, towers, online}
 func _comm_calc(homes: Array, pop_now: float) -> Dictionary:
 	var res := {"signal": 0.0, "subs": 0.0, "rev": 0.0, "towers": 0, "online": 0}
@@ -132,7 +132,7 @@ func _comm_calc(homes: Array, pop_now: float) -> Dictionary:
 			nodes_b.append(i)
 	if nodes_b.is_empty():
 		return res
-	# union-find: เสา Fiber ที่ห่างกันไม่เกิน 3 ช่อง ต่อกัน / อาคารติดเสา Fiber (รวมทแยง) หรือติดกันเองต่อกัน
+	# union-find: ตู้ที่ติดโมดูลสื่อสารต่อกันด้วยสายสื่อสารใต้ดิน / อาคารติดตู้ (รวมทแยง) หรือติดกันเองต่อกัน
 	var par := {}
 	var fcells := []
 	for i in CELLS:
@@ -1101,7 +1101,7 @@ func _cond_at(j: int, conductor: int) -> bool:
 	return type[j] == conductor or (conductor == Defs.PIPE and pipe[j] == 1) or (conductor == Defs.SEWER and sewer[j] == 1)
 
 
-# ---- เครือข่ายสื่อสาร: สาย Fiber (ชั้นข้อมูลแยก วางทับเสาไฟได้) ----
+# ---- เครือข่ายสื่อสาร: โมดูลสื่อสารบนตู้ + สายสื่อสารใต้ดิน ----
 func fiber_error(i: int) -> String:
 	var k := lk(i)
 	if not Defs.LAYER_ALLOWED[k].has(Defs.FIBER):

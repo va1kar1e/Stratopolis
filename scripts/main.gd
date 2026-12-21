@@ -210,7 +210,7 @@ func _update_daynight() -> void:
 		sun.rotation_degrees = Vector3(-38.0, -50.0, 0.0)
 		under = true
 	window_on.emission_energy_multiplier = (1.0 if under else night) * 2.5
-	crickets.volume_db = linear_to_db(maxf(0.0 if under else night * 0.5, 0.0001))
+	crickets.volume_db = linear_to_db(maxf(0.0 if under else night * 0.18, 0.0001))
 	var pop: float = city.stats.get("pop", 0)
 	hum.volume_db = lerpf(-42.0, -26.0, clampf(pop / 80.0, 0.0, 1.0))
 
@@ -2826,7 +2826,7 @@ func _clear_fiber_nodes() -> void:
 	fiber_seen = -1
 
 
-# ตัวแปรภาพของเสา Fiber: bit1 ติดเสาไฟที่ยังไม่ฝัง, bit2 ฮับ (ติดอาคารสื่อสาร), bit4 มีเสาไฟฝังช่องเดียวกัน
+# ตัวแปรภาพของโมดูลสื่อสาร (ระบบเก่าเรียกเสา Fiber): bit1 ติดเสาไฟที่ยังไม่ฝัง, bit2 ฮับ (ติดอาคารสื่อสาร), bit4 มีเสาไฟฝังช่องเดียวกัน
 func _fiber_variant(i: int) -> int:
 	var v := 0
 	if city.type[i] == Defs.POLE:

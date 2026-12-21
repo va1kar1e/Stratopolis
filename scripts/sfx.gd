@@ -70,16 +70,16 @@ static func hum(dur: float = 3.0) -> AudioStreamWAV:
 	return _make(s, true)
 
 
-# จิ้งหรีดตอนกลางคืน: เสียงสั้นๆ 3 จังหวะ ทุก 0.5 วินาที ความยาวลูป 2 วินาที
+# จิ้งหรีดตอนกลางคืน (เบาและนุ่ม): ชุดเสียงสั้นๆ 3 จังหวะ ห่างกันนาน ความยาวลูป 4 วินาที โทนต่ำลงและมีเอนเวโลปนุ่ม ไม่แหลม
 static func crickets() -> AudioStreamWAV:
-	var n := RATE * 2
+	var n := RATE * 4
 	var s := PackedFloat32Array()
 	s.resize(n)
 	for i in n:
 		var t := float(i) / RATE
-		var u := fposmod(t, 0.5)
-		if u < 0.15:
-			var pulse := fposmod(u, 0.05)
-			if pulse < 0.03:
-				s[i] = sin(TAU * 4300.0 * t) * sin(PI * pulse / 0.03) * 0.35
+		if t < 0.9:
+			var pulse := fposmod(t, 0.3)
+			if pulse < 0.12:
+				var env := pow(sin(PI * pulse / 0.12), 2.0)
+				s[i] = (sin(TAU * 3100.0 * t) + 0.3 * sin(TAU * 6200.0 * t)) * env * 0.10
 	return _make(s, true)
