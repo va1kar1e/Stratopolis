@@ -22,8 +22,8 @@
 - ชั้น: 0 ใต้ดิน, 1 พื้นดิน, 2 พื้นน้ำ, 3 ใต้น้ำ, 4 ดวงจันทร์ (โดมกลาง), 5 ชั้นบรรยากาศ
 - ท่อน้ำ/ท่อน้ำเสีย/ราง เป็นชั้นข้อมูลใต้ผิว (`pipe`/`sewer`/`rail` ใน city.gd) ไม่ใช่อาคาร · สายใต้ดินอยู่ใน `city.wires` · โมดูลสื่อสาร = `fiber[]` บนตู้
 
-## Progress (อัปเดตล่าสุด 21 ธ.ค. 2026 — ช่วงค่ำ)
-ทำแล้ว (commit `d1aba1c` และงาน UI/Foldable ที่ยังไม่ได้ commit):
+## Progress (อัปเดตล่าสุด 21 ธ.ค. 2026 — ดึก)
+ทำแล้ว (commit `54d7acd` บน `main` — รอ `git push` บนเครื่อง Mac):
 - ระบบเสียง (`9cd5bf8`), แก้แครชเสียงจิ้งหรีดลูป 2 วินาที (`8cefdc6`), ไอคอนโปรเจกต์ `icon.svg` (`2f0340a`)
 - อาคารราชการ/ทหาร (ID < 100), ปุ่มเซฟทดสอบ (Slot 5 เท่านั้น), ปุ่มควบคุมเวลา, ระบบภาษา EN/TH (`d1aba1c`)
 - **รองรับจอพับ/แนวตั้ง (Z Fold 8 Ultra):** เปลี่ยน `window/handheld/orientation=6` (`SENSOR`) ใน `project.godot` · เพิ่ม `_relayout_ui()` รองรับโหมด `narrow` (`ui_h > ui_w or ui_w < 1080`) · ปรับ `_apply_safe_area()` รองรับ Android/iOS และกำหนดขอบบนขั้นต่ำ `44.0`
@@ -36,10 +36,19 @@
 - **หน้าต่างสถานะสิ่งปลูกสร้าง (`bstat_root`):** คลิกอาคารใดๆ เปิด modal ดูค่าสถานะพร้อมปุ่มอัปเกรดข้างใน (ถอดปุ่ม Upgrade/Bulldoze เดี่ยวๆ ออกจากแถบล่าง) · แก้ parse error ที่เกิดจาก `elif` ตกค้างใน `_describe(c)` แล้ว
 - **ปรับขนาดฟอนต์และกรอบสำหรับจอพับ/แนวตั้ง:**
   - ขยายฟอนต์ HUD ทั้งหมดในโหมด `narrow` และเพิ่ม `_scale_fonts_in()` / `_apply_modal_fonts()` (คูณ `1.24`, ขั้นต่ำ `17px`) ให้หน้า Quest, City Details, Budget, Diplomacy, เมนู, และ Building Stat
-  - ขยายกรอบปุ่มสิ่งปลูกสร้างและปุ่มก่อสร้างจาก `142×124` เป็น `142×138` (จอกว้าง) / `150×154` (จอแคบ) และเลื่อน `cat_drawer.offset_bottom` ตามอัตโนมัติไม่ให้ราคาเลยขอบล่าง
+  - ขยายกรอบปุ่มสิ่งปลูกสร้างและปุ่มก่อสร้างจาก `142×124` เป็น `142×138` (จอกว้าง) / `150×154` (จอแคบ)
 - **เมนูหน้าแรกและตั้งค่า:**
   - เอาชื่อเกมภาษาไทย (`sub`) ออกจากเมนูหน้าแรก (`Six-Layer City Builder` เฉพาะตอนภาษาอังกฤษ)
   - เปลี่ยนปุ่มสลับภาษาทั้งในเมนูหน้าแรก (`lang_btn_menu`) และหน้าตั้งค่า (`lang_btn_page`) เป็น `OptionButton` แบบรายการเลือก (`English` / `ไทย`) ซิงก์กับ `Lang.set_lang(...)` และ `_apply_lang()`
+
+แก้ไขเพิ่มเติมหลัง commit `54d7acd` (ยังไม่ commit):
+- **แก้แล็กและเลื่อนไม่ได้ในหน้า Quest / City Stat / Building Stat (`scripts/main.gd`, `scripts/ui_helpers.gd`):**
+  - แชร์ `StyleBoxFlat` ใน `_fill_quests()` (6 ชิ้น) แทนการสร้างใหม่ ~1,500 ชิ้นต่อรอบ
+  - เพิ่ม guard ใน `_scale_fonts_in()` (`cur_fs != target_fs`), แคช `_last_modal_font_scale` ให้ `_apply_modal_fonts()` อัปเดตเฉพาะ modal ที่แสดงอยู่ และลดการวนปรับฟอนต์ซ้ำใน `_open_quests()` / `_refresh_bldg_stat()`
+  - ปลดล็อก `custom_minimum_size` ของ `ScrollContainer` / `inner` / `diplo_list` / ปุ่มปิดจากค่าคงที่ (`920`/`905`/`880`/`860`/`175`) เป็น `0` พร้อม `SIZE_EXPAND_FILL`
+  - เพิ่ม `_set_scroll_passthrough()` ตั้ง `MOUSE_FILTER_IGNORE` ให้ `Label`/`ProgressBar`/`ColorRect`/`TextureRect` และ `MOUSE_FILTER_PASS` ให้ `PanelContainer`/container ทั่วไป เพื่อไม่ให้การ์ดกลืน event ล้อเมาส์/นิ้วลาก (เรียกใช้ใน `detail_root`, `quest_list`, `bstat_root`) พร้อมตั้ง `vertical_scroll_mode = SCROLL_MODE_AUTO` และ `follow_focus = false`
+  - ป้องกัน `UIH.set_bar_color()` แก้ `StyleBoxFlat.bg_color` ซ้ำทุก 0.5 วินาทีเมื่อสีเท่าเดิม
+- **แก้ปุ่มด้านล่างทั้งหมดตกขอบ (`scripts/main.gd`):** เพิ่มตัวแปร `tool_bar`, ยก `offset_bottom` เป็น `-16.0` และผูก `tool_bar.offset_top` / `cat_drawer.offset_bottom` กับความสูงปุ่มอัตโนมัติใน `_relayout_ui()` (`138px` แนวนอน / `154px` แนวตั้ง)
 
 ทำแล้วก่อนหน้าและตรวจบน Samsung SM-F976B (debug build) กับ headless:
 - โหมดใต้ผิว: ตารางขาวโปร่งใส เห็นสถานี ราง สายไฟ สายสื่อสาร ท่อน้ำ ท่อน้ำเสีย (แยกเลนสี) · ราง/ท่อ/ขบวนรถไฟใต้ผิวซ่อนนอกโหมดนี้
@@ -49,10 +58,10 @@
 - แถบยืนยันตัดบรรทัดไม่หลุดจอ · ตั้งค่าเครื่อง Mac ครบ (ดูหัวข้อล่าง)
 
 ## สิ่งที่เหลือ (TODO)
-ต้องทดสอบรอบล่าสุด (งานที่ยังไม่ได้ commit):
-- รัน `godot` บน Mac เพื่อเช็กการแก้ไขล่าสุด: `OptionButton` เปลี่ยนภาษา (เมนูหน้าแรก + หน้าตั้งค่า), ขนาดกรอบปุ่มสิ่งปลูกสร้าง/ราคา, ขนาดฟอนต์ modal และ HUD โหมดแนวตั้ง
+ต้องทดสอบและจัดการ git รอบล่าสุด:
+- รัน `godot` บน Mac เช็ก: ตำแหน่งแถบปุ่มด้านล่าง (ไม่ตกขอบ), การเลื่อนหน้า Quest / City Stat / Building Stat (ถ้าใช้คลิกซ้ายลากบน Mac อาจต้องพิจารณาเปิด `emulate_touch_from_mouse` หรือ custom drag-scroll), `OptionButton` เปลี่ยนภาษา, กรอบราคาสิ่งปลูกสร้าง
 - ส่งออก APK ทดสอบบน Samsung Z Fold 8 Ultra (จอกางแนวตั้งและแนวนอน) เพื่อยืนยัน safe area, การหมุนจออัตโนมัติ, ขนาดตัวอักษร และตำแหน่งแถบเวลาขวาบน
-- ตรวจและ commit ไฟล์ที่แก้ไขค้างอยู่ (`project.godot`, `scripts/city.gd`, `scripts/defs.gd`, `scripts/lowpoly.gd`, `scripts/main.gd`, `scripts/regions.gd`, `scripts/ui_helpers.gd`)
+- Commit การแก้ไขรอบแก้แล็ก/เลื่อนไม่ได้/แถบล่าง (`scripts/main.gd`, `scripts/ui_helpers.gd`, `HANDOFF.md`, `README.md`) แล้วรัน `git push origin main` จาก Terminal บน Mac (sandbox เข้าถึง `~/.ssh` ไม่ได้)
 
 ต้องเล่นบนเครื่องจริง:
 - ลากสายด้วยนิ้วจริง (สายไฟ สายสื่อสาร ท่อน้ำเสีย สายจากโรงไฟฟ้า/โรงสื่อสาร) และเช็กข้อความแจ้งผิดพลาด

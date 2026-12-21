@@ -18,6 +18,8 @@ static func set_bar_color(bar: ProgressBar, col: Color) -> void:
 	if bar.has_theme_stylebox_override("fill"):
 		var existing := bar.get_theme_stylebox("fill") as StyleBoxFlat
 		if existing != null:
+			if existing.bg_color.is_equal_approx(col):
+				return
 			existing.bg_color = col
 			return
 	var fill := StyleBoxFlat.new()

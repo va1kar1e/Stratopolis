@@ -1431,8 +1431,12 @@ func _relayout_ui() -> void:
 		cat_toggle_btn.custom_minimum_size = Vector2(tool_bw, tool_bh)
 		if cat_toggle_btn.has_meta("nl"):
 			(cat_toggle_btn.get_meta("nl") as Label).add_theme_font_size_override("font_size", 21 if narrow else 18)
+	var bar_bottom := -16.0
+	if tool_bar != null:
+		tool_bar.offset_bottom = bar_bottom
+		tool_bar.offset_top = bar_bottom - tool_bh
 	if cat_drawer != null:
-		cat_drawer.offset_bottom = -(tool_bh + 18.0)
+		cat_drawer.offset_bottom = bar_bottom - tool_bh - 12.0
 	for t in tool_btns:
 		var b := tool_btns[t] as Button
 		if not is_instance_valid(b):
@@ -1470,6 +1474,7 @@ func _relayout_ui() -> void:
 
 
 var modal_font_scale := 1.0
+var _last_modal_font_scale := -1.0
 
 
 func _scale_fonts_in(n: Node, f: float) -> void:
@@ -1478,18 +1483,23 @@ func _scale_fonts_in(n: Node, f: float) -> void:
 	if n is Control:
 		var c := n as Control
 		if c.has_theme_font_size_override("font_size"):
-			var base_fs: int = int(c.get_meta("_orig_fs", c.get_theme_font_size("font_size")))
+			var cur_fs: int = c.get_theme_font_size("font_size")
+			var base_fs: int = int(c.get_meta("_orig_fs", cur_fs))
 			if not c.has_meta("_orig_fs"):
 				c.set_meta("_orig_fs", base_fs)
 			var target_fs := base_fs if f <= 1.01 else maxi(17, int(round(float(base_fs) * f)))
-			c.add_theme_font_size_override("font_size", target_fs)
+			if cur_fs != target_fs:
+				c.add_theme_font_size_override("font_size", target_fs)
 	for ch in n.get_children():
 		_scale_fonts_in(ch, f)
 
 
 func _apply_modal_fonts() -> void:
+	if absf(_last_modal_font_scale - modal_font_scale) < 0.001:
+		return
+	_last_modal_font_scale = modal_font_scale
 	for r in [quest_root, detail_root, budget_root, diplo_root, menu_page, bstat_root, menu_root]:
-		if r != null and is_instance_valid(r):
+		if r != null and is_instance_valid(r) and (r as Control).visible:
 			_scale_fonts_in(r, modal_font_scale)
 
 
@@ -1566,6 +1576,7 @@ func _quest_progress_text(q: Dictionary) -> String:
 var tracker_hint_btn: Button
 var tracker_hint_open := false
 var cat_drawer: PanelContainer
+var tool_bar: HBoxContainer
 var cat_toggle_btn: Button
 var bar_spacer: Control
 var layer_drawer: PanelContainer
@@ -1685,7 +1696,8 @@ func _build_quest_panel() -> void:
 
 	# Scrollable quest cards
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(920, 400)
+	sc.custom_minimum_size = Vector2(0, 0)
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
@@ -1700,7 +1712,8 @@ func _build_quest_panel() -> void:
 	quest_list.add_theme_constant_override("separation", 8)
 	sc_pad.add_child(quest_list)
 
-	var close := _big_button("ปิด", Vector2(920, 50), 22)
+	var close := _big_button("ปิด", Vector2(0, 50), 22)
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UIH.style_btn(close, Color("#ffd98a"), 8, 14, 8)
 	close.pressed.connect(_close_quests)
 	v.add_child(close)
@@ -1728,6 +1741,12 @@ func _fill_quests() -> void:
 	if quest_prog_bar != null:
 		quest_prog_bar.value = clampf(pct, 0.0, 100.0)
 		UIH.set_bar_color(quest_prog_bar, Color("#6de39b") if pct >= 100.0 else Color("#ffd98a"))
+	var sb_done := UIH.hud_box(Color(0.10, 0.17, 0.15, 0.90), Color(0.43, 0.89, 0.61, 0.45), 1, 10, 14, 10, 4)
+	var sb_guide := UIH.hud_box(Color(0.14, 0.18, 0.25, 0.95), Color(1.0, 0.85, 0.54, 0.55), 1, 10, 14, 10, 4)
+	var sb_open := UIH.hud_box(Color(0.13, 0.17, 0.23, 0.94), Color(0.28, 0.36, 0.47, 0.65), 1, 10, 14, 10)
+	var rsb_sb := UIH.hud_box(Color(0.08, 0.11, 0.16, 0.90), Color(0.498, 0.580, 0.678, 0.45), 1, 6, 10, 3)
+	var rsb_done := UIH.hud_box(Color(0.08, 0.11, 0.16, 0.90), Color(0.427, 0.890, 0.608, 0.45), 1, 6, 10, 3)
+	var rsb_open := UIH.hud_box(Color(0.08, 0.11, 0.16, 0.90), Color(1.0, 0.851, 0.541, 0.45), 1, 6, 10, 3)
 	var shown := 0
 	for cat in [Defs.CAT_GUIDE, 0, 1, 2, 3, 4, 5, 6]:   # บทสอนขึ้นก่อน
 		if quest_filter >= 0 and quest_filter != cat:
@@ -1783,12 +1802,8 @@ func _fill_quests() -> void:
 			var is_guide: bool = bool(q.get("guide", false))
 			var card := PanelContainer.new()
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			if done:
-				card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.10, 0.17, 0.15, 0.90), Color(0.43, 0.89, 0.61, 0.45), 1, 10, 14, 10, 4))
-			elif is_guide:
-				card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.14, 0.18, 0.25, 0.95), Color(1.0, 0.85, 0.54, 0.55), 1, 10, 14, 10, 4))
-			else:
-				card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.13, 0.17, 0.23, 0.94), Color(0.28, 0.36, 0.47, 0.65), 1, 10, 14, 10))
+			card.mouse_filter = Control.MOUSE_FILTER_PASS
+			card.add_theme_stylebox_override("panel", sb_done if done else (sb_guide if is_guide else sb_open))
 			quest_list.add_child(card)
 
 			var cvb := VBoxContainer.new()
@@ -1808,8 +1823,9 @@ func _fill_quests() -> void:
 			top_row.add_child(nm)
 
 			var reward_pill := PanelContainer.new()
+			reward_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			var r_col := Color("#7f94ad") if city.sandbox else (Color("#6de39b") if done else Color("#ffd98a"))
-			reward_pill.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.08, 0.11, 0.16, 0.90), Color(r_col.r, r_col.g, r_col.b, 0.45), 1, 6, 10, 3))
+			reward_pill.add_theme_stylebox_override("panel", rsb_sb if city.sandbox else (rsb_done if done else rsb_open))
 			top_row.add_child(reward_pill)
 			var r_lbl := Label.new()
 			r_lbl.text = "ไม่มีรางวัล" if city.sandbox else ("$" + UIH.fmt_num(int(q["r"])))
@@ -1866,14 +1882,15 @@ func _fill_quests() -> void:
 		e.add_theme_color_override("font_color", Color("#9ab0c7"))
 		empty_card.add_child(e)
 	_scale_fonts_in(quest_list, modal_font_scale)
+	_set_scroll_passthrough(quest_list)
 
 
 func _open_quests() -> void:
 	_play("click")
 	if quest_root == null:
 		_build_quest_panel()
+		_scale_fonts_in(quest_root, modal_font_scale)
 	_fill_quests()
-	_scale_fonts_in(quest_root, modal_font_scale)
 	quest_open = true
 	touches.clear()
 	pinching = false
@@ -5075,6 +5092,19 @@ func _make_modal(w: float, h: float) -> Array:
 	return [root, v]
 
 
+func _set_scroll_passthrough(n: Node) -> void:
+	if n == null or not is_instance_valid(n):
+		return
+	if n is BaseButton or n is Slider or n is LineEdit or n is ScrollBar:
+		return
+	if n is Label or n is ProgressBar or n is ColorRect or n is TextureRect:
+		(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	elif n is Control:
+		(n as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	for ch in n.get_children():
+		_set_scroll_passthrough(ch)
+
+
 func _show_modal(root: Control) -> void:
 	_play("click")
 	_scale_fonts_in(root, modal_font_scale)
@@ -5572,13 +5602,16 @@ func _build_details() -> void:
 
 	# Scrollable dashboard body
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(920, 488)
+	sc.custom_minimum_size = Vector2(0, 0)
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.follow_focus = false
 	v.add_child(sc)
 	var inner := VBoxContainer.new()
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inner.custom_minimum_size = Vector2(905, 0)
+	inner.custom_minimum_size = Vector2(0, 0)
 	inner.add_theme_constant_override("separation", 12)
 	sc.add_child(inner)
 
@@ -5779,8 +5812,11 @@ func _build_details() -> void:
 				cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			dem_grid.add_child(cl)
 
+	_set_scroll_passthrough(inner)
+
 	# Bottom close button
-	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(920, 50), 22)
+	var close := _big_button(Lang.t("Close", "ปิด"), Vector2(0, 50), 22)
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close.pressed.connect(_hide_modal.bind(detail_root))
 	v.add_child(close)
 
@@ -6048,11 +6084,15 @@ func _build_bldg_stat() -> void:
 
 	# Stats card
 	var sc := ScrollContainer.new()
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.custom_minimum_size = Vector2(0, 175)
+	sc.custom_minimum_size = Vector2(0, 0)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.follow_focus = false
 	v.add_child(sc)
 	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.12, 0.16, 0.22, 0.94), Color(0.28, 0.36, 0.47, 0.65), 1, 10, 14, 10))
 	sc.add_child(card)
@@ -6278,7 +6318,9 @@ func _refresh_bldg_stat() -> void:
 			up_btn.text = Lang.t("Max / Unavailable", "อัปเกรดไม่ได้")
 	else:
 		up_box.visible = false
-	_scale_fonts_in(bstat_root, modal_font_scale)
+	_scale_fonts_in(rows, modal_font_scale)
+	_set_scroll_passthrough(rows)
+	_set_scroll_passthrough(badges)
 
 
 func _build_ui() -> void:
@@ -6342,7 +6384,7 @@ func _build_ui() -> void:
 	cat_drawer.grow_horizontal = Control.GROW_DIRECTION_END
 	cat_drawer.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	cat_drawer.offset_left = 6.0
-	cat_drawer.offset_bottom = -156.0
+	cat_drawer.offset_bottom = -166.0
 	var cat_vb := VBoxContainer.new()
 	cat_vb.add_theme_constant_override("separation", 6)
 	cat_drawer.add_child(cat_vb)
@@ -6569,12 +6611,13 @@ func _build_ui() -> void:
 
 	# แถบเครื่องมือด้านล่าง: [เลื่อนดู] [ปุ่มภาพโมเดลตามหมวด (เลื่อนได้)] [อัปเกรด] [รื้อ]
 	var bar := HBoxContainer.new()
+	tool_bar = bar
 	bar.add_theme_constant_override("separation", 8)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_root.add_child(bar)
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bar.offset_top = -136.0
-	bar.offset_bottom = -6.0
+	bar.offset_top = -154.0
+	bar.offset_bottom = -16.0
 	bar.offset_left = 6.0
 	bar.offset_right = -6.0
 	var group := ButtonGroup.new()
@@ -6705,11 +6748,14 @@ func _build_diplo() -> void:
 	diplo_sum.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(diplo_sum)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(880, 480)
+	sc.custom_minimum_size = Vector2(0, 0)
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	diplo_list = VBoxContainer.new()
-	diplo_list.custom_minimum_size = Vector2(860, 0)
+	diplo_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	diplo_list.custom_minimum_size = Vector2(0, 0)
 	diplo_list.add_theme_constant_override("separation", 10)
 	sc.add_child(diplo_list)
 	var btns := HBoxContainer.new()
