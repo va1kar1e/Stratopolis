@@ -7,7 +7,7 @@ extends RefCounted
 ## desert  = ทะเลทรายมีโอเอซิสเป็นศูนย์กลาง + ขอบทะเลนิดเดียว
 ## arctic  = ขั้วโลกเหนือติดทะเล
 
-const ORDER := ["coastal", "island", "highland", "desert", "arctic"]
+const ORDER := ["coastal", "island", "highland", "desert", "arctic", "apocalypse"]
 
 const DATA := {
 	"coastal": {
@@ -119,6 +119,28 @@ const DATA := {
 		"ground_tint": "#d7e8f5",
 		"mods_en": "6 Layers · Solar -55% · Wind +35% · Rich Oil/Ore",
 		"mods_th": "6 โซน · โซลาร์ -55% · ลม +35% · แร่/น้ำมันสูง",
+	},
+	"apocalypse": {
+		"id": "apocalypse",
+		"name_en": "Zombie Earth (Top-Down)",
+		"name_th": "โลกล่มสลาย (บนลงล่าง)",
+		"desc_en": "Only the Moon survived! Start on the Moon, descend layer by layer, reclaim ruined cities & push back zombies.",
+		"desc_th": "ดวงจันทร์รอดแห่งเดียว! เริ่มจากดวงจันทร์ แล้วลงมากู้เมืองร้างทีละชั้น สร้างฐานขยายเขตปลอดภัยสู้ซอมบี้",
+		"diff": 5,
+		"diff_en": "Survival",
+		"diff_th": "เอาตัวรอด",
+		"has_sea": true,
+		"lat": -22.0,
+		"lon": -58.0,
+		"color": "#da3832",
+		"start_money": 18000.0,
+		"solar_mult": 0.90,
+		"wind_mult": 1.10,
+		"fish_mult": 0.85,
+		"tour_mult": 0.80,
+		"ground_tint": "#6e7b58",
+		"mods_en": "Top-Down (Moon → Earth) · Pre-built Ruins · Safe-Zone Expansion",
+		"mods_th": "เล่นบนลงล่าง (จันทร์ → โลก) · เมืองร้างพร้อมซาก · ขยายเขตปลอดภัย",
 	},
 }
 

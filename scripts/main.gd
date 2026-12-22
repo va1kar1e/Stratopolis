@@ -39,6 +39,8 @@ var penguin_list: Array = []
 var penguin_mmi: MultiMeshInstance3D
 var bear_list: Array = []
 var bear_mmi: MultiMeshInstance3D
+var zombie_list: Array = []
+var zombie_mmi: MultiMeshInstance3D
 var cat_btns := {}
 var env: Environment
 var sun: DirectionalLight3D
@@ -757,7 +759,11 @@ func _new_game(sb: bool = false) -> void:
 		city.money = Defs.SANDBOX_MONEY
 	else:
 		city.money = float(Regions.get_cfg(selected_region).get("start_money", 5000.0))
-	if not Regions.has_sea(city.region) and (layer == 2 or layer == 3):
+	if city.region == "apocalypse":
+		_setup_apocalypse_world(sb)
+		layer = 4
+		_apply_layer_view()
+	elif not Regions.has_sea(city.region) and (layer == 2 or layer == 3):
 		layer = 1
 		_apply_layer_view()
 	disasters_on = not sb
@@ -774,6 +780,10 @@ func _new_game(sb: bool = false) -> void:
 			(mr as Control).visible = false
 	city.tick()
 	_rebuild_world()
+	if city.region == "apocalypse":
+		_spawn_placed()
+		focus = Vector3(City.N * 0.5, Defs.LAYER_Y[4], City.N * 0.5)
+		_update_cam()
 	_refresh()
 	_toast("Sandbox: เงินไม่จำกัด ไม่มีภัยพิบัติ (เปิดเองได้ที่ปุ่มมุมบน)  ·  ทำตามบทสอนมุมขวาบนได้" if sb else "เริ่มเมืองใหม่ เงินเริ่มต้น $%d  ·  ทำตามบทสอนที่กล่องมุมขวาบน (แตะเพื่อดูทั้งหมด)" % int(city.money))
 
@@ -1156,6 +1166,11 @@ func _capsule_mesh(mask: int, layer: int = 4) -> ArrayMesh:
 
 # ---------------------------------------------------------------- ยานอวกาศหลายรูปแบบ (บินระหว่างท่า/ฐาน ข้ามชั้นได้)
 var shuttles := []
+var _sh_ports := []
+var _sh_mil := []
+var _sh_defs := []
+var _sh_helis := []
+var _sh_airfields := []
 const PRIV_COLS := [Color("#38bdf8"), Color("#a78bfa"), Color("#f472b6"), Color("#34d399")]
 
 
@@ -1192,6 +1207,11 @@ func _sync_shuttles() -> void:
 	var ind_hubs := _active_of([Defs.LAUNCHPAD, Defs.ASTEROIDMINE, Defs.EXPORT])
 	var helis := _active_of([Defs.HELIPAD])
 	var airfields := _active_of([Defs.AIRFIELD, Defs.AIRPORT])
+	_sh_ports = ports
+	_sh_mil = mil
+	_sh_defs = defs
+	_sh_helis = helis
+	_sh_airfields = airfields
 	var plan: Array[String] = []
 	if ports.size() >= 2:
 		for _i in mini(3, ports.size()):
@@ -1294,13 +1314,13 @@ func _craft_pos(s: Dictionary, t_val: float, pa: Vector3, pb: Vector3) -> Vector
 
 
 func _update_shuttles(delta: float) -> void:
-	if shuttles.is_empty():
+	if shuttles.is_empty() or delta <= 0.0:
 		return
-	var ports := _active_ports()
-	var mil := _active_of([Defs.MILITARY_CAMP, Defs.COMMAND_HQ, Defs.MISSILE_BASE, Defs.SAM])
-	var defs := _active_of([Defs.COMMAND_HQ, Defs.MILITARY_CAMP, Defs.RADAR, Defs.SAM, Defs.MISSILE_BASE])
-	var helis := _active_of([Defs.HELIPAD])
-	var airfields := _active_of([Defs.AIRFIELD, Defs.AIRPORT])
+	var ports := _sh_ports
+	var mil := _sh_mil
+	var defs := _sh_defs
+	var helis := _sh_helis
+	var airfields := _sh_airfields
 	for s in shuttles:
 		var n: Node3D = s["n"]
 		var kind: String = s["kind"]
@@ -2267,15 +2287,25 @@ func _build_menu() -> void:
 		pin.position = Regions.latlon_to_vec3(float(cfg["lat"]), float(cfg["lon"]), 1.84)
 		globe_pivot.add_child(pin)
 		globe_pins[rid] = pin
-	var rgrid := GridContainer.new()
-	rgrid.columns = 2
-	rgrid.add_theme_constant_override("h_separation", 6)
-	rgrid.add_theme_constant_override("v_separation", 6)
-	gbox.add_child(rgrid)
+	var rbox_panel := PanelContainer.new()
+	rbox_panel.add_theme_stylebox_override("panel", UIH.hud_box(Color(0.06, 0.09, 0.14, 0.72), Color(0.55, 0.68, 0.88, 0.45), 1, 10, 6, 6, 6))
+	rbox_panel.custom_minimum_size = Vector2(0, 128)
+	gbox.add_child(rbox_panel)
+	var rscroll := ScrollContainer.new()
+	rscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rscroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	rscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rbox_panel.add_child(rscroll)
+	var rgrid := VBoxContainer.new()
+	rgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rgrid.add_theme_constant_override("separation", 5)
+	rscroll.add_child(rgrid)
 	region_btns.clear()
 	for rid in Regions.ORDER:
-		var rb := _big_button(Regions.r_name(rid, Lang.is_th()), Vector2(160, 38), 15)
+		var rb := _big_button(Regions.r_name(rid, Lang.is_th()), Vector2(0, 36), 15)
 		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		rb.pressed.connect(_select_region.bind(rid))
 		rgrid.add_child(rb)
 		region_btns[rid] = rb
@@ -2796,6 +2826,7 @@ func _rebuild_world() -> void:
 	_build_fish()
 	_build_clouds()
 	_build_arctic_wildlife()
+	_build_zombies()
 
 
 func _build_fish() -> void:
@@ -3019,6 +3050,154 @@ func _update_arctic_wildlife(delta: float) -> void:
 		return
 	_step_wildlife_group(penguin_list, penguin_mmi, delta, true)
 	_step_wildlife_group(bear_list, bear_mmi, delta, false)
+
+
+func _build_zombies() -> void:
+	if zombie_mmi != null:
+		zombie_mmi.queue_free()
+	zombie_mmi = null
+	zombie_list.clear()
+	if city == null or city.region != "apocalypse":
+		return
+	var spots: Array[Vector2i] = []
+	for z in range(4, City.N - 4):
+		for x in range(4, City.N - 4):
+			var ci := city.idx(x, z, 1)
+			if city.type[ci] == Defs.NONE and city.terrain[ci] != Defs.T_WATER and city.terrain[ci] != Defs.T_MOUNTAIN:
+				if city.ruins.has(ci) or randf() < 0.03:
+					spots.append(Vector2i(x, z))
+	if spots.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6661
+	var base_y: float = Defs.LAYER_Y[1] + 0.04
+	if not mesh_cache.has("zombie_mm"):
+		mesh_cache["zombie_mm"] = LP.zombie()
+	var z_cnt := mini(45, spots.size())
+	var zmm := MultiMesh.new()
+	zmm.transform_format = MultiMesh.TRANSFORM_3D
+	zmm.mesh = mesh_cache["zombie_mm"]
+	zmm.instance_count = z_cnt
+	for i in z_cnt:
+		var c: Vector2i = spots[rng.randi() % spots.size()]
+		var pos := Vector3(c.x + rng.randf_range(0.2, 0.8), base_y, c.y + rng.randf_range(0.2, 0.8))
+		var sc := rng.randf_range(0.95, 1.25)
+		zmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * sc), pos))
+		zombie_list.append({"pos": pos, "tgt": pos, "wait": rng.randf_range(0.0, 2.0), "yaw": rng.randf() * TAU, "sc": sc, "sp": rng.randf_range(0.35, 0.65), "ph": rng.randf() * TAU})
+	zombie_mmi = MultiMeshInstance3D.new()
+	zombie_mmi.multimesh = zmm
+	zombie_mmi.material_override = mat_vc
+	zombie_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	layer_roots[1].add_child(zombie_mmi)
+
+
+func _update_zombies(delta: float) -> void:
+	if city == null or city.region != "apocalypse" or zombie_mmi == null or zombie_list.is_empty() or delta <= 0.0:
+		return
+	var mm := zombie_mmi.multimesh
+	var base_y: float = Defs.LAYER_Y[1] + 0.04
+	for i in zombie_list.size():
+		var w: Dictionary = zombie_list[i]
+		var pos: Vector3 = w["pos"]
+		var tgt: Vector3 = w["tgt"]
+		w["ph"] = float(w["ph"]) + delta * 5.2
+		if float(w["wait"]) > 0.0:
+			w["wait"] = float(w["wait"]) - delta
+		else:
+			var diff := Vector3(tgt.x - pos.x, 0.0, tgt.z - pos.z)
+			if diff.length() < 0.15:
+				for _t in 6:
+					var nx := clampi(int(pos.x) + randi_range(-5, 5), 3, City.N - 4)
+					var nz := clampi(int(pos.z) + randi_range(-5, 5), 3, City.N - 4)
+					var nci := city.idx(nx, nz, 1)
+					if city.terrain[nci] != Defs.T_WATER and city.terrain[nci] != Defs.T_MOUNTAIN and not city.in_safe_zone(nci):
+						w["tgt"] = Vector3(nx + randf_range(0.2, 0.8), base_y, nz + randf_range(0.2, 0.8))
+						break
+				w["wait"] = randf_range(0.5, 2.2)
+			else:
+				var step := diff.normalized() * float(w["sp"]) * delta
+				pos = tgt if step.length() >= diff.length() else (pos + step)
+				if step.length() >= diff.length():
+					w["wait"] = randf_range(0.6, 2.0)
+				w["pos"] = pos
+				w["yaw"] = lerp_angle(float(w["yaw"]), atan2(diff.x, diff.z), minf(1.0, delta * 4.0))
+		var sway := sin(float(w["ph"])) * 0.14
+		var basis := Basis.from_euler(Vector3(0.0, float(w["yaw"]), sway)).scaled(Vector3.ONE * float(w["sc"]))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(pos.x, base_y, pos.z)))
+
+
+func _setup_apocalypse_world(sb: bool) -> void:
+	for ut in [Defs.CAR_GATE, Defs.SHUTTLEPORT, Defs.MILITARY_CAMP, Defs.SPACEHAB, Defs.SOLARARRAY, Defs.ICEPLANT, Defs.RECYCLE, Defs.WASTEWATER]:
+		if not city.unlocked.has(ut):
+			city.unlocked.append(ut)
+	var saved_money := city.money
+	city.money = 999999.0
+	# 1) ฐานรอดชีวิตบนดวงจันทร์ (ชั้น 4)
+	var cx := City.N / 2
+	var cz := City.N / 2
+	for x in range(cx - 5, cx + 6):
+		city.type[city.idx(x, cz, 4)] = Defs.ROAD
+	for z in range(cz - 4, cz + 5):
+		city.type[city.idx(cx, z, 4)] = Defs.ROAD
+	for p in [Vector2i(cx - 3, cz - 1), Vector2i(cx - 2, cz - 1), Vector2i(cx + 2, cz - 1)]:
+		city.type[city.idx(p.x, p.y, 4)] = Defs.SPACEHAB
+	city.type[city.idx(cx + 1, cz - 1, 4)] = Defs.SHOP
+	city.type[city.idx(cx - 1, cz + 1, 4)] = Defs.ICEPLANT
+	city.type[city.idx(cx + 1, cz + 1, 4)] = Defs.RECYCLE
+	city.type[city.idx(cx - 2, cz + 1, 4)] = Defs.POLE
+	city.type[city.idx(cx + 2, cz + 1, 4)] = Defs.POLE
+	city.place_wire([city.idx(cx - 2, cz + 1, 4), city.idx(cx + 2, cz + 1, 4)], 0)
+	for x in range(cx - 4, cx + 5):
+		city.pipe[city.idx(x, cz, 4)] = 1
+	var rim_x := -1
+	for x in range(cx, City.N - 2):
+		if city._is_dome_rim(city.idx(x, cz, 4)):
+			rim_x = x
+			break
+	if rim_x > 0:
+		city.type[city.idx(rim_x, cz, 4)] = Defs.CAR_GATE
+		for x in range(cx + 5, rim_x):
+			city.type[city.idx(x, cz, 4)] = Defs.ROAD
+		for x in range(rim_x + 1, rim_x + 5):
+			city.terrain[city.idx(x, cz, 4)] = Defs.T_GRASS
+			city.type[city.idx(x, cz, 4)] = Defs.ROAD
+		city.terrain[city.idx(rim_x + 2, cz - 1, 4)] = Defs.T_GRASS
+		city.terrain[city.idx(rim_x + 3, cz - 1, 4)] = Defs.T_GRASS
+		city.type[city.idx(rim_x + 2, cz - 1, 4)] = Defs.SOLARARRAY
+		city.type[city.idx(rim_x + 3, cz - 1, 4)] = Defs.SHUTTLEPORT
+		city.type[city.idx(rim_x + 2, cz + 1, 4)] = Defs.POLE
+	# 2) เมืองร้างบนพื้นดิน (ชั้น 1) พร้อมซากอาคารให้กู้คืน
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4040
+	var old_bldgs := [Defs.HOUSE, Defs.HOUSE, Defs.SHOP, Defs.POWER, Defs.WATER, Defs.FACTORY, Defs.PARK, Defs.SCHOOL]
+	for hub in [Vector2i(28, 32), Vector2i(52, 48), Vector2i(68, 28)]:
+		for dx in range(-4, 5):
+			var rx := clampi(hub.x + dx, 2, City.N - 3)
+			var ri := city.idx(rx, hub.y, 1)
+			if city.terrain[ri] != Defs.T_WATER and city.terrain[ri] != Defs.T_MOUNTAIN:
+				city.type[ri] = Defs.ROAD
+		for dz in range(-4, 5):
+			var rz := clampi(hub.y + dz, 2, City.N - 3)
+			var ri2 := city.idx(hub.x, rz, 1)
+			if city.terrain[ri2] != Defs.T_WATER and city.terrain[ri2] != Defs.T_MOUNTAIN:
+				city.type[ri2] = Defs.ROAD
+		for dz in range(-3, 4):
+			for dx in range(-3, 4):
+				if dx == 0 or dz == 0:
+					continue
+				var ci := city.idx(hub.x + dx, hub.y + dz, 1)
+				if city.type[ci] != Defs.NONE or city.terrain[ci] == Defs.T_WATER or city.terrain[ci] == Defs.T_MOUNTAIN:
+					continue
+				if rng.randf() < 0.65:
+					var bt: int = old_bldgs[rng.randi() % old_bldgs.size()]
+					if rng.randf() < 0.70:
+						city.ruins[ci] = bt
+					else:
+						city.type[ci] = bt
+	city.money = Defs.SANDBOX_MONEY if sb else saved_money
+	city._net_dirty = true
+	city.sub_rev += 1
+	city.fiber_rev += 1
 
 
 func _update_clouds(delta: float) -> void:
@@ -3306,6 +3485,8 @@ func _sync_movers() -> void:
 
 
 func _update_movers(delta: float) -> void:
+	if delta <= 0.0:
+		return
 	for kind in movers:
 		var list: Array = movers[kind]
 		if list.is_empty():
@@ -3323,10 +3504,10 @@ func _update_movers(delta: float) -> void:
 				i -= 1
 				continue
 			var spd: float = SPEED[kind]
-			if kind == "car" or kind == "bus" or kind == "truck" or kind == "pod" or kind == "hauler":
+			if kind != "train" and kind != "maglev":
 				var load_f := float(city.traffic[m["to"]]) / Defs.road_cap(city.type[m["to"]])
 				spd /= (1.0 + maxf(0.0, load_f - 1.0))
-				if kind == "car" or kind == "bus" or kind == "truck":
+				if kind != "pod" and kind != "hauler":
 					spd *= Defs.road_speed(city.type[m["to"]])
 			m["t"] = float(m["t"]) + delta * spd
 			m["ph"] = float(m["ph"]) + delta * 9.0
@@ -3433,7 +3614,7 @@ func _sync_peds() -> void:
 		if not _ped_valid(p):
 			p["n"].queue_free()
 			peds.erase(p)
-	var target := mini(60, int(city.stats.get("pop", 0)) / 2)
+	var target := mini(80, int(city.stats.get("pop", 0)) / 2)
 	if homes.is_empty() or work_adj.is_empty():
 		target = 0
 	while peds.size() > target:
@@ -3457,20 +3638,21 @@ func _sync_peds() -> void:
 			pts.append(_cell_center(c))
 		pts.append(_cell_center(r["work"]))
 		var mi := _mi()
-		var key := "ped" + str(randi() % 8)
+		var p_var := randi() % 100
+		var key := "ped" + str(p_var)
 		if city.lk(h) == 4:
 			key = "astro" + str(randi() % 6)
-		elif city.lk(h) == 1 and has_temple and randf() < 0.24:
+		elif city.lk(h) == 1 and has_temple and randf() < 0.20:
 			key = "monk"
 		if not mesh_cache.has(key):
-			mesh_cache[key] = LP.monk() if key == "monk" else (LP.astronaut(Color.from_hsv(randf(), 0.7, 0.95)) if key.begins_with("astro") else LP.person(Color.from_hsv(randf(), 0.55, 0.95)))
+			mesh_cache[key] = LP.monk() if key == "monk" else (LP.astronaut(Color.from_hsv(randf(), 0.7, 0.95)) if key.begins_with("astro") else LP.person(Color.from_hsv(randf(), 0.55, 0.95), p_var))
 		mi.mesh = mesh_cache[key]
 		mi.material_override = mat_vc
-		mi.scale = Vector3.ONE * _ped_scale(city.lk(h))
+		mi.scale = Vector3.ONE * (_ped_scale(city.lk(h)) * randf_range(0.88, 1.14))
 		mi.visible = false
 		layer_roots[city.lk(h)].add_child(mi)
 		per_home[h] = per_home.get(h, 0) + 1
-		peds.append({"n": mi, "home": h, "work": r["work"], "path": path, "pts": pts, "i": 0, "t": 0.0,
+		peds.append({"n": mi, "home": h, "work": r["work"], "layer": city.lk(h), "path": path, "pts": pts, "i": 0, "t": 0.0,
 			"state": "home", "lane": _ped_lane(city.lk(h)) * (1.0 if randf() < 0.5 else -1.0), "ph": randf() * TAU,
 			"s": randf_range(6.5, 9.5), "e": randf_range(16.5, 19.0)})
 
@@ -3496,8 +3678,13 @@ func _ped_lane(k: int) -> float:
 
 # คนออกจากบ้านตอนเช้า เดินไปทำงาน เข้าไปในอาคาร แล้วเดินกลับตอนเย็น (กลางคืนอยู่บ้าน)
 func _update_peds(delta: float) -> void:
+	if peds.is_empty() or delta <= 0.0:
+		return
 	var hour := day_t * 24.0
 	for p in peds:
+		var pl: int = p.get("layer", 1)
+		if pl != layer and not (layer == 5 and pl == 1):
+			continue
 		var n: Node3D = p["n"]
 		var work_hours: bool = hour >= p["s"] and hour < p["e"]
 		var pts: Array = p["pts"]
@@ -5315,6 +5502,7 @@ func _process(delta: float) -> void:
 	if layer == 1 or layer == 5:
 		_animate_farms(sim_dt)
 		_update_arctic_wildlife(sim_dt)
+		_update_zombies(sim_dt)
 	if layer == 2:
 		_animate_hover()
 	if tpv_active:
@@ -5416,7 +5604,7 @@ func _set_layer(k: int) -> void:
 	var going_up: bool = int(rank.get(k, 2)) >= int(rank.get(layer, 2))
 	if not city.is_zone_unlocked(k):   # โซนยังล็อก: บอกเงื่อนไข และคงอยู่ชั้นเดิม
 		_play("error")
-		_toast("โซน%s ยังล็อกอยู่: ต้อง%s" % [Defs.ZONE_NAMES[k], Defs.zone_text(k)])
+		_toast("โซน%s ยังล็อกอยู่: ต้อง%s" % [Defs.ZONE_NAMES[k], city.zone_unlock_text(k)])
 		if layer_btns.has(layer):
 			(layer_btns[layer] as Button).button_pressed = true
 		return
@@ -7365,7 +7553,7 @@ func _build_ui() -> void:
 	sub_btn.pressed.connect(_toggle_sub_view)
 	vb.add_child(sub_btn)
 
-	tpv_btn = _big_button(Lang.t("Mayor", "🚶 นายก"), Vector2(138, 44), 19)
+	tpv_btn = _big_button(Lang.t("Stroll", "🚶 เดินชม"), Vector2(138, 44), 19)
 	UIH.style_btn(tpv_btn, Color("#f6c24a"), 9, 10, 6, true)
 	tpv_btn.pressed.connect(_enter_tpv)
 	vb.add_child(tpv_btn)
@@ -8034,15 +8222,17 @@ var tpv_joy_pad: Control
 var tpv_joy_knob: Control
 var tpv_joy := Vector2.ZERO
 var tpv_joy_touch := -1
+var tpv_joy_drag := false
 var tpv_cam_touch := -1
 var tpv_cam_drag := false
 var tpv_fly_up := false
 var tpv_fly_dn := false
 var tpv_fly_box: HBoxContainer
-var tpv_mode_btns := {}
 var tpv_act_btn: Button
 var tpv_act_kind := ""
+var tpv_act_meta := ""
 var tpv_act_cell := -1
+var tpv_craft_kind := "car"
 var tpv_info_lbl: Label
 var tpv_saved_hud_vis := []
 
@@ -8070,12 +8260,12 @@ func _build_tpv_ui() -> void:
 	tpv_info_lbl.add_theme_color_override("font_color", Color("#f6c24a"))
 	top_bar.add_child(tpv_info_lbl)
 
-	var exit_b := _big_button(Lang.t("Exit Mayor View", "✕ กลับโหมดผู้ว่าฯ"), Vector2(180, 44), 17)
+	var exit_b := _big_button(Lang.t("Exit Stroll", "✕ กลับโหมดผู้ว่าฯ"), Vector2(180, 44), 17)
 	UIH.style_btn(exit_b, Color("#da3832"), 9, 12, 6, true)
 	exit_b.pressed.connect(_exit_tpv)
 	top_bar.add_child(exit_b)
 
-	# Virtual Joystick ฝั่งซ้ายล่าง
+	# Virtual Joystick ฝั่งซ้ายล่าง (จับ gui_input โดยตรงเพื่อไม่ให้ถูก GUI กลืน event)
 	tpv_joy_pad = Panel.new()
 	tpv_joy_pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	tpv_joy_pad.offset_left = 26.0
@@ -8089,6 +8279,7 @@ func _build_tpv_ui() -> void:
 	jst.set_corner_radius_all(74)
 	tpv_joy_pad.add_theme_stylebox_override("panel", jst)
 	tpv_joy_pad.mouse_filter = Control.MOUSE_FILTER_STOP
+	tpv_joy_pad.gui_input.connect(_on_tpv_joy_gui)
 	tpv_overlay.add_child(tpv_joy_pad)
 
 	tpv_joy_knob = Panel.new()
@@ -8098,10 +8289,11 @@ func _build_tpv_ui() -> void:
 	kst.bg_color = Color(0.96, 0.76, 0.29, 0.88)
 	kst.set_corner_radius_all(28)
 	tpv_joy_knob.add_theme_stylebox_override("panel", kst)
+	kst.set_corner_radius_all(28)
 	tpv_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tpv_joy_pad.add_child(tpv_joy_knob)
 
-	# ปุ่มสลับโหมด + โต้ตอบ ฝั่งขวาล่าง
+	# ปุ่มโต้ตอบ / ขึ้น-ลงรถ / ขึ้น-ลงเครื่อง ฝั่งขวาล่าง
 	var rb := VBoxContainer.new()
 	rb.add_theme_constant_override("separation", 8)
 	rb.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -8113,7 +8305,7 @@ func _build_tpv_ui() -> void:
 	rb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tpv_overlay.add_child(rb)
 
-	tpv_act_btn = _big_button("", Vector2(280, 46), 17)
+	tpv_act_btn = _big_button("", Vector2(280, 48), 17)
 	UIH.style_btn(tpv_act_btn, Color("#43938f"), 10, 12, 6, true)
 	tpv_act_btn.visible = false
 	tpv_act_btn.pressed.connect(_tpv_interact)
@@ -8135,18 +8327,42 @@ func _build_tpv_ui() -> void:
 	dn_b.button_up.connect(func(): tpv_fly_dn = false)
 	tpv_fly_box.add_child(dn_b)
 
-	var mbox := HBoxContainer.new()
-	mbox.add_theme_constant_override("separation", 8)
-	mbox.alignment = BoxContainer.ALIGNMENT_END
-	rb.add_child(mbox)
-	for m in [["walk", "🚶 เดิน", "🚶 Walk"], ["drive", "🚗 ขับรถ", "🚗 Drive"], ["fly", "🚁 บิน", "🚁 Fly"]]:
-		var mb := _big_button(Lang.t(m[2], m[1]), Vector2(102, 46), 17)
-		mb.toggle_mode = true
-		UIH.style_btn(mb, Color("#334155"), 9, 10, 6, true)
-		var mk: String = m[0]
-		mb.pressed.connect(func(): _set_tpv_mode(mk))
-		mbox.add_child(mb)
-		tpv_mode_btns[mk] = mb
+
+func _on_tpv_joy_gui(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		var st := e as InputEventScreenTouch
+		if st.pressed:
+			tpv_joy_touch = st.index
+			_tpv_update_joy_local(st.position)
+		elif st.index == tpv_joy_touch:
+			tpv_joy_touch = -1
+			tpv_joy = Vector2.ZERO
+			tpv_joy_knob.position = Vector2(46, 46)
+	elif e is InputEventScreenDrag:
+		var sd := e as InputEventScreenDrag
+		if sd.index == tpv_joy_touch:
+			_tpv_update_joy_local(sd.position)
+	elif e is InputEventMouseButton:
+		var mb := e as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			tpv_joy_drag = mb.pressed
+			if mb.pressed:
+				_tpv_update_joy_local(mb.position)
+			else:
+				tpv_joy = Vector2.ZERO
+				tpv_joy_knob.position = Vector2(46, 46)
+	elif e is InputEventMouseMotion and tpv_joy_drag:
+		_tpv_update_joy_local((e as InputEventMouseMotion).position)
+
+
+func _tpv_update_joy_local(local_p: Vector2) -> void:
+	var sz := tpv_joy_pad.size
+	var center := sz * 0.5
+	var v := (local_p - center) / maxf(1.0, sz.x * 0.42)
+	if v.length() > 1.0:
+		v = v.normalized()
+	tpv_joy = v
+	tpv_joy_knob.position = center + v * (sz.x * 0.32) - tpv_joy_knob.size * 0.5
 
 
 func _enter_tpv() -> void:
@@ -8218,12 +8434,9 @@ func _exit_tpv() -> void:
 	_update_cam()
 
 
-func _set_tpv_mode(m: String) -> void:
+func _set_tpv_mode(m: String, craft: String = "car") -> void:
 	tpv_mode = m
-	for k in tpv_mode_btns:
-		var b: Button = tpv_mode_btns[k]
-		b.set_pressed_no_signal(k == m)
-		UIH.style_btn(b, Color("#f6c24a") if k == m else Color("#334155"), 9, 10, 6, true)
+	tpv_craft_kind = craft
 	if tpv_fly_box != null:
 		tpv_fly_box.visible = (m == "fly")
 	var base_y: float = Defs.LAYER_Y[tpv_layer] + 0.05
@@ -8239,17 +8452,13 @@ func _set_tpv_mode(m: String) -> void:
 				tpv_node.mesh = mesh_cache["mayor_av"]
 				tpv_node.scale = Vector3.ONE * 1.1
 			"drive":
-				if not mesh_cache.has("mayor_car"):
-					mesh_cache["mayor_car"] = LP.sports(Color("#1d4ed8"))
-				tpv_node.mesh = mesh_cache["mayor_car"]
+				tpv_node.mesh = _mover_mesh(craft)
 				tpv_node.scale = Vector3.ONE * 1.45
 			"fly":
-				if not mesh_cache.has("mayor_heli"):
-					mesh_cache["mayor_heli"] = LP.helicopter()
-				tpv_node.mesh = mesh_cache["mayor_heli"]
+				tpv_node.mesh = _craft_mesh(craft, 0)
 				tpv_node.scale = Vector3.ONE * 1.5
 	if tpv_info_lbl != null:
-		var m_lbl := Lang.t("Walk", "เดิน") if m == "walk" else (Lang.t("Drive", "ขับรถ") if m == "drive" else Lang.t("Fly", "บินชมเมือง"))
+		var m_lbl := Lang.t("Walking", "กำลังเดิน") if m == "walk" else (Lang.t("Driving", "กำลังขับรถ") if m == "drive" else Lang.t("Flying", "กำลังบิน"))
 		tpv_info_lbl.text = "%s · %s" % [Lang.layer_name(tpv_layer), m_lbl]
 
 
@@ -8270,10 +8479,16 @@ func _tpv_interact() -> void:
 	if not tpv_active or tpv_act_kind == "":
 		return
 	match tpv_act_kind:
+		"disembark":
+			_set_tpv_mode("walk")
+		"board_car":
+			_set_tpv_mode("drive", tpv_act_meta)
+		"board_fly":
+			_set_tpv_mode("fly", tpv_act_meta)
 		"house":
 			day_t = 0.25   # เช้าวันใหม่
 			_update_daynight()
-			_toast(Lang.t("Rested at Mayor's Residence — Good morning, Mayor!", "พักผ่อนที่บ้านพักนายกแล้ว — อรุณสวัสดิ์ครับท่านนายก!"))
+			_toast(Lang.t("Rested at Mayor's Residence — Good morning!", "พักผ่อนที่บ้านพักนายกแล้ว — อรุณสวัสดิ์ครับ!"))
 		"office":
 			_exit_tpv()
 			_open_budget()
@@ -8287,7 +8502,7 @@ func _tpv_interact() -> void:
 			tpv_layer = next_k
 			_set_layer(tpv_layer)
 			tpv_pos = Vector3(ox + _layer_off(tpv_layer), Defs.LAYER_Y[tpv_layer] + 0.05, tpv_pos.z)
-			_set_tpv_mode(tpv_mode)
+			_set_tpv_mode(tpv_mode, tpv_craft_kind)
 
 
 func _tpv_input(e: InputEvent) -> void:
@@ -8295,58 +8510,30 @@ func _tpv_input(e: InputEvent) -> void:
 		var kc := (e as InputEventKey).keycode
 		if kc == KEY_ESCAPE:
 			_exit_tpv()
-		elif kc == KEY_TAB:
-			_set_tpv_mode("drive" if tpv_mode == "walk" else ("fly" if tpv_mode == "drive" else "walk"))
 		elif kc == KEY_F:
 			_tpv_interact()
 		return
 	if e is InputEventScreenTouch:
 		var st := e as InputEventScreenTouch
-		var jrect := tpv_joy_pad.get_global_rect()
 		if st.pressed:
-			if jrect.has_point(st.position):
-				tpv_joy_touch = st.index
-				_tpv_update_joy(st.position)
-			elif st.position.y < get_viewport().get_visible_rect().size.y - 210.0 or st.position.x < get_viewport().get_visible_rect().size.x - 380.0:
-				tpv_cam_touch = st.index
-		else:
-			if st.index == tpv_joy_touch:
-				tpv_joy_touch = -1
-				tpv_joy = Vector2.ZERO
-				tpv_joy_knob.position = Vector2(46, 46)
-			elif st.index == tpv_cam_touch:
-				tpv_cam_touch = -1
+			tpv_cam_touch = st.index
+		elif st.index == tpv_cam_touch:
+			tpv_cam_touch = -1
 		return
 	if e is InputEventScreenDrag:
 		var sd := e as InputEventScreenDrag
-		if sd.index == tpv_joy_touch:
-			_tpv_update_joy(sd.position)
-		elif sd.index == tpv_cam_touch:
+		if sd.index == tpv_cam_touch:
 			tpv_yaw -= sd.relative.x * 0.0055
 			tpv_pitch = clampf(tpv_pitch - sd.relative.y * 0.004, -0.75, -0.08)
 		return
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_LEFT:
-			var jrect := tpv_joy_pad.get_global_rect()
-			if mb.pressed and not jrect.has_point(mb.position):
-				tpv_cam_drag = true
-			elif not mb.pressed:
-				tpv_cam_drag = false
+			tpv_cam_drag = mb.pressed
 	elif e is InputEventMouseMotion and tpv_cam_drag:
 		var mm := e as InputEventMouseMotion
 		tpv_yaw -= mm.relative.x * 0.005
 		tpv_pitch = clampf(tpv_pitch - mm.relative.y * 0.004, -0.75, -0.08)
-
-
-func _tpv_update_joy(p: Vector2) -> void:
-	var r := tpv_joy_pad.get_global_rect()
-	var center := r.position + r.size * 0.5
-	var v := (p - center) / (r.size.x * 0.42)
-	if v.length() > 1.0:
-		v = v.normalized()
-	tpv_joy = v
-	tpv_joy_knob.position = r.size * 0.5 + v * (r.size.x * 0.32) - tpv_joy_knob.size * 0.5
 
 
 func _update_tpv(delta: float) -> void:
@@ -8385,31 +8572,66 @@ func _update_tpv(delta: float) -> void:
 		tpv_pos.y = clampf(tpv_pos.y + vy * 5.0 * delta, min_y, min_y + 18.0)
 	if tpv_node != null:
 		tpv_node.position = tpv_pos
-	# ตรวจอาคารใกล้ตัวเพื่อขึ้นปุ่มโต้ตอบ
+	# ตรวจรถ/เครื่องบิน/อาคารใกล้ตัวเพื่อขึ้นปุ่มโต้ตอบ
 	tpv_act_kind = ""
+	tpv_act_meta = ""
 	tpv_act_cell = -1
-	var gx := int(floor(tpv_pos.x - _layer_off(tpv_layer)))
-	var gz := int(floor(tpv_pos.z))
-	for dz in range(-1, 2):
-		for dx in range(-1, 2):
-			if not city.inb(gx + dx, gz + dz):
-				continue
-			var ci := city.idx(gx + dx, gz + dz, tpv_layer)
-			var tt := city.type[ci]
-			if tt == Defs.MAYOR_HOUSE:
-				tpv_act_kind = "house"; tpv_act_cell = ci
-			elif (tt == Defs.PM_OFFICE or tt == Defs.GOV_CENTER) and tpv_act_kind == "":
-				tpv_act_kind = "office"; tpv_act_cell = ci
-			elif tt == Defs.LIFT and dx == 0 and dz == 0 and tpv_act_kind == "":
-				tpv_act_kind = "lift"; tpv_act_cell = ci
+	if tpv_mode != "walk":
+		tpv_act_kind = "disembark"
+	else:
+		# 1) เจอรถบนถนนใกล้ตัว -> เข้าไปขับได้ทันที
+		var best_d := 2.4
+		for mk in ["car", "taxi", "suv", "sports", "tuktuk", "songthaew", "van", "bus", "truck", "semi", "police", "firetruck", "armored"]:
+			var mlist: Array = movers.get(mk, [])
+			for mv in mlist:
+				var f_idx: int = mv["from"]
+				if city.lk(f_idx) != tpv_layer:
+					continue
+				var mpos := _cell_center(f_idx).lerp(_cell_center(mv["to"]), float(mv["t"]))
+				var md := Vector2(mpos.x - tpv_pos.x, mpos.z - tpv_pos.z).length()
+				if md < best_d:
+					best_d = md
+					tpv_act_kind = "board_car"
+					tpv_act_meta = mk
+		# 2) เจออาคาร/ลานจอดเครื่องบิน/เฮลิคอปเตอร์/บ้านพัก/สำนักนายก
+		if tpv_act_kind == "":
+			var gx := int(floor(tpv_pos.x - _layer_off(tpv_layer)))
+			var gz := int(floor(tpv_pos.z))
+			for dz in range(-1, 2):
+				for dx in range(-1, 2):
+					if not city.inb(gx + dx, gz + dz):
+						continue
+					var ci := city.idx(gx + dx, gz + dz, tpv_layer)
+					var tt := city.type[ci]
+					if tt == Defs.HELIPAD:
+						tpv_act_kind = "board_fly"; tpv_act_meta = "helicopter"; tpv_act_cell = ci
+					elif tt == Defs.AIRFIELD or tt == Defs.AIRPORT:
+						tpv_act_kind = "board_fly"; tpv_act_meta = "airplane"; tpv_act_cell = ci
+					elif tt == Defs.SHUTTLEPORT:
+						tpv_act_kind = "board_fly"; tpv_act_meta = "passenger"; tpv_act_cell = ci
+					elif tt == Defs.MILITARY_CAMP or tt == Defs.COMMAND_HQ:
+						tpv_act_kind = "board_fly"; tpv_act_meta = "f22"; tpv_act_cell = ci
+					elif tt == Defs.MAYOR_HOUSE:
+						tpv_act_kind = "house"; tpv_act_cell = ci
+					elif (tt == Defs.PM_OFFICE or tt == Defs.GOV_CENTER) and tpv_act_kind == "":
+						tpv_act_kind = "office"; tpv_act_cell = ci
+					elif tt == Defs.LIFT and dx == 0 and dz == 0 and tpv_act_kind == "":
+						tpv_act_kind = "lift"; tpv_act_cell = ci
 	if tpv_act_btn != null:
 		tpv_act_btn.visible = tpv_act_kind != ""
-		if tpv_act_kind == "house":
-			tpv_act_btn.text = Lang.t("🏠 Rest at Residence", "🏠 พักผ่อนที่บ้านพักนายก")
-		elif tpv_act_kind == "office":
-			tpv_act_btn.text = Lang.t("🏛️ Mayor's Office (Budget)", "🏛️ เข้าสำนักนายก (งบประมาณ)")
-		elif tpv_act_kind == "lift":
-			tpv_act_btn.text = Lang.t("🛗 Use Lift (Next Layer)", "🛗 ใช้ลิฟต์ (ไปชั้นถัดไป)")
+		match tpv_act_kind:
+			"disembark":
+				tpv_act_btn.text = Lang.t("🚶 Exit Vehicle", "🚶 ลงจากรถ") if tpv_mode == "drive" else Lang.t("🚶 Land & Exit", "🚶 ลงจอด")
+			"board_car":
+				tpv_act_btn.text = Lang.t("🚗 Drive (%s)", "🚗 ขึ้นขับรถ (%s)") % tpv_act_meta
+			"board_fly":
+				tpv_act_btn.text = Lang.t("✈️ Pilot (%s)", "✈️ ขึ้นขับ (%s)") % tpv_act_meta
+			"house":
+				tpv_act_btn.text = Lang.t("🏠 Rest at Residence", "🏠 พักผ่อนที่บ้านพักนายก")
+			"office":
+				tpv_act_btn.text = Lang.t("🏛️ Mayor's Office (Budget)", "🏛️ เข้าสำนักนายก (งบประมาณ)")
+			"lift":
+				tpv_act_btn.text = Lang.t("🛗 Use Lift (Next Layer)", "🛗 ใช้ลิฟต์ (ไปชั้นถัดไป)")
 	_update_tpv_cam()
 
 

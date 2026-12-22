@@ -155,5 +155,6 @@
      - **Subsurface Pipe/Sewer MultiMesh (`pipe_mmi`, `sewer_mmi`):** ยุบโหนดจุดต่อท่อน้ำ/ท่อน้ำเสียใน `snodes` เป็น `MultiMeshInstance3D` 2 ตัว
      - **Layer-Aware Loop & Animation Culling:** ข้าม `_update_fish`, `_update_clouds`, `_animate_farms`, `_animate_hover` และอัปเดตวัสดุถนน/หน้าต่างใน `_refresh()` สำหรับชั้นที่ไม่ได้แสดงอยู่
      - **Simulation Subsurface Count Cache (`city.gd`):** แคชจำนวนสาย/ท่อ/ราง (`_sub_counts_rev`, `_fiber_counts_rev`) แทนการวนสแกน 55,296 ช่องทุกรอบ `tick()`
+     - **Per-Frame Cache & Pause/Layer Skip (`main.gd` เฟส 3):** แคช hub ของยานบินใน `_sync_shuttles()` แทนการสแกน `nodes` 5 รอบต่อเฟรม, ข้าม `_update_peds`/`_update_movers`/`_update_shuttles` ตอน `delta <= 0`, และข้ามอัปเดตคนเดินบนชั้นที่ซ่อนอยู่
    - **เฟสถัดไป:** โปรไฟลิ่งบนเครื่องจริงด้วย Godot Profiler, รวมเมช/MultiMesh สำหรับอาคาร, แบ่งเธรด/ช่วงจำลองเมือง, โหลดภูมิภาคแบบแบ่งส่วน, คุมขนาดเซฟ/ความร้อนแบตเตอรี่
 - ทำแล้ว: เสียงจิ้งหรีดเบา/นุ่มลง (3100 Hz, ลูป 4 วิ, ความดังกลางคืน x0.18) · ไอคอนโปรเจกต์ `icon.svg` · ล้างข้อความ README/คอมเมนต์เรื่องเสาไฟ/Fiber (README ยังเหลือหัวข้อเก่าที่ทำเครื่องหมายว่า "ของเก่า")

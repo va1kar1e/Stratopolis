@@ -921,13 +921,67 @@ static func floodpad() -> ArrayMesh:
 	return st.commit()
 
 
-static func person(col: Color) -> ArrayMesh:
+static func person(col: Color, variant: int = 0) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	box(st, Vector3(0, 0.05, 0), Vector3(0.07, 0.1, 0.05), Color("#3a3f55"))
+	var skins := [Color("#f5d0ab"), Color("#e8b88d"), Color("#c68b59"), Color("#fce0c8"), Color("#a66e46"), Color("#f2c29b")]
+	var hairs := [Color("#1e293b"), Color("#3b2a20"), Color("#6b4423"), Color("#d4a359"), Color("#9ca3af"), Color("#7c2d12")]
+	var pants_cols := [Color("#3a3f55"), Color("#1e293b"), Color("#475569"), Color("#57534e"), Color("#312e81"), Color("#3f3f46")]
+	var skin: Color = skins[variant % skins.size()]
+	var hair: Color = hairs[(variant / 3) % hairs.size()]
+	var role := variant % 16
+	var pants: Color = pants_cols[(variant / 5) % pants_cols.size()] if role != 4 else col.darkened(0.15)
+	if role == 6:
+		pants = Color("#1e293b"); col = Color("#1e3a8a")
+	elif role == 7:
+		pants = Color("#cbd5e1"); col = Color("#f8fafc")
+	elif role == 2:
+		pants = Color("#334155"); col = Color("#f59e0b")
+	elif role == 8:
+		pants = Color("#1e293b"); col = Color("#ffffff")
+	elif role == 11:
+		pants = Color("#3f4d36"); col = Color("#4b5d46")
+	elif role == 14:
+		pants = Color("#334155"); col = Color("#10b981")
+	box(st, Vector3(0, 0.05, 0), Vector3(0.075 if role == 4 else 0.07, 0.1, 0.055 if role == 4 else 0.05), pants)
 	box(st, Vector3(0, 0.15, 0), Vector3(0.1, 0.1, 0.06), col)
-	box(st, Vector3(0, 0.235, 0), Vector3(0.06, 0.06, 0.06), Color("#f0c8a0"))
-	box(st, Vector3(0, 0.272, 0), Vector3(0.066, 0.02, 0.066), Color("#3b2a20"))
+	box(st, Vector3(0, 0.235, 0), Vector3(0.06, 0.06, 0.06), skin)
+	box(st, Vector3(0, 0.272, 0), Vector3(0.066, 0.022, 0.066), hair)
+	match role:
+		0:   # กระเป๋าเอกสาร
+			box(st, Vector3(0.065, 0.08, 0.01), Vector3(0.02, 0.05, 0.06), Color("#78350f"))
+		1:   # เป้สะพายหลัง
+			box(st, Vector3(0, 0.15, -0.045), Vector3(0.075, 0.09, 0.03), col.darkened(0.3))
+		2:   # หมวกเซฟตี้
+			box(st, Vector3(0, 0.28, 0.005), Vector3(0.076, 0.024, 0.082), Color("#facc15"))
+		3:   # หมวกปีกกว้างนักท่องเที่ยว
+			box(st, Vector3(0, 0.282, 0), Vector3(0.105, 0.012, 0.105), Color("#fde68a"))
+			box(st, Vector3(0, 0.295, 0), Vector3(0.065, 0.022, 0.065), Color("#f59e0b"))
+		4:   # ผมยาว
+			box(st, Vector3(0, 0.22, -0.032), Vector3(0.068, 0.075, 0.02), hair)
+		5:   # หมวกแก๊ปนักกีฬา
+			box(st, Vector3(0, 0.28, 0.02), Vector3(0.068, 0.015, 0.085), col.lightened(0.2))
+		6:   # หมวกตำรวจ
+			box(st, Vector3(0, 0.285, 0.005), Vector3(0.074, 0.024, 0.078), Color("#1e293b"))
+		7:   # กระเป๋าพยาบาล
+			box(st, Vector3(-0.065, 0.08, 0.01), Vector3(0.022, 0.045, 0.055), Color("#ef4444"))
+		8:   # หมวกเชฟทรงสูง
+			box(st, Vector3(0, 0.295, 0), Vector3(0.062, 0.05, 0.062), Color("#ffffff"))
+		9:   # ผ้ากันเปื้อนพ่อค้า/แม่ค้า
+			box(st, Vector3(0, 0.13, 0.033), Vector3(0.078, 0.11, 0.012), Color("#fef3c7"))
+		10:  # หมวกเบเร่ต์ศิลปิน + กระเป๋าสะพายข้าง
+			box(st, Vector3(-0.01, 0.285, 0), Vector3(0.075, 0.022, 0.075), Color("#be123c"))
+			box(st, Vector3(0.06, 0.11, 0), Vector3(0.022, 0.06, 0.055), Color("#92400e"))
+		11:  # หมวกเหล็กทหาร
+			box(st, Vector3(0, 0.28, 0), Vector3(0.078, 0.03, 0.078), Color("#365314"))
+		12:  # งอบชาวนาไทย
+			pyramid(st, Vector3(0, 0.275, 0), 0.125, 0.045, 0.125, Color("#d97706"))
+		13:  # สะพายกีตาร์
+			box(st, Vector3(0, 0.16, -0.04), Vector3(0.045, 0.13, 0.025), Color("#b45309"))
+		14:  # กล่องส่งอาหาร/พัสดุหลัง
+			box(st, Vector3(0, 0.165, -0.055), Vector3(0.08, 0.085, 0.06), Color("#10b981"))
+		15:  # ถือร่ม/ไม้เท้า
+			box(st, Vector3(0.06, 0.09, 0.02), Vector3(0.016, 0.16, 0.016), Color("#475569"))
 	return st.commit()
 
 
@@ -1158,6 +1212,18 @@ static func monk() -> ArrayMesh:
 	box(st, Vector3(0, 0.18, 0), Vector3(0.095, 0.08, 0.07), Color("#f59e0b"))
 	box(st, Vector3(0, 0.25, 0), Vector3(0.068, 0.068, 0.068), Color("#f5cfa8"))
 	box(st, Vector3(0, 0.175, 0.048), Vector3(0.045, 0.038, 0.045), Color("#334155"))
+	return st.commit()
+
+
+# ซอมบี้: ผิวเขียวหม่น เสื้อผ้าขาด ยื่นแขนไปข้างหน้า
+static func zombie() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.08, 0), Vector3(0.07, 0.14, 0.055), Color("#334155"))
+	box(st, Vector3(0, 0.18, 0), Vector3(0.085, 0.10, 0.06), Color("#475569"))
+	box(st, Vector3(0, 0.26, 0.01), Vector3(0.072, 0.072, 0.072), Color("#65a30d"))
+	box(st, Vector3(-0.045, 0.19, 0.065), Vector3(0.025, 0.028, 0.10), Color("#65a30d"))
+	box(st, Vector3(0.045, 0.19, 0.065), Vector3(0.025, 0.028, 0.10), Color("#65a30d"))
 	return st.commit()
 
 

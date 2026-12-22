@@ -961,7 +961,11 @@ func cell_error(t: int, i: int) -> String:
 	if not Defs.LAYER_ALLOWED[lk(i)].has(t):
 		return "ชั้นนี้สร้าง%sไม่ได้ (%s)" % [Defs.INFO[t]["name"], Defs.LAYER_BLURB[lk(i)]]
 	if not is_zone_unlocked(lk(i)):
-		return "โซน%s ยังล็อกอยู่: ต้อง%s" % [Defs.ZONE_NAMES[lk(i)], Defs.zone_text(lk(i))]
+		return "โซน%s ยังล็อกอยู่: ต้อง%s" % [Defs.ZONE_NAMES[lk(i)], zone_unlock_text(lk(i))]
+	if region == "apocalypse" and lk(i) != 4 and not sandbox:
+		var is_beachhead := (t == Defs.SHUTTLEPORT or t == Defs.MILITARY_CAMP or t == Defs.COMMAND_HQ or Defs.is_road(t) or t == Defs.POLE or t == Defs.LIFT)
+		if not is_beachhead and not in_safe_zone(i):
+			return "นอกเขตปลอดภัย: สร้างค่ายทหาร/ท่ายานรับส่งใกล้ๆ ก่อนเพื่อขยายอาณาเขต"
 	if not is_unlocked(t):
 		return "ยังไม่ปลดล็อก: ต้อง%s" % Defs.unlock_text(t)
 	var need := int(Defs.INFO[t].get("skill", 0))
@@ -2521,9 +2525,40 @@ func is_unlocked(t: int) -> bool:
 	return sandbox or not Defs.UNLOCKS.has(t) or unlocked.has(t)
 
 
+const APOC_ZONE_UNLOCKS := {5: {"pop": 25}, 1: {"pop": 50}, 2: {"pop": 90}, 0: {"pop": 130}, 3: {"pop": 180}}
+
+
+func in_safe_zone(i: int) -> bool:
+	if region != "apocalypse" or sandbox or lk(i) == 4:
+		return true
+	var k := lk(i)
+	var x := lx(i)
+	var z := lz(i)
+	for j in occ:
+		if lk(j) != k:
+			continue
+		var tj := type[j]
+		if tj == Defs.SHUTTLEPORT or tj == Defs.MILITARY_CAMP or tj == Defs.COMMAND_HQ or tj == Defs.GOV_CENTER or tj == Defs.WARNCENTER:
+			var dx := lx(j) - x
+			var dz := lz(j) - z
+			if dx * dx + dz * dz <= 196:
+				return true
+	return false
+
+
+func zone_unlock_text(k: int) -> String:
+	if region == "apocalypse":
+		if not APOC_ZONE_UNLOCKS.has(k):
+			return "ปลดล็อกแล้ว"
+		return "มีประชากรบนดวงจันทร์/ฐาน %d คน" % int(APOC_ZONE_UNLOCKS[k]["pop"])
+	return Defs.zone_text(k)
+
+
 func is_zone_unlocked(k: int) -> bool:
 	if not Regions.has_sea(region) and (k == 2 or k == 3):
 		return false
+	if region == "apocalypse":
+		return sandbox or k == 4 or zones_unlocked.has(k)
 	return sandbox or not Defs.ZONE_UNLOCKS.has(k) or zones_unlocked.has(k)
 
 
@@ -2536,10 +2571,11 @@ func _layer_has_buildings(k: int) -> bool:
 
 func _check_unlocks() -> void:
 	peak_pop = maxi(peak_pop, int(stats.get("pop", 0)))
-	for k in Defs.ZONE_UNLOCKS:
+	var zmap: Dictionary = APOC_ZONE_UNLOCKS if region == "apocalypse" else Defs.ZONE_UNLOCKS
+	for k in zmap:
 		if zones_unlocked.has(k):
 			continue
-		var zc: Dictionary = Defs.ZONE_UNLOCKS[k]
+		var zc: Dictionary = zmap[k]
 		var zok := true
 		if zc.has("pop") and peak_pop < int(zc["pop"]):
 			zok = false
@@ -3228,6 +3264,8 @@ func repair(i: int) -> String:
 	if type[i] != Defs.NONE:
 		ruins.erase(i)
 		return "ช่องนี้ถูกใช้แล้ว"
+	if not in_safe_zone(i):
+		return "นอกเขตปลอดภัย: สร้างค่ายทหาร/ท่ายานรับส่งใกล้ๆ ก่อนเพื่อกู้ซาก"
 	var cost := repair_cost(i)
 	if money < cost:
 		return "เงินไม่พอซ่อม ($%d)" % int(ceil(cost))
