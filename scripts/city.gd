@@ -1825,9 +1825,9 @@ func _producer_output(i: int) -> Array:
 		Defs.DEEPFISH:
 			return [com, 22.0 * minf(1.0, _count_terrain(i, Defs.T_SCHOOL, Defs.DEEP_R) / 9.0) * (1.0 - 0.6 * pollution)]
 		Defs.OILRIG:
-			return [com, minf(Defs.OIL_OUTPUT, float(fields.get(i, Defs.OIL_RESERVE)))]
+			return [com, Defs.OIL_OUTPUT]
 		Defs.GASRIG:
-			return [com, minf(Defs.GAS_OUTPUT, float(fields.get(i, Defs.GAS_RESERVE)))]
+			return [com, Defs.GAS_OUTPUT]
 	return [com, 0.0]
 
 
@@ -1893,6 +1893,15 @@ func _pt(label: String) -> void:
 	_pt_last = now
 
 
+var _sub_counts_rev := -1
+var _fiber_counts_rev := -1
+var _pipe_n_cache := 0
+var _sewer_n_cache := 0
+var _track_n_cache := 0
+var _mtrack_n_cache := 0
+var _fiber_n_cache := 0
+
+
 func tick(economy: bool = true) -> void:
 	if economy:
 		_advance_hazards()
@@ -1914,6 +1923,7 @@ func tick(economy: bool = true) -> void:
 	var landfill_cap := 0.0
 	var treat_cap := 0.0
 	var upkeep := 0.0
+
 	var fiber_n := 0
 	var sewer_n := 0
 	var up_fiber := float(Defs.INFO[Defs.FIBER].get("upkeep", 0.0))
@@ -1921,21 +1931,30 @@ func tick(economy: bool = true) -> void:
 	var up_sewer := float(Defs.INFO[Defs.SEWER].get("upkeep", 0.0))
 	var up_track := float(Defs.INFO[Defs.TRACK].get("upkeep", 0.0))
 	var up_mtrack := float(Defs.INFO[Defs.MTRACK].get("upkeep", 0.0))
-	var pipe_n := 0
-	var track_n := 0
-	var mtrack_n := 0
-	for fi in n:
-		if fiber[fi] > 0:
-			fiber_n += 1
-		if pipe[fi] == 1:
-			pipe_n += 1
-		if sewer[fi] == 1:
-			sewer_n += 1
-		var rf := rail[fi]
-		if rf == 1:
-			track_n += 1
-		elif rf == 2:
-			mtrack_n += 1
+	if _sub_counts_rev != sub_rev:
+		_sub_counts_rev = sub_rev
+		_pipe_n_cache = 0; _sewer_n_cache = 0; _track_n_cache = 0; _mtrack_n_cache = 0
+		for fi in n:
+			if pipe[fi] == 1:
+				_pipe_n_cache += 1
+			if sewer[fi] == 1:
+				_sewer_n_cache += 1
+			var rf := rail[fi]
+			if rf == 1:
+				_track_n_cache += 1
+			elif rf == 2:
+				_mtrack_n_cache += 1
+	if _fiber_counts_rev != fiber_rev:
+		_fiber_counts_rev = fiber_rev
+		_fiber_n_cache = 0
+		for fi in n:
+			if fiber[fi] > 0:
+				_fiber_n_cache += 1
+	fiber_n = _fiber_n_cache
+	var pipe_n := _pipe_n_cache
+	sewer_n = _sewer_n_cache
+	var track_n := _track_n_cache
+	var mtrack_n := _mtrack_n_cache
 	upkeep += fiber_n * up_fiber + pipe_n * up_pipe + sewer_n * up_sewer + track_n * up_track + mtrack_n * up_mtrack
 	var asset_value := 0.0
 	var upg2 := 0
@@ -2294,11 +2313,9 @@ func tick(economy: bool = true) -> void:
 		if rc < 0:
 			continue
 		var o := _producer_output(i)
-		var o_amt: float = o[1] * skill_mult * lvm(i)
+		var o_amt: float = minf(o[1] * skill_mult * lvm(i), o[1] * 1.3 * lvm(i))   # จำกัดเพดานผลผลิตต่อรอบ/วันตามระดับอัปเกรด (ทรัพยากรไม่หมด)
 		goods[rc][o[0]] += o_amt
 		produced += o_amt
-		if economy and fields.has(i):
-			fields[i] = maxf(0.0, float(fields[i]) - o_amt)
 	var shop_w := 0.0
 	for i in active_shops:
 		var rc := _road_comp_of(i, rcomp)
@@ -2410,6 +2427,12 @@ func tick(economy: bool = true) -> void:
 		weird_bonus += 10.0 + pop * 0.5    # นักท่องเที่ยวชมแสงเหนือ
 	if fx.has("whale"):
 		weird_bonus += 10.0 + lay_cnt[3] * 12.0   # วาฬนำโชคให้ธุรกิจใต้ทะเล
+	if fx.has("songkran"):
+		weird_bonus += 18.0 + pop * 0.65          # เทศกาลสงกรานต์: นักท่องเที่ยวคึกคัก
+	if fx.has("loykrathong"):
+		weird_bonus += 15.0 + pop * 0.55          # คืนลอยกระทง: รายได้ท่องเที่ยวพุ่ง
+	if fx.has("templefair"):
+		weird_bonus += 12.0 + pop * 0.45          # งานวัดประจำปี: เงินสะพัดทั่วเมือง
 	var comm := _comm_calc(active_houses, float(pop))
 	var sig_cov: float = comm["signal"]
 	var telco_rev: float = comm["rev"]
@@ -2656,6 +2679,10 @@ func plan_weird(destructive: bool) -> Dictionary:
 	opts.append([2.0, "rain", land if not land.is_empty() else built])
 	opts.append([2.0, "aurora", built if not built.is_empty() else land])
 	opts.append([1.5, "whale", sea if not sea.is_empty() else land])
+	opts.append([2.0, "songkran", built if not built.is_empty() else land])
+	opts.append([2.0, "loykrathong", built if not built.is_empty() else land])
+	opts.append([2.0, "templefair", built if not built.is_empty() else land])
+	opts.append([1.8, "tuktuk_rally", built if not built.is_empty() else land])
 	# ค้นพบแหล่งทรัพยากรใหม่: ใต้น้ำ (น้ำมัน/ก๊าซ) หรือใต้ดิน (แร่) บนช่องว่างที่ยังไม่มีอะไร
 	var disc := []
 	for _t in 60:
@@ -2729,6 +2756,18 @@ func plan_weird(destructive: bool) -> Dictionary:
 				plan["sub"] = "fish" if rng_d.randf() < 0.5 else "gold"
 				plan["name"] = "ฝนปลา" if plan["sub"] == "fish" else "ฝนทอง"
 				plan["delay"] = 1.5
+			"songkran":
+				plan["name"] = "เทศกาลสงกรานต์"
+				plan["delay"] = 1.0
+			"loykrathong":
+				plan["name"] = "คืนลอยกระทง"
+				plan["delay"] = 1.0
+			"templefair":
+				plan["name"] = "งานวัดประจำปี"
+				plan["delay"] = 1.0
+			"tuktuk_rally":
+				plan["name"] = "ขบวนรถตุ๊กตุ๊กนานาชาติ"
+				plan["delay"] = 1.0
 		return plan
 	return {}
 
@@ -2789,6 +2828,27 @@ func strike_weird(plan: Dictionary) -> Dictionary:
 		"solar":
 			fx["solar"] = 10
 			msg = "พายุสุริยะ! กำลังผลิตไฟบนพื้นดินและชั้นฟ้าเหลือ 35% นาน 30 วินาที (ใต้ดินและใต้น้ำปลอดภัย)"
+		"songkran":
+			fx["songkran"] = 25
+			if not sandbox:
+				gain = float(rng_d.randi_range(250, 650))
+				money += gain
+			msg = "เทศกาลสงกรานต์! นักท่องเที่ยวแห่เล่นน้ำ รายได้ท่องเที่ยวพุ่ง 75 วินาที%s" % ((" +$%d" % int(gain)) if gain > 0.0 else "")
+		"loykrathong":
+			fx["loykrathong"] = 25
+			msg = "คืนลอยกระทง! ชาวเมืองและนักท่องเที่ยวร่วมลอยกระทงริมน้ำ รายได้ท่องเที่ยวเพิ่ม 75 วินาที"
+		"templefair":
+			fx["templefair"] = 25
+			if not sandbox:
+				gain = float(rng_d.randi_range(300, 800))
+				money += gain
+			msg = "งานวัดประจำปี! ร้านค้าคึกคัก เงินสะพัดทั่วเมือง%s" % ((" +$%d" % int(gain)) if gain > 0.0 else "")
+		"tuktuk_rally":
+			fx["templefair"] = 18
+			if not sandbox:
+				gain = float(rng_d.randi_range(250, 700))
+				money += gain
+			msg = "ขบวนรถตุ๊กตุ๊กนานาชาติ! ดึงดูดนักท่องเที่ยวต่างชาติเข้าเมือง%s" % ((" +$%d" % int(gain)) if gain > 0.0 else "")
 		"kraken":
 			var i0: int = plan["i"]
 			var cand := []

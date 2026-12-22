@@ -35,6 +35,10 @@ var fish_list: Array = []
 var fish_mmi: MultiMeshInstance3D
 var cloud_list: Array = []
 var cloud_mmi: MultiMeshInstance3D
+var penguin_list: Array = []
+var penguin_mmi: MultiMeshInstance3D
+var bear_list: Array = []
+var bear_mmi: MultiMeshInstance3D
 var cat_btns := {}
 var env: Environment
 var sun: DirectionalLight3D
@@ -76,7 +80,12 @@ var gfx_btn: Button
 var toast_panel: PanelContainer
 var toast_label: Label
 var mat_vc: BendMat
-var warn_mats := {}
+var warn_inner_mmi: MultiMeshInstance3D
+var warn_outer_mmi: MultiMeshInstance3D
+var pipe_mmi: MultiMeshInstance3D
+var sewer_mmi: MultiMeshInstance3D
+var road_mats: Array = []
+const WARN_COLORS := [Color("#ff3b30"), Color("#ffd60a"), Color("#0a84ff"), Color("#8e5a2b"), Color("#38d9a9"), Color("#d96bff")]
 var pressing := false
 var panning := false
 var moved := 0.0
@@ -178,14 +187,54 @@ func _ready() -> void:
 	cursor.visible = false
 	add_child(cursor)
 
-	var wc := {"road": Color("#ff3b30"), "power": Color("#ffd60a"), "water": Color("#0a84ff"), "waste": Color("#8e5a2b"), "sewage": Color("#38d9a9"), "comm": Color("#d96bff")}
-	for k in wc:
-		warn_mats[k] = BendMat.make(false, true, false, false, wc[k])
+	var w_inner := BoxMesh.new()
+	w_inner.size = Vector3(0.115, 0.115, 0.115)
+	var w_outer := BoxMesh.new()
+	w_outer.size = Vector3(0.152, 0.152, 0.152)
+	var wi_mm := MultiMesh.new()
+	wi_mm.transform_format = MultiMesh.TRANSFORM_3D
+	wi_mm.use_colors = true
+	wi_mm.mesh = w_inner
+	warn_inner_mmi = MultiMeshInstance3D.new()
+	warn_inner_mmi.multimesh = wi_mm
+	warn_inner_mmi.material_override = BendMat.make(true, true, false, false, Color.WHITE)
+	warn_inner_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(warn_inner_mmi)
+	var wo_mm := MultiMesh.new()
+	wo_mm.transform_format = MultiMesh.TRANSFORM_3D
+	wo_mm.mesh = w_outer
 	var bmat := StandardMaterial3D.new()
 	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bmat.albedo_color = Color("#121722")
 	bmat.cull_mode = BaseMaterial3D.CULL_FRONT
-	warn_mats["_border"] = bmat
+	warn_outer_mmi = MultiMeshInstance3D.new()
+	warn_outer_mmi.multimesh = wo_mm
+	warn_outer_mmi.material_override = bmat
+	warn_outer_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(warn_outer_mmi)
+
+	road_mats.clear()
+	for rb in 9:
+		var rm: BendMat = mat_vc.duplicate()
+		rm.albedo_color = Color.WHITE.lerp(Color(1.0, 0.35, 0.3), float(rb) / 8.0)
+		road_mats.append(rm)
+
+	var p_mm := MultiMesh.new()
+	p_mm.transform_format = MultiMesh.TRANSFORM_3D
+	p_mm.mesh = LP.build(Defs.PIPE, 0)
+	pipe_mmi = MultiMeshInstance3D.new()
+	pipe_mmi.multimesh = p_mm
+	pipe_mmi.material_override = mat_vc
+	pipe_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pipe_mmi)
+	var s_mm := MultiMesh.new()
+	s_mm.transform_format = MultiMesh.TRANSFORM_3D
+	s_mm.mesh = LP.build(Defs.SEWER, 0)
+	sewer_mmi = MultiMeshInstance3D.new()
+	sewer_mmi.multimesh = s_mm
+	sewer_mmi.material_override = mat_vc
+	sewer_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sewer_mmi)
 
 	glass_mat = BendMat.make(true, false, true, true, Color.WHITE)
 	window_on = BendMat.make(false, false, false, false, Color(0.75, 0.85, 0.95))
@@ -1105,71 +1154,231 @@ func _capsule_mesh(mask: int, layer: int = 4) -> ArrayMesh:
 	return mesh_cache[key]
 
 
-# ---------------------------------------------------------------- ยานอวกาศรับส่ง (บินระหว่างท่า ข้ามชั้นได้)
+# ---------------------------------------------------------------- ยานอวกาศหลายรูปแบบ (บินระหว่างท่า/ฐาน ข้ามชั้นได้)
 var shuttles := []
+const PRIV_COLS := [Color("#38bdf8"), Color("#a78bfa"), Color("#f472b6"), Color("#34d399")]
+
+
+func _craft_mesh(kind: String, variant: int = 0) -> ArrayMesh:
+	var key := "craft_%s_%d" % [kind, variant]
+	if not mesh_cache.has(key):
+		match kind:
+			"passenger": mesh_cache[key] = LP.shuttle()
+			"private": mesh_cache[key] = LP.space_private(PRIV_COLS[variant % PRIV_COLS.size()])
+			"cargo": mesh_cache[key] = LP.space_cargo()
+			"heavy_cargo": mesh_cache[key] = LP.space_heavy_cargo()
+			"military": mesh_cache[key] = LP.space_military()
+			"fighter": mesh_cache[key] = LP.space_fighter()
+			"f22": mesh_cache[key] = LP.jet_f22()
+			"f16": mesh_cache[key] = LP.jet_f16()
+			"helicopter": mesh_cache[key] = LP.helicopter()
+			"airplane": mesh_cache[key] = LP.airplane()
+			_: mesh_cache[key] = LP.shuttle()
+	return mesh_cache[key]
+
+
+func _active_of(types: Array) -> Array:
+	var res := []
+	for i in nodes:
+		if types.has(city.type[i]) and city.active[i]:
+			res.append(i)
+	return res
 
 
 func _sync_shuttles() -> void:
 	var ports := _active_ports()
-	var want := 0 if ports.size() < 2 else mini(6, ports.size() + 1)
-	while shuttles.size() > want:
-		var old = shuttles.pop_back()
-		old["n"].queue_free()
-	while shuttles.size() < want:
-		var mi := _mi()
-		if not mesh_cache.has("shuttle"):
-			mesh_cache["shuttle"] = LP.shuttle()
-		mi.mesh = mesh_cache["shuttle"]
-		mi.material_override = mat_vc
-		mi.scale = Vector3.ONE * 1.5
-		add_child(mi)
-		var a: int = ports[randi() % ports.size()]
-		shuttles.append({"n": mi, "a": a, "b": a, "t": 1.0, "dur": 6.0})
+	var mil := _active_of([Defs.MILITARY_CAMP, Defs.COMMAND_HQ, Defs.MISSILE_BASE, Defs.SAM])
+	var defs := _active_of([Defs.COMMAND_HQ, Defs.MILITARY_CAMP, Defs.RADAR, Defs.SAM, Defs.MISSILE_BASE])
+	var ind_hubs := _active_of([Defs.LAUNCHPAD, Defs.ASTEROIDMINE, Defs.EXPORT])
+	var helis := _active_of([Defs.HELIPAD])
+	var airfields := _active_of([Defs.AIRFIELD, Defs.AIRPORT])
+	var plan: Array[String] = []
+	if ports.size() >= 2:
+		for _i in mini(3, ports.size()):
+			plan.append("passenger")
+		for _i in mini(3, 1 + int(ports.size() / 2)):
+			plan.append("private")
+		for _i in mini(2, ports.size()):
+			plan.append("cargo")
+		if ports.size() >= 3 or ind_hubs.size() > 0:
+			for _i in (2 if ports.size() >= 4 else 1):
+				plan.append("heavy_cargo")
+	if mil.size() > 0 and (mil.size() + ports.size()) >= 2:
+		for _i in mini(2, mil.size()):
+			plan.append("military")
+	if defs.size() > 0:
+		var jet_cycle := ["f22", "f16", "fighter"]
+		for j in mini(4, defs.size() + 1):
+			plan.append(jet_cycle[j % jet_cycle.size()])
+	if helis.size() > 0:
+		for _i in mini(3, helis.size() + 1):
+			plan.append("helicopter")
+	if airfields.size() > 0:
+		for _i in mini(3, airfields.size() + 1):
+			plan.append("airplane")
+	var have_kinds := []
+	for s in shuttles:
+		have_kinds.append(s["kind"])
+	if have_kinds != plan:
+		for old in shuttles:
+			(old["n"] as Node).queue_free()
+		shuttles.clear()
+		var scale_map := {"passenger": 1.5, "private": 1.05, "cargo": 1.45, "heavy_cargo": 2.05, "military": 1.65, "fighter": 1.25, "f22": 1.4, "f16": 1.3, "helicopter": 1.35, "airplane": 1.7}
+		for idx in plan.size():
+			var kind: String = plan[idx]
+			var mi := _mi()
+			mi.mesh = _craft_mesh(kind, idx)
+			mi.material_override = mat_vc
+			mi.scale = Vector3.ONE * float(scale_map.get(kind, 1.4))
+			add_child(mi)
+			var is_patrol := (kind == "fighter" or kind == "f22" or kind == "f16")
+			var anchors: Array = defs if is_patrol else (helis if kind == "helicopter" else (airfields if kind == "airplane" else (mil if kind == "military" and mil.size() >= 2 else ports)))
+			var a: int = anchors[randi() % anchors.size()]
+			shuttles.append({
+				"n": mi, "kind": kind, "a": a, "b": a,
+				"t": randf() if (is_patrol or kind == "helicopter" or kind == "airplane") else 1.0,
+				"dur": 6.0, "weave": (1.0 if (idx % 2) == 0 else -1.0) * randf_range(1.4, 2.8),
+				"phase": randf() * TAU, "radius": randf_range(6.0, 9.5), "alt": randf_range(2.8, 4.5)
+			})
 
 
 func _active_ports() -> Array:
-	var ports := []
-	for i in nodes:
-		if city.type[i] == Defs.SHUTTLEPORT and city.active[i]:
-			ports.append(i)
-	return ports
+	return _active_of([Defs.SHUTTLEPORT])
+
+
+func _craft_pos(s: Dictionary, t_val: float, pa: Vector3, pb: Vector3) -> Vector3:
+	var kind: String = s["kind"]
+	if kind == "fighter" or kind == "f22" or kind == "f16":
+		var ang: float = t_val * TAU + float(s["phase"])
+		var r: float = float(s["radius"]) * (1.25 if kind == "f22" else (1.1 if kind == "f16" else 1.0))
+		var alt: float = float(s["alt"]) + (0.9 if kind == "f22" else (0.4 if kind == "f16" else 0.0))
+		return pa + Vector3(sin(ang) * r, alt + sin(ang * 2.0) * 0.65, sin(ang * 2.0) * (r * 0.52))
+	if kind == "airplane" and pa.distance_to(pb) < 0.5:
+		var ang2: float = t_val * TAU + float(s["phase"])
+		var r2: float = float(s["radius"]) * 1.85
+		return pa + Vector3(cos(ang2) * r2, 3.6 + sin(ang2) * 0.9, sin(ang2) * (r2 * 0.7))
+	var dist := pa.distance_to(pb)
+	if kind == "military" or kind == "helicopter":
+		var cruise_h := clampf(dist * 0.06, 1.6, 3.2) if kind == "military" else clampf(dist * 0.08, 1.8, 3.6)
+		if t_val < 0.14:
+			var u := t_val / 0.14
+			return pa + Vector3(0, cruise_h * (u * u * (3.0 - 2.0 * u)), 0)
+		elif t_val > 0.86:
+			var u := (1.0 - t_val) / 0.14
+			return pb + Vector3(0, cruise_h * (u * u * (3.0 - 2.0 * u)), 0)
+		var u := (t_val - 0.14) / 0.72
+		var e := u * u * (3.0 - 2.0 * u)
+		return pa.lerp(pb, e) + Vector3(0, cruise_h, 0)
+	if kind == "cargo" or kind == "heavy_cargo":
+		var arc := clampf(dist * (0.16 if kind == "heavy_cargo" else 0.11), 2.0, 7.5)
+		var hover_h := 1.25 if kind == "heavy_cargo" else 0.95
+		if t_val < 0.10:
+			var u := t_val / 0.10
+			return pa + Vector3(0, hover_h * u, 0)
+		elif t_val > 0.90:
+			var u := (1.0 - t_val) / 0.10
+			return pb + Vector3(0, hover_h * u, 0)
+		var u := (t_val - 0.10) / 0.80
+		var e := u * u * (3.0 - 2.0 * u)
+		return pa.lerp(pb, e) + Vector3(0, hover_h + sin(PI * e) * arc, 0)
+	var arc2 := clampf(dist * (0.10 if kind == "private" else 0.14), 1.5, 6.2)
+	var e2 := t_val * t_val * (3.0 - 2.0 * t_val)
+	var pos := pa.lerp(pb, e2) + Vector3(0, sin(PI * e2) * arc2, 0)
+	if kind == "private":
+		var dir := pb - pa
+		dir.y = 0.0
+		if dir.length() > 0.01:
+			var perp := Vector3(-dir.z, 0, dir.x).normalized()
+			pos += perp * sin(PI * 2.0 * e2) * float(s["weave"])
+	return pos
 
 
 func _update_shuttles(delta: float) -> void:
 	if shuttles.is_empty():
 		return
+	var ports := _active_ports()
+	var mil := _active_of([Defs.MILITARY_CAMP, Defs.COMMAND_HQ, Defs.MISSILE_BASE, Defs.SAM])
+	var defs := _active_of([Defs.COMMAND_HQ, Defs.MILITARY_CAMP, Defs.RADAR, Defs.SAM, Defs.MISSILE_BASE])
+	var helis := _active_of([Defs.HELIPAD])
+	var airfields := _active_of([Defs.AIRFIELD, Defs.AIRPORT])
 	for s in shuttles:
 		var n: Node3D = s["n"]
-		if s["t"] >= 1.0 or city.type[s["a"]] != Defs.SHUTTLEPORT or city.type[s["b"]] != Defs.SHUTTLEPORT:
-			var ports := _active_ports()
-			if ports.size() < 2:
+		var kind: String = s["kind"]
+		if kind == "fighter" or kind == "f22" or kind == "f16":
+			if defs.is_empty():
+				n.visible = false
+				continue
+			if not defs.has(s["a"]):
+				s["a"] = defs[randi() % defs.size()]
+			n.visible = true
+			var loop_dur := 6.2 if kind == "f22" else (6.8 if kind == "f16" else 7.5)
+			s["t"] = fposmod(float(s["t"]) + delta / loop_dur, 1.0)
+			var pa := _cell_center(s["a"])
+			var t := float(s["t"])
+			var pos := _craft_pos(s, t, pa, pa)
+			var pos2 := _craft_pos(s, fposmod(t + 0.015, 1.0), pa, pa)
+			n.position = pos
+			var fwd := pos2 - pos
+			if fwd.length() > 0.001:
+				n.look_at(pos + fwd, Vector3.UP)
+				n.rotate_object_local(Vector3.UP, PI)
+				n.rotate_object_local(Vector3.FORWARD, cos(t * TAU * 2.0) * 0.55)
+			continue
+		var pool: Array = []
+		if kind == "military":
+			pool = mil + ports
+		elif kind == "helicopter":
+			pool = helis + _active_of([Defs.HOTEL, Defs.FIRESTATION])
+		elif kind == "airplane":
+			pool = airfields
+		else:
+			pool = ports
+		if kind == "airplane" and pool.size() == 1:
+			n.visible = true
+			s["a"] = pool[0]
+			s["b"] = pool[0]
+			s["t"] = fposmod(float(s["t"]) + delta / 11.0, 1.0)
+			var pa_a := _cell_center(s["a"]) + Vector3(0, 0.45, 0)
+			var t_a := float(s["t"])
+			var pos_a := _craft_pos(s, t_a, pa_a, pa_a)
+			var pos2_a := _craft_pos(s, fposmod(t_a + 0.012, 1.0), pa_a, pa_a)
+			n.position = pos_a
+			var fwd_a := pos2_a - pos_a
+			if fwd_a.length() > 0.001:
+				n.look_at(pos_a + fwd_a, Vector3.UP)
+				n.rotate_object_local(Vector3.UP, PI)
+				n.rotate_object_local(Vector3.FORWARD, 0.28)
+			continue
+		if s["t"] >= 1.0 or not pool.has(s["a"]) or not pool.has(s["b"]):
+			if pool.size() < 2:
 				n.visible = false
 				continue
 			n.visible = true
-			var a: int = s["b"] if city.type[s["b"]] == Defs.SHUTTLEPORT else ports[randi() % ports.size()]
-			var b: int = ports[randi() % ports.size()]
+			var a: int = s["b"] if pool.has(s["b"]) else pool[randi() % pool.size()]
+			var b: int = pool[randi() % pool.size()]
 			var tries := 0
 			while b == a and tries < 8:
-				b = ports[randi() % ports.size()]
+				b = pool[randi() % pool.size()]
 				tries += 1
 			s["a"] = a
 			s["b"] = b
 			s["t"] = 0.0
-			s["dur"] = 4.0 + (_cell_center(a) - _cell_center(b)).length() / 7.0
-		s["t"] += delta / s["dur"]
+			var base_dur := 4.0 + (_cell_center(a) - _cell_center(b)).length() / 7.0
+			var spd := 0.72 if kind == "private" else (1.75 if kind == "heavy_cargo" else (1.25 if kind == "cargo" else (0.85 if kind == "military" else 1.0)))
+			s["dur"] = base_dur * spd
+		s["t"] += delta / float(s["dur"])
 		var t := clampf(s["t"], 0.0, 1.0)
 		var pa := _cell_center(s["a"]) + Vector3(0, 0.45, 0)
 		var pb := _cell_center(s["b"]) + Vector3(0, 0.45, 0)
-		var arc := clampf((pa - pb).length() * 0.12, 1.5, 6.0)
-		var e := t * t * (3.0 - 2.0 * t)
-		var pos := pa.lerp(pb, e) + Vector3(0, sin(PI * e) * arc, 0)
-		var ahead := clampf(t + 0.02, 0.0, 1.0)
-		var e2 := ahead * ahead * (3.0 - 2.0 * ahead)
-		var pos2 := pa.lerp(pb, e2) + Vector3(0, sin(PI * e2) * arc, 0)
+		var pos := _craft_pos(s, t, pa, pb)
+		var pos2 := _craft_pos(s, clampf(t + 0.02, 0.0, 1.0), pa, pb)
 		n.position = pos
-		if pos2.distance_to(pos) > 0.001:
-			n.look_at(n.position + (pos2 - pos), Vector3.UP)
+		var fwd := pos2 - pos
+		if fwd.length() > 0.001:
+			n.look_at(pos + fwd, Vector3.UP)
 			n.rotate_object_local(Vector3.UP, PI)   # หัวยานชี้ไปทิศ +z ของโมเดล
+			if kind == "private":
+				n.rotate_object_local(Vector3.FORWARD, cos(PI * 2.0 * t) * 0.42 * signf(float(s["weave"])))
 
 
 # ---------------------------------------------------------------- เรือในทะเล
@@ -2482,7 +2691,6 @@ func _create_moon_test_save(slot: int = 5) -> bool:
 	c.place(Defs.WARNCENTER, cx + 7, cz + 1, k)
 	c.place(Defs.CELLTOWER, cx + 3, cz + 1, k)
 	c.place(Defs.FIBER, cx + 4, cz - 1, k)
-	c.place(Defs.SHUTTLEPORT, cx - 9, cz + 1, k)
 	# Outside-dome zone past the East CAR_GATE (solar, asteroid mine, launchpad, radar/SAM)
 	for x in range(rim_x + 1, rim_x + 13):
 		c.terrain[c.idx(x, cz, k)] = Defs.T_GRASS
@@ -2499,6 +2707,7 @@ func _create_moon_test_save(slot: int = 5) -> bool:
 	c.place(Defs.SOLARARRAY, rim_x + 5, cz - 1, k)
 	c.place(Defs.ASTEROIDMINE, rim_x + 6, cz + 1, k)
 	c.place(Defs.LAUNCHPAD, rim_x + 8, cz - 1, k)
+	c.place(Defs.SHUTTLEPORT, rim_x + 9, cz - 1, k)
 	c.place(Defs.RADAR, rim_x + 3, cz + 1, k)
 	c.place(Defs.SAM, rim_x + 4, cz + 1, k)
 	c.place(Defs.POLE, rim_x + 2, cz + 1, k)
@@ -2586,6 +2795,7 @@ func _rebuild_world() -> void:
 		(city.terrain_dirty_chunks[ck] as Dictionary).clear()
 	_build_fish()
 	_build_clouds()
+	_build_arctic_wildlife()
 
 
 func _build_fish() -> void:
@@ -2695,6 +2905,122 @@ func _build_clouds() -> void:
 	layer_roots[5].add_child(cloud_mmi)
 
 
+func _arctic_open_cell(x: int, z: int) -> bool:
+	if x < 2 or x >= City.N - 2 or z < 2 or z >= City.N - 2:
+		return false
+	var ci := city.idx(x, z, 1)
+	if city.type[ci] != Defs.NONE:
+		return false
+	var tr := city.terrain[ci]
+	return tr == Defs.T_GRASS or tr == Defs.T_SAND
+
+
+func _build_arctic_wildlife() -> void:
+	for old in [penguin_mmi, bear_mmi]:
+		if old != null:
+			old.queue_free()
+	penguin_mmi = null
+	bear_mmi = null
+	penguin_list.clear()
+	bear_list.clear()
+	if city == null or city.region != "arctic":
+		return
+	var open_cells: Array[Vector2i] = []
+	for z in range(2, City.N - 2):
+		for x in range(2, City.N - 2):
+			if _arctic_open_cell(x, z):
+				open_cells.append(Vector2i(x, z))
+	if open_cells.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2027
+	var base_y: float = Defs.LAYER_Y[1] + 0.04
+	if not mesh_cache.has("penguin_mm"):
+		mesh_cache["penguin_mm"] = LP.penguin()
+	var p_cnt := mini(28, open_cells.size())
+	var pmm := MultiMesh.new()
+	pmm.transform_format = MultiMesh.TRANSFORM_3D
+	pmm.mesh = mesh_cache["penguin_mm"]
+	pmm.instance_count = p_cnt
+	for i in p_cnt:
+		var c: Vector2i = open_cells[rng.randi() % open_cells.size()]
+		var pos := Vector3(c.x + rng.randf_range(0.2, 0.8), base_y, c.y + rng.randf_range(0.2, 0.8))
+		var sc := rng.randf_range(0.95, 1.35)
+		pmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * sc), pos))
+		penguin_list.append({"pos": pos, "tgt": pos, "wait": rng.randf_range(0.0, 2.5), "yaw": rng.randf() * TAU, "sc": sc, "sp": rng.randf_range(0.45, 0.75), "ph": rng.randf() * TAU})
+	penguin_mmi = MultiMeshInstance3D.new()
+	penguin_mmi.multimesh = pmm
+	penguin_mmi.material_override = mat_vc
+	penguin_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	layer_roots[1].add_child(penguin_mmi)
+	if not mesh_cache.has("bear_mm"):
+		mesh_cache["bear_mm"] = LP.polar_bear()
+	var b_cnt := mini(10, open_cells.size())
+	var bmm := MultiMesh.new()
+	bmm.transform_format = MultiMesh.TRANSFORM_3D
+	bmm.mesh = mesh_cache["bear_mm"]
+	bmm.instance_count = b_cnt
+	for i in b_cnt:
+		var c2: Vector2i = open_cells[rng.randi() % open_cells.size()]
+		var pos2 := Vector3(c2.x + 0.5, base_y, c2.y + 0.5)
+		var sc2 := rng.randf_range(1.15, 1.55)
+		bmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * sc2), pos2))
+		bear_list.append({"pos": pos2, "tgt": pos2, "wait": rng.randf_range(0.0, 3.5), "yaw": rng.randf() * TAU, "sc": sc2, "sp": rng.randf_range(0.55, 0.9), "ph": rng.randf() * TAU})
+	bear_mmi = MultiMeshInstance3D.new()
+	bear_mmi.multimesh = bmm
+	bear_mmi.material_override = mat_vc
+	bear_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	layer_roots[1].add_child(bear_mmi)
+
+
+func _step_wildlife_group(list: Array, mmi: MultiMeshInstance3D, delta: float, is_penguin: bool) -> void:
+	if mmi == null or list.is_empty():
+		return
+	var mm := mmi.multimesh
+	var base_y: float = Defs.LAYER_Y[1] + 0.04
+	for i in list.size():
+		var w: Dictionary = list[i]
+		var pos: Vector3 = w["pos"]
+		var tgt: Vector3 = w["tgt"]
+		w["ph"] = float(w["ph"]) + delta * (7.5 if is_penguin else 3.8)
+		if float(w["wait"]) > 0.0:
+			w["wait"] = float(w["wait"]) - delta
+		else:
+			var diff := Vector3(tgt.x - pos.x, 0.0, tgt.z - pos.z)
+			if diff.length() < 0.15:
+				var picked := false
+				for _t in 8:
+					var nx := clampi(int(pos.x) + randi_range(-6, 6), 2, City.N - 3)
+					var nz := clampi(int(pos.z) + randi_range(-6, 6), 2, City.N - 3)
+					if _arctic_open_cell(nx, nz):
+						w["tgt"] = Vector3(nx + randf_range(0.2, 0.8), base_y, nz + randf_range(0.2, 0.8))
+						picked = true
+						break
+				w["wait"] = randf_range(0.8, 3.2) if not picked else randf_range(0.4, 1.8)
+			else:
+				var step := diff.normalized() * float(w["sp"]) * delta
+				if step.length() >= diff.length():
+					pos = tgt
+					w["wait"] = randf_range(0.8, 3.0)
+				else:
+					pos += step
+				w["pos"] = pos
+				var ty := atan2(diff.x, diff.z)
+				w["yaw"] = lerp_angle(float(w["yaw"]), ty, minf(1.0, delta * 5.0))
+		var moving := float(w["wait"]) <= 0.0 and Vector2(tgt.x - pos.x, tgt.z - pos.z).length() >= 0.15
+		var waddle := sin(float(w["ph"])) * (0.18 if is_penguin else 0.04) if moving else 0.0
+		var hop := absf(sin(float(w["ph"]))) * (0.04 if is_penguin else 0.015) if moving else 0.0
+		var basis := Basis.from_euler(Vector3(0.0, float(w["yaw"]), waddle)).scaled(Vector3.ONE * float(w["sc"]))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(pos.x, base_y + hop, pos.z)))
+
+
+func _update_arctic_wildlife(delta: float) -> void:
+	if city == null or city.region != "arctic" or delta <= 0.0:
+		return
+	_step_wildlife_group(penguin_list, penguin_mmi, delta, true)
+	_step_wildlife_group(bear_list, bear_mmi, delta, false)
+
+
 func _update_clouds(delta: float) -> void:
 	if layer != 5 or cloud_mmi == null or not cloud_mmi.visible:
 		return
@@ -2777,26 +3103,52 @@ func _notification(what: int) -> void:
 # ---------------------------------------------------------------- ผู้คนและยานพาหนะ
 # car = รถยนต์ (ตามปริมาณจราจร), bus = รถบัส (ตามประชากร), truck = รถบรรทุก (ตามโรงงานที่ผลิต),
 # ped = คนเดินริมถนน (ตามประชากร), train = รถไฟฟ้าวิ่งบนราง/สถานี
-var movers := {"car": [], "bus": [], "truck": [], "train": [], "maglev": [], "pod": [], "hauler": []}
+var movers := {
+	"car": [], "taxi": [], "suv": [], "sports": [], "tuktuk": [], "songthaew": [], "van": [], "bus": [],
+	"truck": [], "semi": [], "police": [], "firetruck": [], "armored": [],
+	"train": [], "maglev": [], "pod": [], "hauler": []
+}
 var mover_mmis := {}   # kind -> MultiMeshInstance3D
 var peds := []   # คนเดินไปทำงาน: บ้าน -> ถนน -> ร้าน/โรงงาน ตามเวลา
 var mesh_cache := {}
-const SPEED := {"car": 1.6, "bus": 1.2, "truck": 1.1, "train": 2.4, "maglev": 5.0, "pod": 2.0, "hauler": 1.3}
+const SPEED := {
+	"car": 1.6, "taxi": 1.85, "suv": 1.5, "sports": 2.35, "tuktuk": 1.45, "songthaew": 1.3, "van": 1.35, "bus": 1.2,
+	"truck": 1.1, "semi": 0.95, "police": 2.0, "firetruck": 1.75, "armored": 1.25,
+	"train": 2.4, "maglev": 5.0, "pod": 2.0, "hauler": 1.3
+}
 const PED_SPEED := 1.0
-const LANE := {"car": 0.18, "bus": 0.18, "truck": 0.18, "train": 0.0, "maglev": 0.0, "pod": 0.08, "hauler": 0.08}
-const LIFT_H := {"car": 0.06, "bus": 0.06, "truck": 0.06, "train": 0.08, "maglev": 0.37, "pod": 0.09, "hauler": 0.06}
+const LANE := {
+	"car": 0.18, "taxi": 0.18, "suv": 0.18, "sports": 0.18, "tuktuk": 0.18, "songthaew": 0.18, "van": 0.18, "bus": 0.18,
+	"truck": 0.18, "semi": 0.18, "police": 0.18, "firetruck": 0.18, "armored": 0.18,
+	"train": 0.0, "maglev": 0.0, "pod": 0.08, "hauler": 0.08
+}
+const LIFT_H := {
+	"car": 0.06, "taxi": 0.06, "suv": 0.06, "sports": 0.06, "tuktuk": 0.06, "songthaew": 0.06, "van": 0.06, "bus": 0.06,
+	"truck": 0.06, "semi": 0.06, "police": 0.06, "firetruck": 0.06, "armored": 0.06,
+	"train": 0.08, "maglev": 0.37, "pod": 0.09, "hauler": 0.06
+}
 
 
 func _mover_mesh(kind: String) -> ArrayMesh:
 	var key := kind
-	if kind == "car" or kind == "pod":
+	if kind == "car" or kind == "pod" or kind == "suv" or kind == "sports":
 		key += str(randi() % 8)
 	if not mesh_cache.has(key):
 		var col := Color.from_hsv(randf(), 0.55, 0.95)
 		match kind:
 			"car": mesh_cache[key] = LP.car(col)
+			"taxi": mesh_cache[key] = LP.taxi()
+			"suv": mesh_cache[key] = LP.suv(Color.from_hsv(randf_range(0.0, 1.0), 0.45, 0.72))
+			"sports": mesh_cache[key] = LP.sports(Color.from_hsv(randf_range(0.0, 1.0), 0.78, 0.96))
+			"tuktuk": mesh_cache[key] = LP.tuktuk()
+			"songthaew": mesh_cache[key] = LP.songthaew()
+			"van": mesh_cache[key] = LP.van()
 			"bus": mesh_cache[key] = LP.bus()
 			"truck": mesh_cache[key] = LP.truck()
+			"semi": mesh_cache[key] = LP.semi()
+			"police": mesh_cache[key] = LP.police()
+			"firetruck": mesh_cache[key] = LP.firetruck()
+			"armored": mesh_cache[key] = LP.armored()
 			"maglev": mesh_cache[key] = LP.maglev()
 			"pod": mesh_cache[key] = LP.pod(Color.from_hsv(randf_range(0.5, 0.9), 0.45, 0.95))
 			"hauler": mesh_cache[key] = LP.hauler()
@@ -2874,14 +3226,45 @@ func _sync_movers() -> void:
 			elif city.rail[rci] == 2:
 				mtracks.append(rci)
 	var pop: int = city.stats.get("pop", 0)
-	var want := {"car": 0, "bus": 0, "truck": 0, "train": 0, "maglev": 0, "pod": 0, "hauler": 0}
+	var trade_n := int(city.stats.get("trade_n", 0))
+	var shops_n := 0
+	var fire_n := 0
+	var safe_n := 0
+	var mil_n := 0
+	for i in nodes:
+		var tt := city.type[i]
+		if not city.active[i]:
+			continue
+		if tt == Defs.SHOP or tt == Defs.MALL or tt == Defs.HOTEL:
+			shops_n += 1
+		elif tt == Defs.FIRESTATION:
+			fire_n += 1
+		elif tt == Defs.GOV_CENTER or tt == Defs.COURT or tt == Defs.WARNCENTER:
+			safe_n += 1
+		elif tt == Defs.MILITARY_CAMP or tt == Defs.COMMAND_HQ or tt == Defs.MISSILE_BASE or tt == Defs.SAM:
+			mil_n += 1
+	var want := {
+		"car": 0, "taxi": 0, "suv": 0, "sports": 0, "tuktuk": 0, "songthaew": 0, "van": 0, "bus": 0,
+		"truck": 0, "semi": 0, "police": 0, "firetruck": 0, "armored": 0,
+		"train": 0, "maglev": 0, "pod": 0, "hauler": 0
+	}
 	if not sroads.is_empty():
 		want["pod"] = mini(14, 2 + space_pop * 2)
 		want["hauler"] = mini(5, space_work * 2)
 	if not roads.is_empty():
-		want["car"] = mini(40, total / 2)
+		want["car"] = mini(26, total / 2)
+		want["suv"] = mini(10, total / 4)
+		want["taxi"] = mini(8, shops_n + pop / 50)
+		want["tuktuk"] = mini(8, 1 + shops_n + pop / 45)
+		want["songthaew"] = mini(6, 1 + pop / 50)
+		want["sports"] = mini(6, pop / 60)
+		want["van"] = mini(8, trade_n + shops_n / 2)
 		want["bus"] = mini(5, pop / 40)
-		want["truck"] = mini(8, int(city.stats.get("trade_n", 0)))
+		want["truck"] = mini(7, trade_n)
+		want["semi"] = mini(5, trade_n / 2)
+		want["police"] = mini(4, safe_n + mil_n)
+		want["firetruck"] = mini(3, fire_n)
+		want["armored"] = mini(4, mil_n)
 	if not tracks.is_empty() and city.stats.get("metro_cap", 0.0) > 0.0:
 		want["train"] = mini(4, stations / 2)
 	if not mtracks.is_empty() and city.stats.get("maglev_cap", 0.0) > 0.0:
@@ -3032,10 +3415,13 @@ func _ped_valid(p: Dictionary) -> bool:
 func _sync_peds() -> void:
 	var work_adj := {}
 	var homes := []
+	var has_temple := false
 	for i in nodes:
 		if not city.active[i]:
 			continue
 		var t := city.type[i]
+		if Defs.INFO.has(t) and str(Defs.INFO[t].get("name", "")) == "วัดไทย":
+			has_temple = true
 		if city.is_home(t):
 			if not city.by_metro[i]:
 				homes.append(i)
@@ -3074,8 +3460,10 @@ func _sync_peds() -> void:
 		var key := "ped" + str(randi() % 8)
 		if city.lk(h) == 4:
 			key = "astro" + str(randi() % 6)
+		elif city.lk(h) == 1 and has_temple and randf() < 0.24:
+			key = "monk"
 		if not mesh_cache.has(key):
-			mesh_cache[key] = LP.astronaut(Color.from_hsv(randf(), 0.7, 0.95)) if key.begins_with("astro") else LP.person(Color.from_hsv(randf(), 0.55, 0.95))
+			mesh_cache[key] = LP.monk() if key == "monk" else (LP.astronaut(Color.from_hsv(randf(), 0.7, 0.95)) if key.begins_with("astro") else LP.person(Color.from_hsv(randf(), 0.55, 0.95)))
 		mi.mesh = mesh_cache[key]
 		mi.material_override = mat_vc
 		mi.scale = Vector3.ONE * _ped_scale(city.lk(h))
@@ -3160,6 +3548,9 @@ func _mi() -> MeshInstance3D:
 
 
 func _update_cam() -> void:
+	if tpv_active:
+		_update_tpv_cam()
+		return
 	var b := Basis.from_euler(Vector3(deg_to_rad(-55.0), yaw, 0.0))
 	cam.transform = Transform3D(b, focus + b * Vector3(0, 0, dist))
 	BendMat.set_center(focus)
@@ -3310,6 +3701,9 @@ func _input(e: InputEvent) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if in_menu or quest_open:
+		return
+	if tpv_active:
+		_tpv_input(e)
 		return
 	if _touch_input(e):
 		return
@@ -3916,33 +4310,13 @@ func _sync_sub() -> void:
 	for key in snodes.keys():
 		var ci: int = key >> 2
 		var have := false
-		match key & 3:
-			0: have = city.pipe[ci] == 1 and _pipe_node(city.pipe, ci)
-			1: have = city.rail[ci] != 0
-			2: have = city.sewer[ci] == 1 and _pipe_node(city.sewer, ci)
+		if (key & 3) == 1:
+			have = city.rail[ci] != 0
 		if not have:
 			(snodes[key] as Node).queue_free()
 			snodes.erase(key)
-	for i in city.pipe.size():
-		var pv := int(city.pipe[i])
+	for i in city.rail.size():
 		var rv := int(city.rail[i])
-		var sv := int(city.sewer[i])
-		if pv == 0 and rv == 0 and sv == 0:
-			continue
-		if sv == 1 and not snodes.has(i * 4 + 2) and _pipe_node(city.sewer, i):
-			var ms := _mi()
-			ms.mesh = LP.build(Defs.SEWER, 0)
-			ms.material_override = mat_vc
-			ms.position = _cell_center(i)
-			layer_roots[city.lk(i)].add_child(ms)
-			snodes[i * 4 + 2] = ms
-		if pv == 1 and not snodes.has(i * 4) and _pipe_node(city.pipe, i):
-			var mi := _mi()
-			mi.mesh = LP.build(Defs.PIPE, 0)
-			mi.material_override = mat_vc
-			mi.position = _cell_center(i)
-			layer_roots[city.lk(i)].add_child(mi)
-			snodes[i * 4] = mi
 		if rv != 0:
 			var o := _rail_orient(i)
 			var key := i * 4 + 1
@@ -3962,6 +4336,38 @@ func _sync_sub() -> void:
 	for key in snodes:
 		_sub_node_vis(key >> 2, snodes[key])
 	_apply_sub_view()
+
+
+func _sync_pipe_mm() -> void:
+	if pipe_mmi == null or sewer_mmi == null or city == null:
+		return
+	var px: Array[Transform3D] = []
+	var sx: Array[Transform3D] = []
+	for i in city.pipe.size():
+		var pv := int(city.pipe[i])
+		var sv := int(city.sewer[i])
+		if pv == 0 and sv == 0:
+			continue
+		var lk := city.lk(i)
+		if lk != layer and not (layer == 5 and lk == 1):
+			continue
+		var has_sub := _has_sub_layer(lk)
+		if has_sub and not sub_view:
+			continue
+		var pos := _cell_center(i)
+		pos.y += 0.05 if not has_sub else (0.14 if city.type[i] != Defs.NONE else 0.0)
+		if pv == 1 and _pipe_node(city.pipe, i):
+			px.append(Transform3D(Basis.IDENTITY, pos))
+		if sv == 1 and _pipe_node(city.sewer, i):
+			sx.append(Transform3D(Basis.IDENTITY, pos))
+	pipe_mmi.multimesh.instance_count = px.size()
+	for k in px.size():
+		pipe_mmi.multimesh.set_instance_transform(k, px[k])
+	pipe_mmi.visible = px.size() > 0
+	sewer_mmi.multimesh.instance_count = sx.size()
+	for k in sx.size():
+		sewer_mmi.multimesh.set_instance_transform(k, sx[k])
+	sewer_mmi.visible = sx.size() > 0
 
 
 # โหมดมองใต้ผิว: อาคาร (ยกเว้นถนน/สถานี/ตู้) บนชั้นปัจจุบันถูกแทนด้วยกรอบสีโปร่งแสงบนพื้นให้หาจุดต่อสายได้ง่าย
@@ -4050,6 +4456,8 @@ func _apply_sub_view() -> void:
 		sub_btn.set_pressed_no_signal(sub_view)
 	_sync_grid()
 	_sync_sub_ghosts()
+	_sync_pipe_mm()
+	_sync_warnings()
 	if cables.size() == Defs.LAYERS:
 		_rebuild_cables()   # โหมดใต้ผิวต้องวาดสายใต้ดิน (ไฟ/สื่อสาร) เพิ่ม
 
@@ -4313,8 +4721,8 @@ func _describe(c: Vector2i) -> void:
 			Defs.T_ORE: _toast("แหล่งแร่หายาก: สร้างเหมืองแร่หายากได้ (ส่งออกแพงสุด) ผลึกม่วง/ฟ้าอยู่นอกโดม" if city.lk(i) == 4 else "แหล่งแร่: สร้างเหมืองแร่ได้ (ใต้ดินให้ผลผลิต x1.5)")
 			Defs.T_DOME: _toast("เขตโดม: อากาศหายใจได้ สร้างที่อยู่อาศัย ร้านค้า ท่องเที่ยว บริการ ได้ (นอกโดมสร้างไม่ได้)")
 			Defs.T_SAND: _toast("ชายหาด: สร้างได้เหมือนที่ว่าง และเป็นที่ตั้งของสิ่งปลูกสร้างริมหาด")
-			Defs.T_OIL: _toast("แหล่งน้ำมัน: สร้างแท่นขุดได้ (บ่อละ 3000 หน่วย ขุดแล้วหมด ส่งออก $5/หน่วย ลดดัชนีสิ่งแวดล้อม 4)")
-			Defs.T_GAS: _toast("แหล่งก๊าซธรรมชาติ: สร้างแท่นขุดได้ (บ่อละ 3500 หน่วย ขุดแล้วหมด ส่งออก $4.5/หน่วย ลดดัชนี 1.5)")
+			Defs.T_OIL: _toast("แหล่งน้ำมัน: สร้างแท่นขุดได้ (ไม่หมด มีลิมิตต่อวัน อัปเกรดเพิ่มกำลังผลิตได้ ส่งออก $5/หน่วย ลดดัชนีสิ่งแวดล้อม 4)")
+			Defs.T_GAS: _toast("แหล่งก๊าซธรรมชาติ: สร้างแท่นขุดได้ (ไม่หมด มีลิมิตต่อวัน อัปเกรดเพิ่มกำลังผลิตได้ ส่งออก $4.5/หน่วย ลดดัชนี 1.5)")
 			Defs.T_SCHOOL: _toast("ฝูงปลาทะเล: สร้างเรือประมงทะเลในรัศมี 3 ช่อง (ต้องมีฝูงปลา 3+ ช่อง)")
 			_: _toast("ที่ว่าง (ปลูกต้นไม้ได้ นับเป็นพื้นที่สีเขียว)")
 	else:
@@ -4324,13 +4732,12 @@ func _describe(c: Vector2i) -> void:
 
 # ---------------------------------------------------------------- สร้างวัตถุ 3D
 # วัสดุของถนน: พื้นผิว 0 = ตัวถนน (ย้อมสีตามความหนาแน่นรถ) 1 = ไฟเรืองแสง 2 = กระจกโปร่งใส (ท่อใต้น้ำ)
-func _road_mats(mi: MeshInstance3D) -> void:
-	var m = mi.get_meta("rmat") if mi.has_meta("rmat") else null
-	if m == null:
-		m = mat_vc.duplicate()
-		mi.set_meta("rmat", m)
+func _road_mats(mi: MeshInstance3D, bucket: int = 0) -> void:
 	mi.material_override = null
-	mi.set_surface_override_material(0, m)
+	var b := clampi(bucket, 0, road_mats.size() - 1)
+	if int(mi.get_meta("rb", -1)) != b and road_mats.size() > 0:
+		mi.set_meta("rb", b)
+		mi.set_surface_override_material(0, road_mats[b])
 	var sc := mi.mesh.get_surface_count()
 	if sc > 1:
 		mi.set_surface_override_material(1, window_on)
@@ -4343,11 +4750,12 @@ func _mesh_seed(t: int, i: int) -> int:
 		return 0
 	if t == Defs.CURVE or t == Defs.HIGHWAY or t == Defs.EXPRESSWAY or t == Defs.CAR_GATE:
 		return _road_mask(i)
-	if t == Defs.ROAD:   # bit0-3 ทิศที่ต่อ bit4-6 ชั้น ส่วนบนใช้สุ่มลวดลาย/โคมไฟ
-		return (city.lx(i) * 131 + city.lz(i) * 17 + city.lk(i) * 7) * 128 + city.lk(i) * 16 + _road_mask(i)
+	if t == Defs.ROAD:   # bit0-3 ทิศที่ต่อ bit4-6 ชั้น ส่วนบนใช้สุ่มลวดลาย/โคมไฟ (จำกัด 3 แบบเพื่อแชร์เมช)
+		var v := ((city.lx(i) * 131 + city.lz(i) * 17 + city.lk(i) * 7) % 3 + 3) % 3
+		return v * 128 + city.lk(i) * 16 + _road_mask(i)
 	if t >= Defs.GOV_CENTER and t <= Defs.COMMAND_HQ:
-		return ((city.lk(i) & 7) << 16) | 0x80000 | ((city.lx(i) * 131 + city.lz(i) * 17 + t) & 0xFFFF)
-	return city.lx(i) * 131 + city.lz(i) * 17 + t + city.lk(i) * 7
+		return ((city.lk(i) & 7) << 16) | 0x80000 | ((city.lx(i) * 131 + city.lz(i) * 17 + t) & 3)
+	return ((city.lx(i) * 131 + city.lz(i) * 17 + t + city.lk(i) * 7) & 3) * 1000 + t
 
 
 # ถนนต่อกับช่องข้างเคียงด้านไหน (ใช้ทำเส้นโค้ง/เส้นแบ่งเลน): bit0=N bit1=E bit2=S bit3=W
@@ -4401,35 +4809,59 @@ func _spawn(t: int, i: int) -> void:
 			an.position = an.get_meta("base")
 			an.visible = false
 			mi.add_child(an)
-	if city.is_consumer(t):
-		var keys := ["road", "power", "water", "waste", "sewage", "comm"]
-		if not mesh_cache.has("_w_inner"):
-			var ib := BoxMesh.new()
-			ib.size = Vector3(0.115, 0.115, 0.115)
-			mesh_cache["_w_inner"] = ib
-			var ob := BoxMesh.new()
-			ob.size = Vector3(0.152, 0.152, 0.152)
-			mesh_cache["_w_outer"] = ob
-		var border_mat: Material = warn_mats["_border"]
-		for k in keys.size():
-			var w := _mi()
-			w.mesh = mesh_cache["_w_inner"]
-			w.material_override = warn_mats[keys[k]]
-			w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			w.name = "w_" + keys[k]
-			w.position = Vector3(-0.375 + 0.15 * k, 1.22, 0)
-			w.visible = false
-			var frame := _mi()
-			frame.mesh = mesh_cache["_w_outer"]
-			frame.material_override = border_mat
-			frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			w.add_child(frame)
-			mi.add_child(w)
+
+
+func _sync_warnings() -> void:
+	if warn_inner_mmi == null or warn_outer_mmi == null or city == null:
+		return
+	var xforms: Array[Transform3D] = []
+	var cols: Array[Color] = []
+	var comm_on := city.is_unlocked(Defs.FIBER)
+	for i in nodes:
+		var t := city.type[i]
+		if not city.is_consumer(t):
+			continue
+		var lk := city.lk(i)
+		if lk != layer and not (layer == 5 and lk == 1):
+			continue
+		if sub_view and lk == layer:
+			continue
+		var n: Node3D = nodes[i]
+		if not n.visible:
+			continue
+		var has_road := city.road_ok[i] == 1
+		var flags := [
+			not has_road,
+			has_road and not city.power_ok[i],
+			has_road and not city.water_ok[i],
+			has_road and not city.waste_ok[i],
+			has_road and not city.sewage_ok[i],
+			has_road and comm_on and not city.comm_ok[i],
+		]
+		var base_p := n.position
+		for k in 6:
+			if flags[k]:
+				xforms.append(Transform3D(Basis.IDENTITY, base_p + Vector3(-0.375 + 0.15 * k, 1.22, 0.0)))
+				cols.append(WARN_COLORS[k])
+	var cnt := xforms.size()
+	var wi_mm := warn_inner_mmi.multimesh
+	var wo_mm := warn_outer_mmi.multimesh
+	wi_mm.instance_count = cnt
+	wo_mm.instance_count = cnt
+	for k in cnt:
+		wi_mm.set_instance_transform(k, xforms[k])
+		wi_mm.set_instance_color(k, cols[k])
+		wo_mm.set_instance_transform(k, xforms[k])
+	warn_inner_mmi.visible = cnt > 0
+	warn_outer_mmi.visible = cnt > 0
 
 
 func _refresh() -> void:
 	_drain_quests()
 	for i in nodes:
+		var lk := city.lk(i)
+		if lk != layer and not (layer == 5 and lk == 1):
+			continue
 		var t := city.type[i]
 		var n: Node3D = nodes[i]
 		if Defs.is_road(t):
@@ -4439,30 +4871,24 @@ func _refresh() -> void:
 					n.set_meta("rm", rm)
 					(n as MeshInstance3D).mesh = LP.build(t, rm)
 					_road_mats(n as MeshInstance3D)
-			if t == Defs.ROAD and not (_enclosed(city.lk(i)) or city.lk(i) == 5):
+			if t == Defs.ROAD and not (_enclosed(lk) or lk == 5):
 				var rm2 := _road_mask(i)
 				if int(n.get_meta("rm", -1)) != rm2:
 					n.set_meta("rm", rm2)
 					(n as MeshInstance3D).mesh = LP.build(t, _mesh_seed(t, i))
 					_road_mats(n as MeshInstance3D)
-			if t == Defs.ROAD and (_enclosed(city.lk(i)) or city.lk(i) == 5):
+			if t == Defs.ROAD and (_enclosed(lk) or lk == 5):
 				var cm := _capsule_mask(i)
 				if int(n.get_meta("cap", -1)) != cm:
 					n.set_meta("cap", cm)
-					(n as MeshInstance3D).mesh = _capsule_mesh(cm, city.lk(i))
+					(n as MeshInstance3D).mesh = _capsule_mesh(cm, lk)
 					_road_mats(n as MeshInstance3D)
 			var f := clampf(float(city.traffic[i]) / Defs.road_cap(t), 0.0, 1.0)
-			var rmat = n.get_meta("rmat") if n.has_meta("rmat") else null
-			if rmat != null:
-				rmat.albedo_color = Color.WHITE.lerp(Color(1.0, 0.35, 0.3), f)
+			var rb := clampi(int(round(f * 8.0)), 0, 8)
+			if int(n.get_meta("rb", -1)) != rb and road_mats.size() > rb:
+				n.set_meta("rb", rb)
+				(n as MeshInstance3D).set_surface_override_material(0, road_mats[rb])
 		elif city.is_consumer(t):
-			var has_road := city.road_ok[i] == 1
-			n.get_node("w_road").visible = not has_road
-			n.get_node("w_power").visible = has_road and not city.power_ok[i]
-			n.get_node("w_water").visible = has_road and not city.water_ok[i]
-			n.get_node("w_waste").visible = has_road and not city.waste_ok[i]
-			n.get_node("w_sewage").visible = has_road and not city.sewage_ok[i]
-			n.get_node("w_comm").visible = has_road and city.is_unlocked(Defs.FIBER) and not city.comm_ok[i]
 			# ตึกที่ไม่ทำงาน (ไฟดับ/ไม่มีน้ำ ฯลฯ) หน้าต่างจะมืดตอนกลางคืน
 			if (n as MeshInstance3D).mesh.get_surface_count() > 1:
 				(n as MeshInstance3D).set_surface_override_material(1, window_on if city.active[i] else window_off)
@@ -4478,6 +4904,7 @@ func _refresh() -> void:
 			var show_n := clampi(int(float(city.herd.get(i, Defs.HERD_START)) / 2.5) + 1, 1, 8)
 			for k in 8:
 				(nodes[i].get_node("a%d" % k) as Node3D).visible = k < show_n
+	_sync_warnings()
 	_rebuild_cables()
 	_sync_hazards()
 	_sync_movers()
@@ -4881,12 +5308,19 @@ func _process(delta: float) -> void:
 	_update_movers(sim_dt)
 	_update_shuttles(sim_dt)
 	_update_peds(sim_dt)
-	_update_fish(sim_dt)
-	_update_clouds(sim_dt)
-	_animate_farms(sim_dt)
-	_animate_hover()
+	if layer == 3:
+		_update_fish(sim_dt)
+	if layer == 5:
+		_update_clouds(sim_dt)
+	if layer == 1 or layer == 5:
+		_animate_farms(sim_dt)
+		_update_arctic_wildlife(sim_dt)
+	if layer == 2:
+		_animate_hover()
+	if tpv_active:
+		_update_tpv(delta)
 	var ty: float = Defs.LAYER_Y[layer]
-	if absf(focus.y - ty) > 0.005:
+	if not tpv_active and absf(focus.y - ty) > 0.005:
 		focus.y = lerpf(focus.y, ty, 1.0 - exp(-7.0 * delta))
 		_update_cam()
 	day_t = fposmod(day_t + sim_dt / DAY_LEN, 1.0)
@@ -4993,6 +5427,7 @@ func _set_layer(k: int) -> void:
 	cursor.visible = false
 	last_cell = Vector2i(-1, -1)
 	_apply_layer_view()
+	_refresh()
 	_update_daynight()
 	if layer_drawer != null:
 		layer_drawer.visible = false
@@ -5038,7 +5473,7 @@ const CATEGORIES_BASE := [
 	["สิ่งแวดล้อม", [Defs.SOLAR, Defs.WASTEWATER, Defs.PARK, Defs.PLANT]],
 	["ขนส่ง", [Defs.LANE, Defs.CURVE, Defs.HIGHWAY, Defs.EXPRESSWAY, Defs.CAR_GATE, Defs.LIFT, Defs.STATION, Defs.TRACK, Defs.MSTATION, Defs.MTRACK, Defs.SHUTTLEPORT]],
 	["บริการ", [Defs.FIRESTATION, Defs.WARNCENTER, Defs.SCHOOL, Defs.UNIVERSITY]],
-	["ราชการ", [Defs.GOV_CENTER, Defs.COURT, Defs.MINISTRY, Defs.PARLIAMENT, Defs.PM_OFFICE]],
+	["ราชการ", [Defs.MAYOR_HOUSE, Defs.GOV_CENTER, Defs.COURT, Defs.MINISTRY, Defs.PARLIAMENT, Defs.PM_OFFICE]],
 	["ผลิต/ค้าขาย", [Defs.LUMBER, Defs.FISHERY, Defs.MINE, Defs.FARM, Defs.SEAFARM, Defs.DEEPFISH, Defs.OILRIG, Defs.GASRIG, Defs.ASTEROIDMINE, Defs.FACTORY, Defs.EXPORT, Defs.PORT, Defs.AIRFIELD, Defs.AIRPORT, Defs.LAUNCHPAD]],
 	["การทูต/ทหาร", [Defs.EMBASSY, Defs.RADAR, Defs.SAM, Defs.MILITARY_CAMP, Defs.COMMAND_HQ, Defs.MISSILE_BASE]],
 ]
@@ -6697,9 +7132,15 @@ func _refresh_bldg_stat() -> void:
 	if t == Defs.FARM:
 		_bstat_row(rows, Lang.t("Livestock", "สัตว์ในฟาร์ม"), "%d / %d" % [int(city.herd.get(i, 0)), int(city.herd_cap(i))])
 	elif city.is_producer(t):
-		_bstat_row(rows, Lang.t("Production", "ผลผลิต/รอบ"), "%s %.1f" % [Defs.GOODS_NAMES[Defs.COMMODITY[t]], city._producer_output(i)[1]], Color("#6de39b"))
+		var p_out: float = city._producer_output(i)[1] * city.lvm(i)
+		_bstat_row(rows, Lang.t("Production", "ผลผลิต/รอบ"), "%s %.1f" % [Defs.GOODS_NAMES[Defs.COMMODITY[t]], p_out], Color("#6de39b"))
+		_bstat_row(rows, Lang.t("Daily Limit", "ลิมิตต่อวัน"), "%s %.0f" % [Defs.GOODS_NAMES[Defs.COMMODITY[t]], p_out * (DAY_LEN / Defs.TICK_SECONDS)], Color("#ffd98a"))
 	if t == Defs.OILRIG or t == Defs.GASRIG:
-		_bstat_row(rows, Lang.t("Reserve Left", "คงเหลือในบ่อ"), str(int(city.fields.get(i, 0))), Color("#ffd98a"))
+		_bstat_row(rows, Lang.t("Resource", "แหล่งทรัพยากร"), Lang.t("Renewable (Daily Cap)", "ไม่หมด (จำกัดต่อวัน)"), Color("#6de39b"))
+	if info.has("rev"):
+		var w_rev: float = float(info["rev"]) * city.lvm(i)
+		_bstat_row(rows, Lang.t("Business Income", "รายได้ธุรกิจ/รอบ"), "$%.0f" % w_rev, Color("#6de39b"))
+		_bstat_row(rows, Lang.t("Daily Limit", "ลิมิตต่อวัน"), "$%.0f" % (w_rev * (DAY_LEN / Defs.TICK_SECONDS)), Color("#ffd98a"))
 	if info.has("export_cap"):
 		_bstat_row(rows, Lang.t("Export Cap", "ส่งออกได้/รอบ"), str(int(info["export_cap"])), Color("#6de39b"))
 	if t == Defs.LIFT:
@@ -6923,6 +7364,11 @@ func _build_ui() -> void:
 	UIH.style_btn(sub_btn, Color("#7fd6cf"), 9, 10, 6, true)
 	sub_btn.pressed.connect(_toggle_sub_view)
 	vb.add_child(sub_btn)
+
+	tpv_btn = _big_button(Lang.t("Mayor", "🚶 นายก"), Vector2(138, 44), 19)
+	UIH.style_btn(tpv_btn, Color("#f6c24a"), 9, 10, 6, true)
+	tpv_btn.pressed.connect(_enter_tpv)
+	vb.add_child(tpv_btn)
 
 	# บนกลางขวา: กล่องเควสต์กะทัดรัด (ซ่อนวิธีทำไว้จนกว่าจะกด) + แถบควบคุมเวลา
 	var rbox := VBoxContainer.new()
@@ -7572,3 +8018,404 @@ func _refresh_region_ui() -> void:
 	region_name_lbl.text = "%s  %s (%s)" % [Regions.r_name(selected_region, th), Regions.diff_stars(selected_region), Regions.r_diff(selected_region, th)]
 	region_desc_lbl.text = Regions.r_desc(selected_region, th)
 	region_meta_lbl.text = Regions.r_mods(selected_region, th) + "\n" + Lang.t("Start: Pick an empty slot → Normal / Sandbox", "เข้าแมพนี้: กด ปกติ / Sandbox ในช่องว่างทางขวา")
+
+
+# ---------------------------------------------------------------- โหมดนายกเมือง (Third-Person Walk / Drive / Fly)
+var tpv_btn: Button
+var tpv_active := false
+var tpv_mode := "walk"   # "walk" | "drive" | "fly"
+var tpv_layer := 1
+var tpv_pos := Vector3.ZERO
+var tpv_yaw := 0.0
+var tpv_pitch := -0.26
+var tpv_node: MeshInstance3D
+var tpv_overlay: Control
+var tpv_joy_pad: Control
+var tpv_joy_knob: Control
+var tpv_joy := Vector2.ZERO
+var tpv_joy_touch := -1
+var tpv_cam_touch := -1
+var tpv_cam_drag := false
+var tpv_fly_up := false
+var tpv_fly_dn := false
+var tpv_fly_box: HBoxContainer
+var tpv_mode_btns := {}
+var tpv_act_btn: Button
+var tpv_act_kind := ""
+var tpv_act_cell := -1
+var tpv_info_lbl: Label
+var tpv_saved_hud_vis := []
+
+
+func _build_tpv_ui() -> void:
+	if tpv_overlay != null:
+		return
+	tpv_overlay = Control.new()
+	tpv_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tpv_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tpv_overlay.visible = false
+	ui_root.add_child(tpv_overlay)
+
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	top_bar.offset_left = -460.0
+	top_bar.offset_right = -16.0
+	top_bar.offset_top = 48.0
+	top_bar.alignment = BoxContainer.ALIGNMENT_END
+	tpv_overlay.add_child(top_bar)
+
+	tpv_info_lbl = Label.new()
+	tpv_info_lbl.add_theme_font_size_override("font_size", 18)
+	tpv_info_lbl.add_theme_color_override("font_color", Color("#f6c24a"))
+	top_bar.add_child(tpv_info_lbl)
+
+	var exit_b := _big_button(Lang.t("Exit Mayor View", "✕ กลับโหมดผู้ว่าฯ"), Vector2(180, 44), 17)
+	UIH.style_btn(exit_b, Color("#da3832"), 9, 12, 6, true)
+	exit_b.pressed.connect(_exit_tpv)
+	top_bar.add_child(exit_b)
+
+	# Virtual Joystick ฝั่งซ้ายล่าง
+	tpv_joy_pad = Panel.new()
+	tpv_joy_pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	tpv_joy_pad.offset_left = 26.0
+	tpv_joy_pad.offset_right = 174.0
+	tpv_joy_pad.offset_top = -178.0
+	tpv_joy_pad.offset_bottom = -30.0
+	var jst := StyleBoxFlat.new()
+	jst.bg_color = Color(0.08, 0.11, 0.16, 0.58)
+	jst.border_color = Color(0.96, 0.76, 0.29, 0.65)
+	jst.set_border_width_all(2)
+	jst.set_corner_radius_all(74)
+	tpv_joy_pad.add_theme_stylebox_override("panel", jst)
+	tpv_joy_pad.mouse_filter = Control.MOUSE_FILTER_STOP
+	tpv_overlay.add_child(tpv_joy_pad)
+
+	tpv_joy_knob = Panel.new()
+	tpv_joy_knob.size = Vector2(56, 56)
+	tpv_joy_knob.position = Vector2(46, 46)
+	var kst := StyleBoxFlat.new()
+	kst.bg_color = Color(0.96, 0.76, 0.29, 0.88)
+	kst.set_corner_radius_all(28)
+	tpv_joy_knob.add_theme_stylebox_override("panel", kst)
+	tpv_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tpv_joy_pad.add_child(tpv_joy_knob)
+
+	# ปุ่มสลับโหมด + โต้ตอบ ฝั่งขวาล่าง
+	var rb := VBoxContainer.new()
+	rb.add_theme_constant_override("separation", 8)
+	rb.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	rb.offset_left = -360.0
+	rb.offset_right = -20.0
+	rb.offset_top = -190.0
+	rb.offset_bottom = -26.0
+	rb.alignment = BoxContainer.ALIGNMENT_END
+	rb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tpv_overlay.add_child(rb)
+
+	tpv_act_btn = _big_button("", Vector2(280, 46), 17)
+	UIH.style_btn(tpv_act_btn, Color("#43938f"), 10, 12, 6, true)
+	tpv_act_btn.visible = false
+	tpv_act_btn.pressed.connect(_tpv_interact)
+	rb.add_child(tpv_act_btn)
+
+	tpv_fly_box = HBoxContainer.new()
+	tpv_fly_box.add_theme_constant_override("separation", 8)
+	tpv_fly_box.alignment = BoxContainer.ALIGNMENT_END
+	tpv_fly_box.visible = false
+	rb.add_child(tpv_fly_box)
+	var up_b := _big_button(Lang.t("▲ Up", "▲ ขึ้น"), Vector2(105, 44), 17)
+	UIH.style_btn(up_b, Color("#306fc7"), 9, 10, 6, true)
+	up_b.button_down.connect(func(): tpv_fly_up = true)
+	up_b.button_up.connect(func(): tpv_fly_up = false)
+	tpv_fly_box.add_child(up_b)
+	var dn_b := _big_button(Lang.t("▼ Down", "▼ ลง"), Vector2(105, 44), 17)
+	UIH.style_btn(dn_b, Color("#306fc7"), 9, 10, 6, true)
+	dn_b.button_down.connect(func(): tpv_fly_dn = true)
+	dn_b.button_up.connect(func(): tpv_fly_dn = false)
+	tpv_fly_box.add_child(dn_b)
+
+	var mbox := HBoxContainer.new()
+	mbox.add_theme_constant_override("separation", 8)
+	mbox.alignment = BoxContainer.ALIGNMENT_END
+	rb.add_child(mbox)
+	for m in [["walk", "🚶 เดิน", "🚶 Walk"], ["drive", "🚗 ขับรถ", "🚗 Drive"], ["fly", "🚁 บิน", "🚁 Fly"]]:
+		var mb := _big_button(Lang.t(m[2], m[1]), Vector2(102, 46), 17)
+		mb.toggle_mode = true
+		UIH.style_btn(mb, Color("#334155"), 9, 10, 6, true)
+		var mk: String = m[0]
+		mb.pressed.connect(func(): _set_tpv_mode(mk))
+		mbox.add_child(mb)
+		tpv_mode_btns[mk] = mb
+
+
+func _enter_tpv() -> void:
+	if in_menu or city == null:
+		return
+	_build_tpv_ui()
+	if sub_view:
+		sub_view = false
+		_apply_sub_view()
+	_sel_clear()
+	_clear_bp()
+	cursor.visible = false
+	tpv_active = true
+	tpv_saved_hud_vis.clear()
+	for ch in ui_root.get_children():
+		if ch != tpv_overlay:
+			tpv_saved_hud_vis.append([ch, ch.visible])
+			ch.visible = false
+	tpv_overlay.visible = true
+	# หาจุดเกิด: บ้านพักนายก -> สำนักนายก -> ศูนย์ราชการ -> จุดกล้องมอง
+	var spawn_i := -1
+	for target_t in [Defs.MAYOR_HOUSE, Defs.PM_OFFICE, Defs.GOV_CENTER]:
+		for i in nodes:
+			if city.type[i] == target_t:
+				spawn_i = i
+				break
+		if spawn_i >= 0:
+			break
+	if spawn_i >= 0:
+		tpv_layer = city.lk(spawn_i)
+		if tpv_layer != layer:
+			_set_layer(tpv_layer)
+		var sp := _cell_center(spawn_i)
+		tpv_pos = sp + Vector3(0.0, 0.05, 0.85)
+		tpv_yaw = 0.0
+	else:
+		tpv_layer = layer
+		tpv_pos = Vector3(focus.x, Defs.LAYER_Y[tpv_layer] + 0.05, focus.z)
+		tpv_yaw = yaw
+	if tpv_node == null:
+		tpv_node = _mi()
+		tpv_node.material_override = mat_vc
+		add_child(tpv_node)
+	tpv_node.visible = true
+	_set_tpv_mode("walk")
+	_update_tpv_cam()
+	_toast(Lang.t("Mayor Mode: Walk, Drive, or Fly around your city!", "โหมดนายกเมือง: เดิน ขับรถ หรือบินชมเมืองได้แล้ว (สร้างบ้านพักนายก/สำนักนายกเพื่อโต้ตอบ)"))
+
+
+func _exit_tpv() -> void:
+	if not tpv_active:
+		return
+	tpv_active = false
+	tpv_joy = Vector2.ZERO
+	tpv_joy_touch = -1
+	tpv_cam_touch = -1
+	tpv_cam_drag = false
+	tpv_fly_up = false
+	tpv_fly_dn = false
+	if tpv_overlay != null:
+		tpv_overlay.visible = false
+	if tpv_node != null:
+		tpv_node.visible = false
+	for pair in tpv_saved_hud_vis:
+		if is_instance_valid(pair[0]):
+			(pair[0] as Control).visible = bool(pair[1])
+	tpv_saved_hud_vis.clear()
+	focus = Vector3(tpv_pos.x, Defs.LAYER_Y[layer], tpv_pos.z)
+	_update_cam()
+
+
+func _set_tpv_mode(m: String) -> void:
+	tpv_mode = m
+	for k in tpv_mode_btns:
+		var b: Button = tpv_mode_btns[k]
+		b.set_pressed_no_signal(k == m)
+		UIH.style_btn(b, Color("#f6c24a") if k == m else Color("#334155"), 9, 10, 6, true)
+	if tpv_fly_box != null:
+		tpv_fly_box.visible = (m == "fly")
+	var base_y: float = Defs.LAYER_Y[tpv_layer] + 0.05
+	if m != "fly":
+		tpv_pos.y = base_y
+	elif tpv_pos.y < base_y + 1.2:
+		tpv_pos.y = base_y + 2.2
+	if tpv_node != null:
+		match m:
+			"walk":
+				if not mesh_cache.has("mayor_av"):
+					mesh_cache["mayor_av"] = LP.mayor_avatar()
+				tpv_node.mesh = mesh_cache["mayor_av"]
+				tpv_node.scale = Vector3.ONE * 1.1
+			"drive":
+				if not mesh_cache.has("mayor_car"):
+					mesh_cache["mayor_car"] = LP.sports(Color("#1d4ed8"))
+				tpv_node.mesh = mesh_cache["mayor_car"]
+				tpv_node.scale = Vector3.ONE * 1.45
+			"fly":
+				if not mesh_cache.has("mayor_heli"):
+					mesh_cache["mayor_heli"] = LP.helicopter()
+				tpv_node.mesh = mesh_cache["mayor_heli"]
+				tpv_node.scale = Vector3.ONE * 1.5
+	if tpv_info_lbl != null:
+		var m_lbl := Lang.t("Walk", "เดิน") if m == "walk" else (Lang.t("Drive", "ขับรถ") if m == "drive" else Lang.t("Fly", "บินชมเมือง"))
+		tpv_info_lbl.text = "%s · %s" % [Lang.layer_name(tpv_layer), m_lbl]
+
+
+func _tpv_can_step(wx: float, wz: float) -> bool:
+	var gx := int(floor(wx - _layer_off(tpv_layer)))
+	var gz := int(floor(wz))
+	if not city.inb(gx, gz):
+		return false
+	var ci := city.idx(gx, gz, tpv_layer)
+	var t := city.type[ci]
+	if t != Defs.NONE:
+		return Defs.is_road(t) or t == Defs.LIFT or t == Defs.CAR_GATE or t == Defs.PARK
+	var tr := city.terrain[ci]
+	return tr != Defs.T_WATER and tr != Defs.T_MOUNTAIN and tr != Defs.T_LAND
+
+
+func _tpv_interact() -> void:
+	if not tpv_active or tpv_act_kind == "":
+		return
+	match tpv_act_kind:
+		"house":
+			day_t = 0.25   # เช้าวันใหม่
+			_update_daynight()
+			_toast(Lang.t("Rested at Mayor's Residence — Good morning, Mayor!", "พักผ่อนที่บ้านพักนายกแล้ว — อรุณสวัสดิ์ครับท่านนายก!"))
+		"office":
+			_exit_tpv()
+			_open_budget()
+		"lift":
+			var next_k := (tpv_layer + 1) % Defs.LAYERS
+			for _s in Defs.LAYERS:
+				if city.is_zone_unlocked(next_k):
+					break
+				next_k = (next_k + 1) % Defs.LAYERS
+			var ox := tpv_pos.x - _layer_off(tpv_layer)
+			tpv_layer = next_k
+			_set_layer(tpv_layer)
+			tpv_pos = Vector3(ox + _layer_off(tpv_layer), Defs.LAYER_Y[tpv_layer] + 0.05, tpv_pos.z)
+			_set_tpv_mode(tpv_mode)
+
+
+func _tpv_input(e: InputEvent) -> void:
+	if e is InputEventKey and (e as InputEventKey).pressed:
+		var kc := (e as InputEventKey).keycode
+		if kc == KEY_ESCAPE:
+			_exit_tpv()
+		elif kc == KEY_TAB:
+			_set_tpv_mode("drive" if tpv_mode == "walk" else ("fly" if tpv_mode == "drive" else "walk"))
+		elif kc == KEY_F:
+			_tpv_interact()
+		return
+	if e is InputEventScreenTouch:
+		var st := e as InputEventScreenTouch
+		var jrect := tpv_joy_pad.get_global_rect()
+		if st.pressed:
+			if jrect.has_point(st.position):
+				tpv_joy_touch = st.index
+				_tpv_update_joy(st.position)
+			elif st.position.y < get_viewport().get_visible_rect().size.y - 210.0 or st.position.x < get_viewport().get_visible_rect().size.x - 380.0:
+				tpv_cam_touch = st.index
+		else:
+			if st.index == tpv_joy_touch:
+				tpv_joy_touch = -1
+				tpv_joy = Vector2.ZERO
+				tpv_joy_knob.position = Vector2(46, 46)
+			elif st.index == tpv_cam_touch:
+				tpv_cam_touch = -1
+		return
+	if e is InputEventScreenDrag:
+		var sd := e as InputEventScreenDrag
+		if sd.index == tpv_joy_touch:
+			_tpv_update_joy(sd.position)
+		elif sd.index == tpv_cam_touch:
+			tpv_yaw -= sd.relative.x * 0.0055
+			tpv_pitch = clampf(tpv_pitch - sd.relative.y * 0.004, -0.75, -0.08)
+		return
+	if e is InputEventMouseButton:
+		var mb := e as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_LEFT:
+			var jrect := tpv_joy_pad.get_global_rect()
+			if mb.pressed and not jrect.has_point(mb.position):
+				tpv_cam_drag = true
+			elif not mb.pressed:
+				tpv_cam_drag = false
+	elif e is InputEventMouseMotion and tpv_cam_drag:
+		var mm := e as InputEventMouseMotion
+		tpv_yaw -= mm.relative.x * 0.005
+		tpv_pitch = clampf(tpv_pitch - mm.relative.y * 0.004, -0.75, -0.08)
+
+
+func _tpv_update_joy(p: Vector2) -> void:
+	var r := tpv_joy_pad.get_global_rect()
+	var center := r.position + r.size * 0.5
+	var v := (p - center) / (r.size.x * 0.42)
+	if v.length() > 1.0:
+		v = v.normalized()
+	tpv_joy = v
+	tpv_joy_knob.position = r.size * 0.5 + v * (r.size.x * 0.32) - tpv_joy_knob.size * 0.5
+
+
+func _update_tpv(delta: float) -> void:
+	var move := tpv_joy
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): move.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): move.y += 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): move.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): move.x += 1.0
+	if Input.is_key_pressed(KEY_Q): tpv_yaw += delta * 1.8
+	if Input.is_key_pressed(KEY_E): tpv_yaw -= delta * 1.8
+	if move.length() > 1.0:
+		move = move.normalized()
+	var spd := 2.8 if tpv_mode == "walk" else (5.8 if tpv_mode == "drive" else 9.0)
+	if move.length() > 0.05:
+		var fwd := Vector3(-sin(tpv_yaw), 0.0, -cos(tpv_yaw))
+		var right := Vector3(cos(tpv_yaw), 0.0, -sin(tpv_yaw))
+		var dir := (right * move.x - fwd * move.y).normalized()
+		var nx := tpv_pos.x + dir.x * spd * delta
+		var nz := tpv_pos.z + dir.z * spd * delta
+		if tpv_mode == "fly":
+			tpv_pos.x = clampf(nx, _layer_off(tpv_layer) + 1.0, _layer_off(tpv_layer) + City.N - 1.0)
+			tpv_pos.z = clampf(nz, 1.0, City.N - 1.0)
+		else:
+			if _tpv_can_step(nx, tpv_pos.z):
+				tpv_pos.x = nx
+			if _tpv_can_step(tpv_pos.x, nz):
+				tpv_pos.z = nz
+		if tpv_node != null:
+			var target_yaw := atan2(dir.x, dir.z)
+			tpv_node.rotation.y = lerp_angle(tpv_node.rotation.y, target_yaw, minf(1.0, delta * 10.0))
+	if tpv_mode == "fly":
+		var vy := 0.0
+		if tpv_fly_up or Input.is_key_pressed(KEY_SPACE): vy += 1.0
+		if tpv_fly_dn or Input.is_key_pressed(KEY_SHIFT): vy -= 1.0
+		var min_y: float = Defs.LAYER_Y[tpv_layer] + 0.6
+		tpv_pos.y = clampf(tpv_pos.y + vy * 5.0 * delta, min_y, min_y + 18.0)
+	if tpv_node != null:
+		tpv_node.position = tpv_pos
+	# ตรวจอาคารใกล้ตัวเพื่อขึ้นปุ่มโต้ตอบ
+	tpv_act_kind = ""
+	tpv_act_cell = -1
+	var gx := int(floor(tpv_pos.x - _layer_off(tpv_layer)))
+	var gz := int(floor(tpv_pos.z))
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if not city.inb(gx + dx, gz + dz):
+				continue
+			var ci := city.idx(gx + dx, gz + dz, tpv_layer)
+			var tt := city.type[ci]
+			if tt == Defs.MAYOR_HOUSE:
+				tpv_act_kind = "house"; tpv_act_cell = ci
+			elif (tt == Defs.PM_OFFICE or tt == Defs.GOV_CENTER) and tpv_act_kind == "":
+				tpv_act_kind = "office"; tpv_act_cell = ci
+			elif tt == Defs.LIFT and dx == 0 and dz == 0 and tpv_act_kind == "":
+				tpv_act_kind = "lift"; tpv_act_cell = ci
+	if tpv_act_btn != null:
+		tpv_act_btn.visible = tpv_act_kind != ""
+		if tpv_act_kind == "house":
+			tpv_act_btn.text = Lang.t("🏠 Rest at Residence", "🏠 พักผ่อนที่บ้านพักนายก")
+		elif tpv_act_kind == "office":
+			tpv_act_btn.text = Lang.t("🏛️ Mayor's Office (Budget)", "🏛️ เข้าสำนักนายก (งบประมาณ)")
+		elif tpv_act_kind == "lift":
+			tpv_act_btn.text = Lang.t("🛗 Use Lift (Next Layer)", "🛗 ใช้ลิฟต์ (ไปชั้นถัดไป)")
+	_update_tpv_cam()
+
+
+func _update_tpv_cam() -> void:
+	var d := 3.4 if tpv_mode == "walk" else (4.4 if tpv_mode == "drive" else 5.8)
+	var b := Basis.from_euler(Vector3(tpv_pitch, tpv_yaw, 0.0))
+	var look_tgt := tpv_pos + Vector3(0, 0.55, 0)
+	cam.transform = Transform3D(b, look_tgt + b * Vector3(0, 0, d))
+	BendMat.set_center(tpv_pos)

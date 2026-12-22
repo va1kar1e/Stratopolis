@@ -159,6 +159,7 @@ const INFO_BASE := {
 	PARLIAMENT: {"name": "รัฐสภา", "cost": 3800, "power": 22.0, "water": 9.0, "waste": 8.0, "upkeep": 38.0, "skill": 28},
 	COURT: {"name": "ศาลยุติธรรม", "cost": 2600, "power": 15.0, "water": 6.0, "waste": 6.0, "upkeep": 26.0, "skill": 20},
 	CAR_GATE: {"name": "ประตูรถโดม", "cost": 350, "power": 4.0, "upkeep": 2.0},
+	MAYOR_HOUSE: {"name": "บ้านพักนายก", "cost": 1800, "power": 8.0, "water": 4.0, "waste": 4.0, "upkeep": 12.0, "sat": 3.0},
 	COMMAND_HQ: {"name": "กองบัญชาการป้องกัน", "cost": 5200, "power": 30.0, "water": 10.0, "waste": 10.0, "upkeep": 52.0, "skill": 38},
 	SPACEHAB: {"name": "โมดูลที่พักจันทร์", "cost": 900, "power": 24.0, "water": 14.0, "waste": 10.0, "pop": 16},
 	SOLARARRAY: {"name": "แผงโซลาร์อวกาศ", "cost": 900, "supply": 160.0, "upkeep": 2.0},
@@ -177,12 +178,12 @@ const INFO_BASE := {
 
 # สิ่งปลูกสร้างที่แต่ละชั้นสร้างได้ (0 = ใต้ดิน, 1 = พื้นดิน, 2 = ชั้นฟ้า)
 const LAYER_ALLOWED_BASE := [
-	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, SEWER, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, SEWER, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
-	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, SEWER, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, CAR_GATE, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SEWER, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
-	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, BUNKER, SHOP, CRYSTALCAVE, POLE, PIPE, SEWER, WATER, LANDFILL, GEOTHERMAL, WASTEWATER, MINE, FACTORY, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MAYOR_HOUSE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, SEWER, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MAYOR_HOUSE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MAYOR_HOUSE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, SEWER, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MAYOR_HOUSE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
+	[ROAD, CAR_GATE, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SEWER, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MAYOR_HOUSE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MAYOR_HOUSE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
 ]
 const LAYER_BLURB := [
 	"ใต้ดิน (ใต้แผ่นดิน): เหมือง โรงถลุง ที่ฝังกลบ ความร้อนใต้พิภพ ที่พักใต้ดิน",
@@ -227,6 +228,7 @@ const PARLIAMENT := 74    # รัฐสภา (เพิ่มความพ�
 const COURT := 75         # ศาลยุติธรรม (เพิ่มความพึงพอใจและความเชื่อมั่น)
 const COMMAND_HQ := 76    # กองบัญชาการป้องกันประเทศ (เพิ่มโอกาสสกัดกั้นและการเติมจรวดตอบโต้)
 const CAR_GATE := 77      # ประตูแอร์ล็อครถ (ขอบโดมดวงจันทร์: ต้องสร้างก่อนถึงจะออกไปนอกโดมได้)
+const MAYOR_HOUSE := 78   # บ้านพักนายก (จุดเกิดและบ้านพักส่วนตัวของนายกเมือง)
 const FIBER := 9004       # เครื่องมือติดโมดูลสื่อสาร (Fiber) บนตู้ไฟ: ตู้เดียวใช้ร่วมกันทั้งไฟและสื่อสาร
 const COMMWIRE := 9006   # เครื่องมือลากสายสื่อสารใต้ดินระหว่างตู้ (แยกจากสายไฟ ทับช่องเดียวกันได้)
 const SEWER := 9007        # ท่อน้ำเสียใต้ผิว (สีน้ำตาล) ต่อบ้านไปโรงบำบัด ทับท่อน้ำ/สายได้ แต่ทับรางไม่ได้
@@ -383,7 +385,7 @@ const ATTACH_R2 := 2      # อาคารต้องอยู่ติดเ�
 # ---------------------------------------------------------------- สร้างรายการเควสต์ (200+ ข้อ) จากแม่แบบ
 const QUEST_CATS := ["เมือง", "การศึกษา", "สิ่งแวดล้อม", "สิ่งก่อสร้าง", "เศรษฐกิจ", "ภัยพิบัติ/แปลก", "หลายชั้น", "บทสอน"]
 const CAT_GUIDE := 7
-const QUEST_VER := 17     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
+const QUEST_VER := 18     # เพิ่มเมื่อเพิ่มรายการเควสต์ เซฟรุ่นเก่าจะไม่ได้รับรางวัลย้อนหลัง
 
 static var CAT: Dictionary = _build_cat()
 static var INFO: Dictionary = _build_info()
@@ -478,7 +480,7 @@ static func _build_rules() -> Dictionary:
 
 # ดวงจันทร์: อาคารที่ต้องอยู่ใต้โดมกลางแมพ (ที่อยู่อาศัย ร้านค้า ท่องเที่ยว บริการ สิ่งแวดล้อม) / อาคารที่ต้องอยู่นอกโดม
 static var DOME_ONLY: Dictionary = _build_dome_only()
-const OPEN_ONLY := {45: true, 47: true, 48: true, 65: true}   # แผงโซลาร์ เหมืองแร่หายาก ฐานปล่อยจรวด
+const OPEN_ONLY := {45: true, 47: true, 48: true, 55: true, 65: true}   # แผงโซลาร์ เหมืองแร่หายาก ฐานปล่อยจรวด ท่ายานรับส่ง
 
 
 static func _build_dome_only() -> Dictionary:
@@ -494,6 +496,7 @@ static func _build_dome_only() -> Dictionary:
 	o[GOV_CENTER] = true
 	o[MINISTRY] = true
 	o[PM_OFFICE] = true
+	o[MAYOR_HOUSE] = true
 	o[PARLIAMENT] = true
 	o[COURT] = true
 	return o
@@ -682,10 +685,17 @@ static func _make_quests() -> Array:
 		[CONDO, [40, 60], 6], [BUNKER, [25], 6], [SEADOME, [25], 6], [HOTEL, [5, 8], 6], [MALL, [5, 8], 6], [AIRPORT, [3], 6],
 		[EXPORT, [6, 8], 4], [PORT, [6], 4], [FACTORY, [5], 4],
 		[EMBASSY, [2, 4], 4], [RADAR, [2, 4], 5], [SAM, [2, 4], 5], [MISSILE_BASE, [2, 3], 5],
-		[GOV_CENTER, [1, 3], 3], [COURT, [1, 2], 3], [MINISTRY, [1, 3], 3], [PARLIAMENT, [1, 2], 3], [PM_OFFICE, [1], 3], [MILITARY_CAMP, [1, 3], 5], [COMMAND_HQ, [1], 5],
+		[GOV_CENTER, [1, 3], 3], [COURT, [1, 2], 3], [MINISTRY, [1, 3], 3], [PARLIAMENT, [1, 2], 3], [PM_OFFICE, [1], 3], [MAYOR_HOUSE, [1], 3], [MILITARY_CAMP, [1, 3], 5], [COMMAND_HQ, [1], 5],
+		[HELIPAD, [1, 3], 4], [AIRFIELD, [1, 2], 4],
 		[BEACHRESORT, [5, 8], 4], [SKIRESORT, [5, 8], 4], [CRYSTALCAVE, [5], 4], [AQUARIUM, [5], 4], [OBSERVATORY, [3, 4], 4],
 		[SHUTTLEPORT, [12], 4], [OILRIG, [5, 8], 4], [GASRIG, [5, 8], 4], [DEEPFISH, [5], 4], [SEAFARM, [5], 4],
 	])
+	for cd in Catalog.items():
+		var cname: String = cd["name"]
+		if ["ค่ายล่าหมีขั้วโลก", "สถานีล่าสิงโตทะเล", "สวนสัตว์เปิด", "สวนเพนกวิน", "วัดไทย", "พระปรางค์วัดอรุณ", "ตลาดน้ำไทย", "พระบรมมหาราชวัง", "ปางช้างไทย", "สนามมวยไทย", "นาข้าว"].has(cname):
+			lad.append([cd["id"], [1, 3], 4])
+		elif ["ตลาดนัดไทย", "ศาลหลักเมือง"].has(cname):
+			lad.append([cd["id"], [1, 3], 3])
 	for e in lad:
 		var t: int = e[0]
 		var nm: String = INFO[t]["name"]

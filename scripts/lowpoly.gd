@@ -544,6 +544,110 @@ static func car(col: Color) -> ArrayMesh:
 	return st.commit()
 
 
+static func taxi() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.06, 0), Vector3(0.15, 0.08, 0.31), Color("#f6c24a"))
+	box(st, Vector3(0, 0.125, -0.02), Vector3(0.12, 0.05, 0.14), Color("#fde68a"))
+	box(st, Vector3(0, 0.16, -0.01), Vector3(0.06, 0.025, 0.04), Color("#1e293b"))
+	return st.commit()
+
+
+static func suv(col: Color = Color("#3b82f6")) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.075, 0), Vector3(0.17, 0.10, 0.34), col)
+	box(st, Vector3(0, 0.15, -0.03), Vector3(0.15, 0.065, 0.21), col.lightened(0.28))
+	box(st, Vector3(0, 0.188, -0.04), Vector3(0.11, 0.015, 0.14), Color("#334155"))
+	box(st, Vector3(0, 0.085, -0.18), Vector3(0.08, 0.08, 0.03), Color("#1e293b"))
+	return st.commit()
+
+
+static func sports(col: Color = Color("#ef4444")) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.048, 0), Vector3(0.16, 0.06, 0.34), col)
+	box(st, Vector3(0, 0.095, -0.02), Vector3(0.12, 0.04, 0.13), Color("#93c5fd"))
+	box(st, Vector3(0, 0.095, -0.15), Vector3(0.15, 0.015, 0.04), col.darkened(0.2))
+	return st.commit()
+
+
+static func van() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.09, -0.02), Vector3(0.17, 0.14, 0.34), Color("#f1f5f9"))
+	box(st, Vector3(0, 0.09, 0.11), Vector3(0.15, 0.06, 0.09), Color("#38bdf8"))
+	box(st, Vector3(0, 0.04, 0), Vector3(0.18, 0.03, 0.35), Color("#475569"))
+	return st.commit()
+
+
+static func semi() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.11, 0.16), Vector3(0.18, 0.16, 0.15), Color("#2563eb"))
+	box(st, Vector3(0, 0.13, 0.235), Vector3(0.15, 0.06, 0.02), Color("#bae6fd"))
+	box(st, Vector3(0, 0.12, -0.12), Vector3(0.19, 0.18, 0.40), Color("#e2e8f0"))
+	box(st, Vector3(0, 0.04, -0.04), Vector3(0.17, 0.04, 0.56), Color("#334155"))
+	return st.commit()
+
+
+static func police() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.06, 0), Vector3(0.15, 0.08, 0.32), Color("#1e293b"))
+	box(st, Vector3(0, 0.06, 0.0), Vector3(0.155, 0.075, 0.14), Color("#f8fafc"))
+	box(st, Vector3(0, 0.125, -0.02), Vector3(0.12, 0.05, 0.14), Color("#f8fafc"))
+	box(st, Vector3(-0.03, 0.16, -0.02), Vector3(0.05, 0.022, 0.04), Color("#ef4444"))
+	box(st, Vector3(0.03, 0.16, -0.02), Vector3(0.05, 0.022, 0.04), Color("#3b82f6"))
+	return st.commit()
+
+
+static func firetruck() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.10, 0), Vector3(0.18, 0.15, 0.42), Color("#da3832"))
+	box(st, Vector3(0, 0.13, 0.16), Vector3(0.16, 0.06, 0.09), Color("#bae6fd"))
+	box(st, Vector3(0, 0.185, -0.06), Vector3(0.07, 0.025, 0.28), Color("#e2e8f0"))
+	box(st, Vector3(0, 0.185, 0.14), Vector3(0.08, 0.025, 0.04), Color("#38bdf8"))
+	return st.commit()
+
+
+static func armored() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.09, 0), Vector3(0.19, 0.12, 0.38), Color("#4b5d46"))
+	box(st, Vector3(0, 0.165, -0.02), Vector3(0.13, 0.05, 0.18), Color("#3b4a37"))
+	box(st, Vector3(0, 0.11, 0.19), Vector3(0.14, 0.05, 0.03), Color("#93c5fd"))
+	return st.commit()
+
+
+static func tuktuk() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.05, -0.02), Vector3(0.14, 0.07, 0.22), Color("#2563eb"))
+	box(st, Vector3(0, 0.06, 0.11), Vector3(0.08, 0.08, 0.07), Color("#facc15"))
+	box(st, Vector3(0, 0.14, -0.02), Vector3(0.14, 0.025, 0.22), Color("#dc2626"))
+	for sx in [-0.06, 0.06]:
+		box(st, Vector3(sx, 0.095, -0.10), Vector3(0.015, 0.08, 0.015), Color("#cbd5e1"))
+	box(st, Vector3(0, 0.02, 0.12), Vector3(0.03, 0.04, 0.04), Color("#1e293b"))
+	box(st, Vector3(-0.06, 0.02, -0.09), Vector3(0.025, 0.04, 0.04), Color("#1e293b"))
+	box(st, Vector3(0.06, 0.02, -0.09), Vector3(0.025, 0.04, 0.04), Color("#1e293b"))
+	return st.commit()
+
+
+static func songthaew() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.075, 0.10), Vector3(0.15, 0.09, 0.11), Color("#dc2626"))
+	box(st, Vector3(0, 0.09, 0.155), Vector3(0.13, 0.04, 0.02), Color("#bae6fd"))
+	box(st, Vector3(0, 0.07, -0.08), Vector3(0.16, 0.07, 0.24), Color("#b91c1c"))
+	box(st, Vector3(0, 0.155, -0.08), Vector3(0.16, 0.02, 0.24), Color("#f8fafc"))
+	for sx in [-0.07, 0.07]:
+		box(st, Vector3(sx, 0.12, -0.18), Vector3(0.018, 0.08, 0.018), Color("#e2e8f0"))
+		box(st, Vector3(sx, 0.12, 0.02), Vector3(0.018, 0.08, 0.018), Color("#e2e8f0"))
+	return st.commit()
+
+
 static func animal(col: Color) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -555,6 +659,36 @@ static func animal(col: Color) -> ArrayMesh:
 	box(st, Vector3(-0.04, 0.03, -0.07), Vector3(0.025, 0.06, 0.025), Color("#3b2a20"))
 	box(st, Vector3(0.04, 0.03, -0.07), Vector3(0.025, 0.06, 0.025), Color("#3b2a20"))
 	box(st, Vector3(0.0, 0.12, -0.02), Vector3(0.125, 0.05, 0.07), Color("#3b2a20") if col.v > 0.8 else col.lightened(0.5))
+	return st.commit()
+
+
+static func penguin() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.09, -0.01), Vector3(0.09, 0.14, 0.075), Color("#1e293b"))
+	box(st, Vector3(0, 0.085, 0.024), Vector3(0.068, 0.115, 0.04), Color("#f8fafc"))
+	box(st, Vector3(0, 0.18, 0.0), Vector3(0.072, 0.065, 0.07), Color("#1e293b"))
+	box(st, Vector3(0, 0.175, 0.045), Vector3(0.032, 0.022, 0.04), Color("#f97316"))
+	box(st, Vector3(-0.055, 0.09, -0.005), Vector3(0.022, 0.09, 0.04), Color("#1e293b"))
+	box(st, Vector3(0.055, 0.09, -0.005), Vector3(0.022, 0.09, 0.04), Color("#1e293b"))
+	box(st, Vector3(-0.024, 0.012, 0.018), Vector3(0.03, 0.022, 0.05), Color("#f97316"))
+	box(st, Vector3(0.024, 0.012, 0.018), Vector3(0.03, 0.022, 0.05), Color("#f97316"))
+	return st.commit()
+
+
+static func polar_bear() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.14, 0), Vector3(0.16, 0.13, 0.30), Color("#f1f5f9"))
+	box(st, Vector3(0, 0.18, 0.17), Vector3(0.11, 0.10, 0.12), Color("#f8fafc"))
+	box(st, Vector3(0, 0.165, 0.24), Vector3(0.07, 0.055, 0.05), Color("#f1f5f9"))
+	box(st, Vector3(0, 0.175, 0.268), Vector3(0.03, 0.022, 0.015), Color("#1e293b"))
+	box(st, Vector3(-0.042, 0.238, 0.14), Vector3(0.032, 0.028, 0.024), Color("#e2e8f0"))
+	box(st, Vector3(0.042, 0.238, 0.14), Vector3(0.032, 0.028, 0.024), Color("#e2e8f0"))
+	box(st, Vector3(0, 0.16, -0.16), Vector3(0.04, 0.04, 0.04), Color("#e2e8f0"))
+	for sx in [-0.052, 0.052]:
+		for sz in [-0.095, 0.095]:
+			box(st, Vector3(sx, 0.045, sz), Vector3(0.048, 0.09, 0.048), Color("#e2e8f0"))
 	return st.commit()
 
 
@@ -851,6 +985,179 @@ static func shuttle() -> ArrayMesh:
 	box(st, Vector3(-0.26, -0.03, -0.12), Vector3(0.34, 0.03, 0.26), Color("#c9ced8"))
 	box(st, Vector3(0, 0.14, -0.26), Vector3(0.03, 0.16, 0.16), Color("#e86a5c"))
 	box(st, Vector3(0, 0, -0.38), Vector3(0.14, 0.12, 0.06), Color("#ffb84d"))
+	return st.commit()
+
+
+# ยานส่วนตัว (คล่องตัว กะทัดรัด ปีกลู่)
+static func space_private(col: Color = Color("#38bdf8")) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0, 0.02), Vector3(0.16, 0.11, 0.48), col)
+	box(st, Vector3(0, 0.01, 0.30), Vector3(0.10, 0.07, 0.12), col.lightened(0.18))
+	box(st, Vector3(0, 0.075, 0.08), Vector3(0.12, 0.055, 0.22), Color("#9be8ff"))
+	box(st, Vector3(0.20, -0.01, -0.08), Vector3(0.26, 0.025, 0.18), Color("#e2e8f0"))
+	box(st, Vector3(-0.20, -0.01, -0.08), Vector3(0.26, 0.025, 0.18), Color("#e2e8f0"))
+	box(st, Vector3(0, 0, -0.24), Vector3(0.11, 0.07, 0.05), Color("#5ef2ff"))
+	return st.commit()
+
+
+# ยานส่งของขนาดกลาง (ห้องขับหน้า + ตู้สินค้าส้ม/เทา)
+static func space_cargo() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.02, 0.28), Vector3(0.24, 0.18, 0.20), Color("#e2e8f0"))
+	box(st, Vector3(0, 0.07, 0.37), Vector3(0.18, 0.07, 0.05), Color("#38d9f5"))
+	box(st, Vector3(0, 0.03, -0.06), Vector3(0.30, 0.24, 0.46), Color("#f59e0b"))
+	box(st, Vector3(0, 0.03, -0.06), Vector3(0.32, 0.06, 0.36), Color("#475569"))
+	box(st, Vector3(0.22, 0.0, -0.18), Vector3(0.12, 0.10, 0.26), Color("#64748b"))
+	box(st, Vector3(-0.22, 0.0, -0.18), Vector3(0.12, 0.10, 0.26), Color("#64748b"))
+	box(st, Vector3(0.22, 0.0, -0.32), Vector3(0.09, 0.08, 0.04), Color("#ffb84d"))
+	box(st, Vector3(-0.22, 0.0, -0.32), Vector3(0.09, 0.08, 0.04), Color("#ffb84d"))
+	return st.commit()
+
+
+# ยานส่งของขนาดใหญ่ (ลำตัวคู่ 4 ตู้คอนเทนเนอร์ + เครื่องยนต์ใหญ่)
+static func space_heavy_cargo() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.08, 0.42), Vector3(0.30, 0.18, 0.22), Color("#cbd5e1"))
+	box(st, Vector3(0, 0.12, 0.52), Vector3(0.24, 0.07, 0.05), Color("#f6c24a"))
+	box(st, Vector3(0, 0.0, -0.04), Vector3(0.18, 0.12, 0.86), Color("#334155"))
+	var c_cols := [Color("#3b82f6"), Color("#f97316"), Color("#10b981"), Color("#eab308")]
+	for k in 4:
+		var sx := -0.19 if (k % 2) == 0 else 0.19
+		var sz := 0.12 if k < 2 else -0.22
+		box(st, Vector3(sx, 0.04, sz), Vector3(0.22, 0.20, 0.28), c_cols[k])
+	for sx in [-0.28, 0.28]:
+		box(st, Vector3(sx, 0.02, -0.44), Vector3(0.14, 0.14, 0.24), Color("#475569"))
+		box(st, Vector3(sx, 0.02, -0.57), Vector3(0.11, 0.11, 0.05), Color("#ff8c42"))
+	return st.commit()
+
+
+# ยานกองทัพ (ลำเลียงพล VTOL หุ้มเกราะเขียวมะกอก/เทาเข้ม)
+static func space_military() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.02, 0.0), Vector3(0.32, 0.22, 0.68), Color("#4b5d46"))
+	box(st, Vector3(0, 0.05, 0.34), Vector3(0.24, 0.14, 0.18), Color("#3b4a37"))
+	box(st, Vector3(0, 0.09, 0.40), Vector3(0.18, 0.07, 0.08), Color("#93c5fd"))
+	box(st, Vector3(0, 0.15, -0.05), Vector3(0.18, 0.06, 0.36), Color("#2f3a2c"))
+	for sx in [-0.28, 0.28]:
+		box(st, Vector3(sx, 0.06, 0.08), Vector3(0.18, 0.06, 0.16), Color("#374151"))
+		box(st, Vector3(sx * 1.15, 0.08, 0.08), Vector3(0.14, 0.14, 0.24), Color("#1f2937"))
+		box(st, Vector3(sx * 1.15, 0.08, -0.05), Vector3(0.10, 0.10, 0.04), Color("#f6c24a"))
+	box(st, Vector3(0, 0.14, -0.32), Vector3(0.28, 0.04, 0.14), Color("#4b5d46"))
+	return st.commit()
+
+
+# ยานรบ (เครื่องบินขับไล่ปีกสามเหลี่ยมความเร็วสูง)
+static func space_fighter() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0, 0.04), Vector3(0.14, 0.10, 0.62), Color("#1e293b"))
+	box(st, Vector3(0, -0.01, 0.40), Vector3(0.08, 0.06, 0.16), Color("#da3832"))
+	box(st, Vector3(0, 0.07, 0.14), Vector3(0.09, 0.06, 0.22), Color("#f6c24a"))
+	box(st, Vector3(0.24, -0.01, -0.08), Vector3(0.38, 0.025, 0.28), Color("#334155"))
+	box(st, Vector3(-0.24, -0.01, -0.08), Vector3(0.38, 0.025, 0.28), Color("#334155"))
+	box(st, Vector3(0.34, 0.02, -0.14), Vector3(0.14, 0.025, 0.14), Color("#da3832"))
+	box(st, Vector3(-0.34, 0.02, -0.14), Vector3(0.14, 0.025, 0.14), Color("#da3832"))
+	box(st, Vector3(0.08, 0.10, -0.24), Vector3(0.025, 0.14, 0.14), Color("#475569"))
+	box(st, Vector3(-0.08, 0.10, -0.24), Vector3(0.025, 0.14, 0.14), Color("#475569"))
+	box(st, Vector3(0.045, 0, -0.30), Vector3(0.05, 0.05, 0.05), Color("#38bdf8"))
+	box(st, Vector3(-0.045, 0, -0.30), Vector3(0.05, 0.05, 0.05), Color("#38bdf8"))
+	return st.commit()
+
+
+# เฮลิคอปเตอร์ (ลำตัวขาว/ฟ้า ห้องนักบินกระจก ใบพัดบน-หาง และขาตั้ง)
+static func helicopter() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.06, 0.02), Vector3(0.18, 0.14, 0.34), Color("#f8fafc"))
+	box(st, Vector3(0, 0.08, 0.16), Vector3(0.15, 0.10, 0.14), Color("#38d9f5"))
+	box(st, Vector3(0, 0.05, 0.02), Vector3(0.19, 0.035, 0.30), Color("#2563eb"))
+	box(st, Vector3(0, 0.08, -0.26), Vector3(0.06, 0.06, 0.28), Color("#e2e8f0"))
+	box(st, Vector3(0, 0.14, -0.38), Vector3(0.03, 0.10, 0.07), Color("#ef4444"))
+	box(st, Vector3(0, 0.15, 0.0), Vector3(0.04, 0.05, 0.04), Color("#334155"))
+	box(st, Vector3(0, 0.18, 0.0), Vector3(0.56, 0.015, 0.045), Color("#1e293b"))
+	box(st, Vector3(0, 0.18, 0.0), Vector3(0.045, 0.015, 0.56), Color("#1e293b"))
+	for sx in [-0.09, 0.09]:
+		box(st, Vector3(sx, -0.02, 0.02), Vector3(0.02, 0.02, 0.28), Color("#475569"))
+	return st.commit()
+
+
+# เครื่องบินโดยสาร/ขนส่ง (ลำตัวยาว ปีกเฉียง เครื่องยนต์ใต้ปีก และหางตั้ง)
+static func airplane() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.04, 0.0), Vector3(0.16, 0.15, 0.72), Color("#f8fafc"))
+	box(st, Vector3(0, 0.05, 0.0), Vector3(0.165, 0.035, 0.62), Color("#2563eb"))
+	box(st, Vector3(0, 0.03, 0.38), Vector3(0.11, 0.10, 0.14), Color("#f1f5f9"))
+	box(st, Vector3(0, 0.07, 0.34), Vector3(0.12, 0.045, 0.09), Color("#38d9f5"))
+	box(st, Vector3(0.32, 0.02, -0.02), Vector3(0.54, 0.025, 0.20), Color("#cbd5e1"))
+	box(st, Vector3(-0.32, 0.02, -0.02), Vector3(0.54, 0.025, 0.20), Color("#cbd5e1"))
+	for sx in [-0.22, 0.22]:
+		box(st, Vector3(sx, -0.02, 0.03), Vector3(0.07, 0.07, 0.15), Color("#475569"))
+		box(st, Vector3(sx, -0.02, -0.05), Vector3(0.05, 0.05, 0.03), Color("#f6c24a"))
+	box(st, Vector3(0, 0.16, -0.30), Vector3(0.03, 0.16, 0.14), Color("#2563eb"))
+	box(st, Vector3(0, 0.06, -0.32), Vector3(0.26, 0.02, 0.10), Color("#cbd5e1"))
+	return st.commit()
+
+
+# เครื่องบินขับไล่ F-22 Raptor (เทาสเตลท์ ปีกสี่เหลี่ยมคางหมู หางคู่เอียง ห้องนักบินทอง ท่อไอพ่นคู่)
+static func jet_f22() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.01, 0.02), Vector3(0.18, 0.08, 0.62), Color("#64748b"))
+	box(st, Vector3(0, 0.0, 0.39), Vector3(0.09, 0.055, 0.16), Color("#475569"))
+	box(st, Vector3(0, 0.06, 0.16), Vector3(0.09, 0.05, 0.20), Color("#eab308"))
+	box(st, Vector3(0.24, 0.0, -0.05), Vector3(0.42, 0.022, 0.28), Color("#94a3b8"))
+	box(st, Vector3(-0.24, 0.0, -0.05), Vector3(0.42, 0.022, 0.28), Color("#94a3b8"))
+	box(st, Vector3(0.15, 0.0, -0.28), Vector3(0.22, 0.02, 0.13), Color("#64748b"))
+	box(st, Vector3(-0.15, 0.0, -0.28), Vector3(0.22, 0.02, 0.13), Color("#64748b"))
+	box(st, Vector3(0.09, 0.09, -0.25), Vector3(0.025, 0.14, 0.15), Color("#475569"))
+	box(st, Vector3(-0.09, 0.09, -0.25), Vector3(0.025, 0.14, 0.15), Color("#475569"))
+	box(st, Vector3(0.05, 0.005, -0.31), Vector3(0.055, 0.045, 0.05), Color("#38bdf8"))
+	box(st, Vector3(-0.05, 0.005, -0.31), Vector3(0.055, 0.045, 0.05), Color("#38bdf8"))
+	return st.commit()
+
+
+# เครื่องบินขับไล่ F-16 Fighting Falcon (เพรียวบาง หางเดี่ยวสูง ท่อไอพ่นเดี่ยว)
+static func jet_f16() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.01, 0.0), Vector3(0.13, 0.085, 0.60), Color("#cbd5e1"))
+	box(st, Vector3(0, 0.005, 0.36), Vector3(0.075, 0.055, 0.15), Color("#334155"))
+	box(st, Vector3(0, 0.065, 0.14), Vector3(0.08, 0.055, 0.18), Color("#7dd3fc"))
+	box(st, Vector3(0.22, 0.0, -0.04), Vector3(0.36, 0.02, 0.24), Color("#94a3b8"))
+	box(st, Vector3(-0.22, 0.0, -0.04), Vector3(0.36, 0.02, 0.24), Color("#94a3b8"))
+	box(st, Vector3(0.13, 0.0, -0.26), Vector3(0.18, 0.018, 0.10), Color("#94a3b8"))
+	box(st, Vector3(-0.13, 0.0, -0.26), Vector3(0.18, 0.018, 0.10), Color("#94a3b8"))
+	box(st, Vector3(0, 0.11, -0.24), Vector3(0.025, 0.16, 0.15), Color("#475569"))
+	box(st, Vector3(0, 0.01, -0.32), Vector3(0.065, 0.065, 0.06), Color("#f97316"))
+	return st.commit()
+
+
+# ตัวละครนายกเมือง: สูทน้ำเงิน เนคไททอง
+static func mayor_avatar() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(-0.04, 0.08, 0), Vector3(0.055, 0.16, 0.06), Color("#1e293b"))
+	box(st, Vector3(0.04, 0.08, 0), Vector3(0.055, 0.16, 0.06), Color("#1e293b"))
+	box(st, Vector3(0, 0.24, 0), Vector3(0.16, 0.18, 0.09), Color("#1d4ed8"))
+	box(st, Vector3(0, 0.24, 0.046), Vector3(0.035, 0.13, 0.015), Color("#f6c24a"))
+	box(st, Vector3(0, 0.39, 0), Vector3(0.11, 0.11, 0.11), Color("#f5cfa8"))
+	box(st, Vector3(0, 0.445, -0.01), Vector3(0.115, 0.045, 0.115), Color("#1e293b"))
+	return st.commit()
+
+
+# พระสงฆ์: จีวรสีส้ม-ทอง + บาตร
+static func monk() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.09, 0), Vector3(0.085, 0.16, 0.065), Color("#ea580c"))
+	box(st, Vector3(0, 0.18, 0), Vector3(0.095, 0.08, 0.07), Color("#f59e0b"))
+	box(st, Vector3(0, 0.25, 0), Vector3(0.068, 0.068, 0.068), Color("#f5cfa8"))
+	box(st, Vector3(0, 0.175, 0.048), Vector3(0.045, 0.038, 0.045), Color("#334155"))
 	return st.commit()
 
 
@@ -1433,6 +1740,92 @@ static func _cat_build(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, t:
 	var th: Dictionary = TH[layer]
 	_cat_base(st, win, layer)
 	box(win, Vector3(0, 0.003, 0), Vector3(0.01, 0.006, 0.01), WHITE_LIGHT)   # ให้มีพื้นผิวเรืองแสงเสมอ (ลำดับพื้นผิวคงที่)
+	if d["name"] == "วัดไทย":
+		box(st, Vector3(0, 0.03, 0), Vector3(0.88, 0.05, 0.88), Color("#e2e8f0"))
+		box(st, Vector3(-0.14, 0.16, 0.0), Vector3(0.42, 0.22, 0.56), Color("#f8fafc"))
+		pyramid(st, Vector3(-0.14, 0.27, 0.0), 0.48, 0.16, 0.62, Color("#dc2626"))
+		pyramid(st, Vector3(-0.14, 0.36, 0.0), 0.34, 0.14, 0.44, Color("#f59e0b"))
+		box(st, Vector3(-0.14, 0.47, 0.24), Vector3(0.03, 0.12, 0.03), Color("#facc15"))
+		box(st, Vector3(-0.14, 0.47, -0.24), Vector3(0.03, 0.12, 0.03), Color("#facc15"))
+		box(st, Vector3(0.24, 0.14, -0.14), Vector3(0.24, 0.18, 0.24), Color("#eab308"))
+		pyramid(st, Vector3(0.24, 0.23, -0.14), 0.22, 0.28, 0.22, Color("#facc15"))
+		box(win, Vector3(-0.14, 0.17, 0.285), Vector3(0.10, 0.12, 0.02), WHITE_LIGHT)
+		return 1
+	if d["name"] == "ศาลหลักเมือง":
+		box(st, Vector3(0, 0.04, 0), Vector3(0.76, 0.08, 0.76), Color("#f1f5f9"))
+		box(st, Vector3(0, 0.18, 0), Vector3(0.42, 0.22, 0.42), Color("#f8fafc"))
+		pyramid(st, Vector3(0, 0.29, 0), 0.48, 0.14, 0.48, Color("#dc2626"))
+		pyramid(st, Vector3(0, 0.38, 0), 0.30, 0.26, 0.30, Color("#facc15"))
+		box(win, Vector3(0, 0.18, 0.215), Vector3(0.12, 0.12, 0.02), WHITE_LIGHT)
+		return 1
+	if d["name"] == "ตลาดนัดไทย":
+		var tcols := [Color("#ef4444"), Color("#3b82f6"), Color("#f59e0b"), Color("#10b981")]
+		for k in 4:
+			var tx := -0.20 if (k % 2) == 0 else 0.20
+			var tz := -0.20 if k < 2 else 0.20
+			box(st, Vector3(tx, 0.08, tz), Vector3(0.26, 0.10, 0.26), Color("#e2e8f0"))
+			pyramid(st, Vector3(tx, 0.13, tz), 0.32, 0.10, 0.32, tcols[k])
+		return 1
+	if d["name"] == "พระปรางค์วัดอรุณ":
+		box(st, Vector3(0, 0.04, 0), Vector3(0.84, 0.08, 0.84), Color("#e2e8f0"))
+		box(st, Vector3(0, 0.15, 0), Vector3(0.54, 0.14, 0.54), Color("#f8fafc"))
+		box(st, Vector3(0, 0.28, 0), Vector3(0.36, 0.14, 0.36), Color("#f1f5f9"))
+		pyramid(st, Vector3(0, 0.35, 0), 0.32, 0.42, 0.32, Color("#facc15"))
+		for sx in [-0.28, 0.28]:
+			for sz in [-0.28, 0.28]:
+				pyramid(st, Vector3(sx, 0.14, sz), 0.14, 0.22, 0.14, Color("#e2e8f0"))
+		box(win, Vector3(0, 0.16, 0.275), Vector3(0.10, 0.08, 0.02), WHITE_LIGHT)
+		return 1
+	if d["name"] == "ตลาดน้ำไทย":
+		box(st, Vector3(0, 0.03, 0), Vector3(0.86, 0.04, 0.86), Color("#92400e"))
+		for k in 3:
+			var bx := -0.24 + 0.24 * k
+			box(st, Vector3(bx, 0.10, -0.14), Vector3(0.20, 0.10, 0.26), Color("#f8fafc"))
+			pyramid(st, Vector3(bx, 0.15, -0.14), 0.24, 0.09, 0.30, [Color("#ef4444"), Color("#f59e0b"), Color("#3b82f6")][k])
+		for sx in [-0.22, 0.18]:
+			box(st, Vector3(sx, 0.065, 0.24), Vector3(0.22, 0.04, 0.09), Color("#b45309"))
+		box(win, Vector3(0, 0.12, -0.01), Vector3(0.08, 0.04, 0.02), WHITE_LIGHT)
+		return 1
+	if d["name"] == "พระบรมมหาราชวัง":
+		box(st, Vector3(0, 0.03, 0), Vector3(0.92, 0.06, 0.92), Color("#f1f5f9"))
+		box(st, Vector3(0, 0.16, -0.04), Vector3(0.68, 0.22, 0.46), Color("#f8fafc"))
+		pyramid(st, Vector3(0, 0.27, -0.04), 0.72, 0.14, 0.50, Color("#dc2626"))
+		pyramid(st, Vector3(0, 0.35, -0.04), 0.40, 0.28, 0.34, Color("#facc15"))
+		box(st, Vector3(0, 0.12, 0.34), Vector3(0.84, 0.12, 0.08), Color("#f8fafc"))
+		for wx in [-0.20, 0.0, 0.20]:
+			box(win, Vector3(wx, 0.17, 0.195), Vector3(0.08, 0.10, 0.02), WHITE_LIGHT)
+		return 1
+	if d["name"] == "ปางช้างไทย":
+		box(st, Vector3(0, 0.02, 0), Vector3(0.88, 0.04, 0.88), Color("#4d7c0f"))
+		box(st, Vector3(-0.20, 0.10, -0.18), Vector3(0.32, 0.12, 0.26), Color("#92400e"))
+		pyramid(st, Vector3(-0.20, 0.16, -0.18), 0.38, 0.11, 0.32, Color("#d97706"))
+		for ex in [0.12, -0.08]:
+			box(st, Vector3(ex, 0.09, 0.16), Vector3(0.14, 0.12, 0.20), Color("#64748b"))
+			box(st, Vector3(ex, 0.11, 0.28), Vector3(0.10, 0.09, 0.09), Color("#64748b"))
+			box(st, Vector3(ex, 0.06, 0.34), Vector3(0.035, 0.08, 0.035), Color("#94a3b8"))
+		box(win, Vector3(-0.20, 0.11, -0.05), Vector3(0.06, 0.05, 0.02), WHITE_LIGHT)
+		return 1
+	if d["name"] == "สนามมวยไทย":
+		box(st, Vector3(0, 0.03, 0), Vector3(0.90, 0.06, 0.90), Color("#e2e8f0"))
+		box(st, Vector3(0, 0.14, 0), Vector3(0.76, 0.16, 0.76), Color("#dc2626"))
+		box(st, Vector3(0, 0.16, 0), Vector3(0.56, 0.16, 0.56), Color("#334155"))
+		box(st, Vector3(0, 0.24, 0), Vector3(0.36, 0.05, 0.36), Color("#f8fafc"))
+		box(st, Vector3(-0.14, 0.28, -0.14), Vector3(0.04, 0.07, 0.04), Color("#dc2626"))
+		box(st, Vector3(0.14, 0.28, 0.14), Vector3(0.04, 0.07, 0.04), Color("#2563eb"))
+		for lx in [-0.34, 0.34]:
+			for lz in [-0.34, 0.34]:
+				box(st, Vector3(lx, 0.30, lz), Vector3(0.04, 0.16, 0.04), Color("#cbd5e1"))
+				box(win, Vector3(lx, 0.39, lz), Vector3(0.06, 0.04, 0.06), WHITE_LIGHT)
+		return 1
+	if d["name"] == "นาข้าว":
+		box(st, Vector3(0, 0.02, 0), Vector3(0.92, 0.04, 0.92), Color("#65a30d"))
+		box(st, Vector3(0, 0.042, 0.06), Vector3(0.82, 0.015, 0.12), Color("#38bdf8"))
+		for k in 3:
+			var rz := -0.26 + 0.26 * k
+			box(st, Vector3(-0.12, 0.055, rz), Vector3(0.54, 0.03, 0.16), [Color("#84cc16"), Color("#a3e635"), Color("#eab308")][k])
+		box(st, Vector3(0.26, 0.10, -0.22), Vector3(0.24, 0.10, 0.24), Color("#92400e"))
+		pyramid(st, Vector3(0.26, 0.15, -0.22), 0.30, 0.10, 0.30, Color("#d97706"))
+		return 1
 	match d["kind"]:
 		"home": _cat_home(st, win, glass, d, th)
 		"shop": _cat_shop(st, win, glass, d, th)
@@ -1447,7 +1840,19 @@ static func _cat_build(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, t:
 	return 1 | gl
 
 
+static var _build_cache := {}
+
+
 static func build(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
+	var cache_key := "%d:%d:%d" % [t, level, seed_value]
+	if _build_cache.has(cache_key):
+		return _build_cache[cache_key]
+	var built := _build_uncached(t, seed_value, level)
+	_build_cache[cache_key] = built
+	return built
+
+
+static func _build_uncached(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
 	if t == Defs.POLE:
 		return _cabinet(level)
 	if t == Defs.WIRE:
@@ -1913,6 +2318,21 @@ static func build(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
 			box(st, Vector3(0.29, 0.58, 0.36), Vector3(0.11, 0.07, 0.01), Color("#e9c46a"))
 			for k in 3:
 				box(win, Vector3(-0.20 + 0.20 * k, 0.34, 0.225), Vector3(0.10, 0.18, 0.01), Color.WHITE)
+			has_win = true
+		Defs.MAYOR_HOUSE:
+			box(st, Vector3(0, 0.02, 0), Vector3(0.92, 0.04, 0.92), Color("#5ba85a"))
+			box(st, Vector3(0, 0.042, 0.26), Vector3(0.24, 0.01, 0.38), Color("#d6cfc2"))
+			box(st, Vector3(0, 0.20, -0.06), Vector3(0.66, 0.28, 0.46), Color("#f8fafc"))
+			box(st, Vector3(0, 0.40, -0.06), Vector3(0.46, 0.16, 0.34), Color("#f1f5f9"))
+			pyramid(st, Vector3(0, 0.48, -0.06), 0.52, 0.18, 0.40, Color("#1e3a8a"))
+			box(st, Vector3(0, 0.14, 0.20), Vector3(0.26, 0.04, 0.12), Color("#cbd5e1"))
+			for sx in [-0.10, 0.10]:
+				box(st, Vector3(sx, 0.22, 0.22), Vector3(0.035, 0.18, 0.035), Color("#f8fafc"))
+			box(st, Vector3(0.32, 0.26, 0.28), Vector3(0.02, 0.46, 0.02), Color("#cbd5e1"))
+			box(st, Vector3(0.38, 0.44, 0.28), Vector3(0.11, 0.07, 0.015), Color("#f6c24a"))
+			for wx in [-0.18, 0.18]:
+				box(win, Vector3(wx, 0.22, 0.175), Vector3(0.10, 0.08, 0.02), WHITE_LIGHT)
+				box(win, Vector3(wx, 0.40, 0.115), Vector3(0.09, 0.07, 0.02), WHITE_LIGHT)
 			has_win = true
 		Defs.CAR_GATE:
 			var cmask := seed_value & 15
