@@ -982,9 +982,26 @@ static func _cat_base(st: SurfaceTool, win: SurfaceTool, layer: int, wide: bool 
 		box(win, Vector3(0, 0.065, 0.47), Vector3(0.7, 0.012, 0.03), WHITE_LIGHT)
 	elif layer == 3:    # พื้นทะเล: แท่นทราย
 		box(st, Vector3(0, 0.02, 0), Vector3(0.98, 0.04, 0.98), Color("#c9b98a"))
-	elif layer == 4:    # ดวงจันทร์: แท่นคอนกรีตเทา + แถบไฟน้ำเงิน
-		box(st, Vector3(0, 0.025, 0), Vector3(0.98, 0.05, 0.98), Color("#8a8f9c"))
-		box(win, Vector3(0, 0.055, 0.47), Vector3(0.8, 0.012, 0.03), WHITE_LIGHT)
+	elif layer == 4:    # ดวงจันทร์: ฐานโมดูล Sci-Fi ขาตั้ง 4 มุม + แท่นปรับความดัน + แถบไฟขอบ
+		box(st, Vector3(0, 0.014, 0), Vector3(0.96, 0.028, 0.96), Color("#5c6370"))
+		box(st, Vector3(0, 0.042, 0), Vector3(0.84, 0.034, 0.84), Color("#d4dde8"))
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				box(st, Vector3(sx * 0.44, 0.03, sz * 0.44), Vector3(0.11, 0.06, 0.11), Color("#3b4454"))
+				box(st, Vector3(sx * 0.44, 0.062, sz * 0.44), Vector3(0.06, 0.01, 0.06), Color("#7fd6cf"))
+		box(win, Vector3(0, 0.061, 0.415), Vector3(0.68, 0.012, 0.024), WHITE_LIGHT)
+		box(win, Vector3(0, 0.061, -0.415), Vector3(0.68, 0.012, 0.024), WHITE_LIGHT)
+	elif layer == 5:    # บรรยากาศ: แท่นลอยฟ้า + ใบพัด/ไอพ่น 4 มุมให้เห็นชัดเจนว่าลอยอยู่
+		cylinder(st, Vector3(0, 0.01, 0), 0.44, 0.07, Color("#dce7f5"), 10)
+		cone(st, Vector3(0, -0.02, 0), 0.34, 0.18, Color("#56708c"), 10, false)
+		cone(win, Vector3(0, -0.18, 0), 0.14, 0.14, WHITE_LIGHT, 8, false)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var pp := Vector3(sx * 0.38, 0.01, sz * 0.38)
+				cylinder(st, pp, 0.11, 0.06, Color("#3a4b63"), 8)
+				box(st, pp + Vector3(0, 0.055, 0), Vector3(0.18, 0.014, 0.032), Color("#9fd8ff"))
+				box(st, pp + Vector3(0, 0.055, 0), Vector3(0.032, 0.014, 0.18), Color("#9fd8ff"))
+				cone(win, pp + Vector3(0, -0.07, 0), 0.065, 0.12, WHITE_LIGHT, 6, false)
 	else:               # พื้นดิน: ลานปูนบางๆ
 		box(st, Vector3(0, 0.012, 0), Vector3(0.94, 0.024, 0.94), Color("#cfcdc3"))
 
@@ -1032,7 +1049,14 @@ static func _cat_home(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: 
 	var rt := n % 5
 	var topw := tw / 0.74
 	var topd := tdp / 0.74
-	if rt == 0:
+	if layer == 4:   # ดวงจันทร์: โดมปรับความดัน + แผงโซลาร์/เสาสัญญาณ Sci-Fi
+		var dr := minf(topw, topd) * 0.52
+		cylinder(st, Vector3(0, y, 0), dr, 0.04, Color("#607087"), 8)
+		cone(st, Vector3(0, y + 0.04, 0), dr * 0.92, 0.13 + 0.02 * mini(f, 3), Color("#e6eef8"), 8, true)
+		cylinder(st, Vector3(dr * 0.45, y + 0.04, 0), 0.014, 0.16, Color("#b9c7da"), 4)
+		box(win, Vector3(dr * 0.45, y + 0.21, 0), Vector3(0.04, 0.04, 0.04), WHITE_LIGHT)
+		box(st, Vector3(-dr * 0.42, y + 0.08, 0), Vector3(0.16, 0.015, 0.22), Color("#264c8f"))
+	elif rt == 0:
 		box(st, Vector3(0, y + 0.02, 0), Vector3(topw + 0.04, 0.04, topd + 0.04), roof)
 	elif rt == 1:
 		pyramid(st, Vector3(0, y, 0), topw + 0.06, topd + 0.06, 0.16 + 0.02 * mini(f, 4), roof)
@@ -1049,7 +1073,11 @@ static func _cat_home(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: 
 		box(win, Vector3(0, y + 0.21, 0), Vector3(0.04, 0.04, 0.04), WHITE_LIGHT)
 	if layer == 0:   # ท่อระบายอากาศ
 		cylinder(st, Vector3(-w * 0.3, y, dd * 0.2), 0.04, 0.12, Color("#55504b"), 5)
-	box(st, Vector3(0, 0.09, dd * 0.5 + 0.005), Vector3(0.12, 0.08, 0.012), Color("#5a4636"))   # ประตู
+	if layer == 4:   # ประตู airlock โลหะพร้อมแถบไฟ
+		box(st, Vector3(0, 0.095, dd * 0.5 + 0.02), Vector3(0.16, 0.10, 0.05), Color("#8c9cb2"))
+		box(win, Vector3(0, 0.115, dd * 0.5 + 0.048), Vector3(0.10, 0.035, 0.01), WHITE_LIGHT)
+	else:
+		box(st, Vector3(0, 0.09, dd * 0.5 + 0.005), Vector3(0.12, 0.08, 0.012), Color("#5a4636"))   # ประตู
 	if layer == 3:
 		_glass_dome(glass, 0.47, minf(0.95, maxh + 0.25), Color(0.55, 0.85, 1.0, 0.11))
 
@@ -1069,15 +1097,23 @@ static func _cat_shop(st: SurfaceTool, win: SurfaceTool, glass: SurfaceTool, d: 
 	var acc2 := _pc(th, "acc", n + 2)
 	box(st, Vector3(0, 0.05 + h * 0.5, -0.04), Vector3(w, h, dd), wall)
 	box(st, Vector3(0, 0.05 + h + 0.015, -0.04), Vector3(w + 0.05, 0.03, dd + 0.05), _pc(th, "roofs", n))
-	for k in 4:   # ผ้าใบกันสาดลายสลับสี
-		box(st, Vector3(-w * 0.375 + w * 0.25 * k, 0.05 + h * 0.62, dd * 0.5 - 0.02 + 0.07), Vector3(w * 0.25, 0.03, 0.18), acc if k % 2 == 0 else acc2)
+	if layer == 4:   # ดวงจันทร์: กันสาดโลหะนีออน + ลังคาร์โก้ Sci-Fi
+		box(st, Vector3(0, 0.05 + h * 0.64, dd * 0.5 + 0.05), Vector3(w + 0.04, 0.035, 0.18), Color("#6d7e96"))
+		box(win, Vector3(0, 0.05 + h * 0.64, dd * 0.5 + 0.145), Vector3(w, 0.016, 0.016), WHITE_LIGHT)
+	else:
+		for k in 4:   # ผ้าใบกันสาดลายสลับสี
+			box(st, Vector3(-w * 0.375 + w * 0.25 * k, 0.05 + h * 0.62, dd * 0.5 - 0.02 + 0.07), Vector3(w * 0.25, 0.03, 0.18), acc if k % 2 == 0 else acc2)
 	box(win, Vector3(0, 0.05 + h * 0.3, dd * 0.5 - 0.04 + 0.006), Vector3(w * 0.7, h * 0.25, 0.012), WHITE_LIGHT)
 	box(st, Vector3(0, 0.05 + h + 0.1, -0.04), Vector3(w * 0.5, 0.1, 0.05), acc)   # ป้ายร้าน
 	box(win, Vector3(0, 0.05 + h + 0.1, -0.04 + 0.027), Vector3(w * 0.4, 0.05, 0.01), WHITE_LIGHT)
 	if big:
 		box(st, Vector3(w * 0.3, 0.05 + h + 0.2, -0.04), Vector3(0.1, 0.3, 0.1), _pc(th, "roofs", n + 2))
 	if n % 2 == 0:
-		cylinder(st, Vector3(w * 0.42, 0.05, dd * 0.5 + 0.06), 0.045, 0.12, Color("#8a5a2b"), 5)   # โต๊ะ/ถัง
+		if layer == 4:
+			box(st, Vector3(w * 0.40, 0.10, dd * 0.5 + 0.06), Vector3(0.10, 0.09, 0.10), Color("#dbe5f0"))
+			box(st, Vector3(w * 0.40, 0.145, dd * 0.5 + 0.06), Vector3(0.105, 0.018, 0.105), Color("#ff9d3b"))
+		else:
+			cylinder(st, Vector3(w * 0.42, 0.05, dd * 0.5 + 0.06), 0.045, 0.12, Color("#8a5a2b"), 5)   # โต๊ะ/ถัง
 	if layer == 3:
 		_glass_dome(glass, 0.47, 0.6, Color(0.55, 0.85, 1.0, 0.11))
 
@@ -1878,6 +1914,48 @@ static func build(t: int, seed_value: int, level: int = 1) -> ArrayMesh:
 			for k in 3:
 				box(win, Vector3(-0.20 + 0.20 * k, 0.34, 0.225), Vector3(0.10, 0.18, 0.01), Color.WHITE)
 			has_win = true
+		Defs.CAR_GATE:
+			var cmask := seed_value & 15
+			var along_x := ((cmask & 10) != 0) and ((cmask & 5) == 0)
+			var dark_deck := Color("#363d4a")
+			var hull := Color("#e4e9f2")
+			var trim := Color("#5d6a80")
+			var warn := Color("#f2b632")
+			var cyan := Color("#6ce6ff")
+			box(st, Vector3(0, 0.025, 0), Vector3(1.0, 0.05, 1.0), dark_deck)
+			if along_x:
+				# Road runs E-W, pylons on N & S sides
+				box(st, Vector3(-0.42, 0.055, 0), Vector3(0.10, 0.02, 0.56), warn)
+				box(st, Vector3(0.42, 0.055, 0), Vector3(0.10, 0.02, 0.56), warn)
+				box(st, Vector3(0, 0.34, -0.37), Vector3(0.76, 0.58, 0.22), hull)
+				box(st, Vector3(0, 0.34, 0.37), Vector3(0.76, 0.58, 0.22), hull)
+				box(st, Vector3(0, 0.68, 0), Vector3(0.84, 0.16, 0.96), hull)
+				box(st, Vector3(0, 0.78, 0), Vector3(0.62, 0.06, 0.72), trim)
+				box(st, Vector3(-0.36, 0.34, -0.25), Vector3(0.08, 0.52, 0.06), trim)
+				box(st, Vector3(0.36, 0.34, -0.25), Vector3(0.08, 0.52, 0.06), trim)
+				box(st, Vector3(-0.36, 0.34, 0.25), Vector3(0.08, 0.52, 0.06), trim)
+				box(st, Vector3(0.36, 0.34, 0.25), Vector3(0.08, 0.52, 0.06), trim)
+				box(win, Vector3(-0.39, 0.68, 0), Vector3(0.03, 0.07, 0.54), cyan)
+				box(win, Vector3(0.39, 0.68, 0), Vector3(0.03, 0.07, 0.54), cyan)
+				box(glass, Vector3(0, 0.34, 0), Vector3(0.04, 0.52, 0.50), Color(0.55, 0.92, 1.0, 0.42))
+			else:
+				# Road runs N-S, pylons on W & E sides
+				box(st, Vector3(0, 0.055, -0.42), Vector3(0.56, 0.02, 0.10), warn)
+				box(st, Vector3(0, 0.055, 0.42), Vector3(0.56, 0.02, 0.10), warn)
+				box(st, Vector3(-0.37, 0.34, 0), Vector3(0.22, 0.58, 0.76), hull)
+				box(st, Vector3(0.37, 0.34, 0), Vector3(0.22, 0.58, 0.76), hull)
+				box(st, Vector3(0, 0.68, 0), Vector3(0.96, 0.16, 0.84), hull)
+				box(st, Vector3(0, 0.78, 0), Vector3(0.72, 0.06, 0.62), trim)
+				box(st, Vector3(-0.25, 0.34, -0.36), Vector3(0.06, 0.52, 0.08), trim)
+				box(st, Vector3(-0.25, 0.34, 0.36), Vector3(0.06, 0.52, 0.08), trim)
+				box(st, Vector3(0.25, 0.34, -0.36), Vector3(0.06, 0.52, 0.08), trim)
+				box(st, Vector3(0.25, 0.34, 0.36), Vector3(0.06, 0.52, 0.08), trim)
+				box(win, Vector3(0, 0.68, -0.39), Vector3(0.54, 0.07, 0.03), cyan)
+				box(win, Vector3(0, 0.68, 0.39), Vector3(0.54, 0.07, 0.03), cyan)
+				box(glass, Vector3(0, 0.34, 0), Vector3(0.50, 0.52, 0.04), Color(0.55, 0.92, 1.0, 0.42))
+			cylinder(win, Vector3(0, 0.85, 0), 0.06, 0.08, cyan, 8)
+			has_win = true
+			has_glass = true
 		Defs.GOV_CENTER, Defs.MINISTRY, Defs.PM_OFFICE, Defs.MILITARY_CAMP, Defs.PARLIAMENT, Defs.COURT, Defs.COMMAND_HQ:
 			var lk: int = ((seed_value >> 16) & 7) if (seed_value & 0x80000) != 0 else 1
 			_civic_military(st, win, glass, t, lk, rng)

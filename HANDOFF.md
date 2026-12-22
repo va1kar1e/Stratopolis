@@ -22,7 +22,40 @@
 - ชั้น: 0 ใต้ดิน, 1 พื้นดิน, 2 พื้นน้ำ, 3 ใต้น้ำ, 4 ดวงจันทร์ (โดมกลาง), 5 ชั้นบรรยากาศ
 - ท่อน้ำ/ท่อน้ำเสีย/ราง เป็นชั้นข้อมูลใต้ผิว (`pipe`/`sewer`/`rail` ใน city.gd) ไม่ใช่อาคาร · สายใต้ดินอยู่ใน `city.wires` · โมดูลสื่อสาร = `fiber[]` บนตู้
 
-## Progress (อัปเดตล่าสุด 21 ธ.ค. 2026 — ดึก)
+## Progress (อัปเดตล่าสุด 22 ธ.ค. 2026)
+แก้ไขล่าสุด (ยังไม่ commit — รวมอยู่ใน `project.godot`, `scripts/city.gd`, `scripts/defs.gd`, `scripts/lang.gd`, `scripts/lowpoly.gd`, `scripts/main.gd`):
+- **ตั้งค่าจอเริ่มต้น Z Fold 8 Ultra (`project.godot`):**
+  - เปลี่ยน default viewport เป็นสัดส่วน **9:10** ตามจอในตอนกางแนวตั้ง (`2256×2504`): `viewport_width=900`, `viewport_height=1000`, `window_width_override=720`, `window_height_override=800` (คง `canvas_items`, `expand`, `orientation=6`)
+- **หน้าเมนูหลัก Responsive (`scripts/main.gd`):**
+  - เพิ่ม `_layout_menu()`, `menu_outer`, `menu_split` (`BoxContainer`), `menu_gpanel` แทน `CenterContainer` + `HBoxContainer` แบบขนาดตายตัว
+  - ปรับสเกลอัตโนมัติ (`0.55×`–`1.65×`) ให้พอดีจอ `94%×92%` คมชัดบนจอแนวนอน จอกาง `9:10` และจอนอกแนวตั้ง
+  - เมื่อจอสูงกว่ากว้างเกิน `1.15×` (เช่นจอนอก `21:9` / มือถือแนวตั้ง) จะสลับเรียงแนวตั้งอัตโนมัติ (กล่องลูกโลกบน + กล่องชื่อเกม/ช่องเซฟล่าง กว้าง `560px`) พร้อม `queue_sort()` + `call_deferred("_layout_menu")` กันขนาดเพี้ยนเฟรมแรก
+  - นำ `menu_root` ออกจาก `_apply_modal_fonts()` เพื่อไม่ให้การคูณฟอนต์ `1.24×` ชนกับการปรับสเกล
+- **สวิตช์เปลี่ยนภาษาแบบ Segmented Pill (`scripts/main.gd`):**
+  - แทนที่ `OptionButton` (`lang_btn_menu`, `lang_btn_page`) ด้วยสวิตช์ `English | ไทย` (`_make_lang_switch()`, `_sync_lang_switches()`) โทน dark-slate/gold และแก้ parse error `Lang.lang` → `Lang.is_th() != (code == "th")`
+- **ออกแบบหน้าการทูต, งบประมาณ/ภาษี และแท็บ Gameplay ใหม่ (`scripts/main.gd`):**
+  - การทูต (`_build_diplo` / `_refresh_diplo`): การ์ด dark-slate แถบสีสถานะด้านซ้าย, ส่วนหัว 2 บรรทัด + pill badge, ปุ่มแอ็กชัน 2×2, แถว KPI สรุป 2 แถว (`diplo_kpis`: รายได้การค้า/สถานทูต/เรดาห์ และ SAM/จรวดตอบโต้) + แบนเนอร์นโยบายป้องกัน (`diplo_sum`)
+  - งบประมาณ/ภาษี (`_build_budget` / `_refresh_budget`): จัดแบบ card dashboard อ่านง่าย แบ่ง section ชัดเจน
+  - ตั้งค่าแท็บ Gameplay: จัดกริด 2 คอลัมน์
+- **แก้บั๊กจำลองการโจมตีค้าง/ยกเลิกไม่ได้ (`scripts/city.gd`, `scripts/main.gd`):**
+  - เพิ่ม `diplo_reset_war(nid := "kronos")` ใน `city.gd` และเปลี่ยนปุ่ม `จำลองการโจมตี (โครนอส)` เป็น toggle สลับเป็น `ยกเลิกจำลอง / หยุดสงคราม`
+  - `_clear_hazards()` เคลียร์ `pending`, `flash_a`, `flash.color`, `shake_t`, เรียก `_update_cam()` และ `.stop()` เสียง SFX (`alarm`, `quake`, `missile`, `radar`, `intercept`)
+  - `_new_game()` รีเซ็ต `sim_paused`, `sim_speed`, `_sync_time_btns()`, `quest_open` และปิด modal ทั้งหมด · แยก decay ของ `flash_a`/`shake_t` ออกจาก `sim_paused` (ใช้ real `delta`)
+- **ประตูรถโดมบนดวงจันทร์ (`CAR_GATE` ID 77) (`scripts/defs.gd`, `scripts/city.gd`, `scripts/lowpoly.gd`, `scripts/lang.gd`, `scripts/main.gd`):**
+  - เพิ่ม `Defs.CAR_GATE := 77` (`"ประตูรถโดม"` / `"Car Gate"`, ชั้นดวงจันทร์ 4, หมวด `"ขนส่ง"`)
+  - เพิ่ม `_is_dome_rim(i)` และ `_has_car_gate()`: บังคับวาง `CAR_GATE` บนขอบโดมเท่านั้น, ห้ามถนนธรรมดาตัดขอบโดม, และต้องสร้าง `CAR_GATE` ก่อนถึงสร้างอาคาร/ถนนนอกโดมได้
+  - เพิ่มเมช airlock แนวไซไฟใน `lowpoly.gd` (หมุนตามแนวถนนอัตโนมัติ)
+- **ปุ่มเซฟทดสอบโซนดวงจันทร์ (`scripts/main.gd`):**
+  - เพิ่ม `_create_moon_test_save(slot := 5)` และปุ่ม `เซฟทดสอบ: ดวงจันทร์ → ช่อง 5` ข้างปุ่มเซฟทดสอบการทูต (เขียนลง **Slot 5 เท่านั้น** ไม่แตะ Slot 1)
+- **ใต้ผิวและโมเดล 3D (`scripts/city.gd`, `scripts/main.gd`, `scripts/lowpoly.gd`):**
+  - เชื่อมสาย/ท่อ 4 ทิศอัตโนมัติ (`_wire_cell_map`, `_is_pipe_junction`) และบล็อกการสร้างทับจุดแยกท่อ/ตู้
+  - ปิดโหมดใต้ผิวบนชั้นใต้น้ำ (3) และบรรยากาศ (5) (`_has_sub_layer`), เพิ่ม ghost footprint (`_sync_sub_ghosts`)
+  - เพิ่มรายละเอียดโมเดล 3D ชั้นบรรยากาศ (hover pods/blades/thrusters) และดวงจันทร์ (regolith pad, lander struts, dome roofs, airlocks, neon canopies)
+- **เก็บกวาด & แก้บั๊กย้ายเซฟ (`scripts/city.gd`, `scripts/defs.gd`, `scripts/main.gd`, `README.md`):**
+  - แก้ `migration_note` ใน `City.load_from()` ไม่ให้ถูกรีเซ็ตทับหลัง `_migrate_cabinets()` และเพิ่มข้อความแจ้งเตือนเรื่องท่อน้ำเสียใหม่เมื่อโหลดเซฟเก่า (< v8) ที่มีโรงบำบัดน้ำเสียแต่ยังไม่มี `sewer`
+  - ล้างข้อความแจ้งเตือน/คอมเมนต์เก่าที่ยังพูดถึงเสาไฟ/Fiber ให้เป็นระบบตู้ไฟและสายสื่อสารใต้ดิน (`city.gd`, `defs.gd`, `main.gd`, `README.md`)
+
+## Progress (ก่อนหน้า — commit `be4418d` และ `54d7acd` บน `main`)
 ทำแล้ว (commit `54d7acd` บน `main` — รอ `git push` บนเครื่อง Mac):
 - ระบบเสียง (`9cd5bf8`), แก้แครชเสียงจิ้งหรีดลูป 2 วินาที (`8cefdc6`), ไอคอนโปรเจกต์ `icon.svg` (`2f0340a`)
 - อาคารราชการ/ทหาร (ID < 100), ปุ่มเซฟทดสอบ (Slot 5 เท่านั้น), ปุ่มควบคุมเวลา, ระบบภาษา EN/TH (`d1aba1c`)
@@ -59,9 +92,13 @@
 
 ## สิ่งที่เหลือ (TODO)
 ต้องทดสอบและจัดการ git รอบล่าสุด:
-- รัน `godot` บน Mac เช็ก: ตำแหน่งแถบปุ่มด้านล่าง (ไม่ตกขอบ), การเลื่อนหน้า Quest / City Stat / Building Stat (ถ้าใช้คลิกซ้ายลากบน Mac อาจต้องพิจารณาเปิด `emulate_touch_from_mouse` หรือ custom drag-scroll), `OptionButton` เปลี่ยนภาษา, กรอบราคาสิ่งปลูกสร้าง
-- ส่งออก APK ทดสอบบน Samsung Z Fold 8 Ultra (จอกางแนวตั้งและแนวนอน) เพื่อยืนยัน safe area, การหมุนจออัตโนมัติ, ขนาดตัวอักษร และตำแหน่งแถบเวลาขวาบน
-- Commit การแก้ไขรอบแก้แล็ก/เลื่อนไม่ได้/แถบล่าง (`scripts/main.gd`, `scripts/ui_helpers.gd`, `HANDOFF.md`, `README.md`) แล้วรัน `git push origin main` จาก Terminal บน Mac (sandbox เข้าถึง `~/.ssh` ไม่ได้)
+- รัน `godot` บน Mac เช็ก:
+  - หน้าเมนูหลักทั้งแนวตั้ง `9:10` (ค่าเริ่มต้น), จอนอก `21:9` (เรียงบน-ล่าง), และจอแนวนอน `16:9` (ขยายพอดีจอ)
+  - สวิตช์ภาษา `English | ไทย` ทั้งหน้าเมนูแรกและหน้าตั้งค่า
+  - หน้าการทูต (การ์ด + KPI 2 แถว + toggle `จำลองการโจมตี` / `ยกเลิกจำลอง`), หน้า งบประมาณ/ภาษี, แท็บ Gameplay 2 คอลัมน์
+  - ปุ่ม `เซฟทดสอบ: ดวงจันทร์ → ช่อง 5` และกฎ `ประตูรถโดม` (`CAR_GATE`) บนขอบโดมดวงจันทร์
+- ส่งออก APK ทดสอบบน Samsung Z Fold 8 Ultra (จอนอก, จอกางแนวตั้ง `9:10`, และแนวนอน)
+- Commit การแก้ไขทั้งหมดที่ค้างอยู่ (`project.godot`, `scripts/city.gd`, `scripts/defs.gd`, `scripts/lang.gd`, `scripts/lowpoly.gd`, `scripts/main.gd`, `HANDOFF.md`, `README.md`) แล้วรัน `git push origin main` จาก Terminal บน Mac (sandbox เข้าถึง `~/.ssh` ไม่ได้)
 
 ต้องเล่นบนเครื่องจริง:
 - ลากสายด้วยนิ้วจริง (สายไฟ สายสื่อสาร ท่อน้ำเสีย สายจากโรงไฟฟ้า/โรงสื่อสาร) และเช็กข้อความแจ้งผิดพลาด
@@ -71,11 +108,10 @@
 - วัดความลื่นบนมือถือกับเมืองใหญ่ (ระบบเส้นท่อ/สายหลายเลนอาจหนักขึ้น)
 - บาลานซ์ค่าบริการโทรศัพท์ช่วงต้นเกมจากการเล่นจริง (ตอนนี้ประเมินจากสูตรเท่านั้น)
 งานเก็บกวาด:
-- README ยังมีคำว่าเสาไฟ/Fiber ของระบบเก่า · คอมเมนต์/ข้อความเก่าในโค้ดที่พูดถึงเสาไฟ (เช่น city.gd ช่วง fiber, main.gd toast T_WATER)
-- เซฟเก่าที่เคยบำบัดน้ำเสียด้วยรัศมีจะกลายเป็นมลพิษจนกว่าจะวางท่อน้ำเสีย: พิจารณาแจ้งผู้เล่นตอนโหลด (เหมือน `migration_note`) หรือแปลงให้อัตโนมัติ
 - อัปเดต Mi 10 และ Pixel 9a ที่ยังเป็นรุ่นเก่า
 - รุ่นบนเครื่อง Samsung เป็น debug (Bitdefender ติดป้าย PUA) ส่ง release ด้วย `tools/release_install.sh` (ต้องถอนรุ่น debug ก่อน เซฟหาย)
 - ชุดทดสอบเก่าบางตัวขึ้นกับสุ่มแมพ (วางบนน้ำแล้วล้ม) ให้ตั้งพิกัดใหม่เมื่อใช้ซ้ำ
+- หมายเหตุ: คำเตือน `UNSUPPORTED (log once): POSSIBLE ISSUE: unit 0 GLD_TEXTURE_INDEX_2D is unloadable...` บน macOS OpenGL/Metal ตอนสลับ Graphic เป็น driver warning ที่ไม่กระทบการทำงาน
 
 ## สถานะเครื่อง Mac (ติดตั้งแล้ว ใช้ได้ทุกโปรเจกต์/ทุกเซสชัน)
 - Godot 4.8 (`/opt/homebrew/bin/godot`, ติดตั้งผ่าน brew) · Export Templates 4.8.stable ที่ `~/Library/Application Support/Godot/export_templates/`

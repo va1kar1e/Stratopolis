@@ -158,6 +158,7 @@ const INFO_BASE := {
 	MILITARY_CAMP: {"name": "ค่ายทหาร", "cost": 3000, "power": 20.0, "water": 8.0, "waste": 8.0, "upkeep": 34.0, "skill": 25},
 	PARLIAMENT: {"name": "รัฐสภา", "cost": 3800, "power": 22.0, "water": 9.0, "waste": 8.0, "upkeep": 38.0, "skill": 28},
 	COURT: {"name": "ศาลยุติธรรม", "cost": 2600, "power": 15.0, "water": 6.0, "waste": 6.0, "upkeep": 26.0, "skill": 20},
+	CAR_GATE: {"name": "ประตูรถโดม", "cost": 350, "power": 4.0, "upkeep": 2.0},
 	COMMAND_HQ: {"name": "กองบัญชาการป้องกัน", "cost": 5200, "power": 30.0, "water": 10.0, "waste": 10.0, "upkeep": 52.0, "skill": 38},
 	SPACEHAB: {"name": "โมดูลที่พักจันทร์", "cost": 900, "power": 24.0, "water": 14.0, "waste": 10.0, "pop": 16},
 	SOLARARRAY: {"name": "แผงโซลาร์อวกาศ", "cost": 900, "supply": 160.0, "upkeep": 2.0},
@@ -180,7 +181,7 @@ const LAYER_ALLOWED_BASE := [
 	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, HOUSE, SHOP, SHUTTLEPORT, BEACHRESORT, SKIRESORT, POLE, PIPE, SEWER, POWER, HYDRO, WATER, LANDFILL, WASTEWATER, SOLAR, WIND, PORT, PARK, LUMBER, FISHERY, MINE, FARM, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
 	[ROAD, LANE, CURVE, HIGHWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, WIND, SOLAR, RECYCLE, WASTEWATER, PARK, HELIPAD, AIRFIELD, LIFT, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
 	[ROAD, LANE, CURVE, HIGHWAY, SEADOME, SHOP, SHUTTLEPORT, AQUARIUM, POLE, PIPE, SEWER, TIDAL, DESAL, LANDFILL, WASTEWATER, MINE, SEAFARM, DEEPFISH, OILRIG, GASRIG, EXPORT, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO],
-	[ROAD, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SEWER, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
+	[ROAD, CAR_GATE, SPACEHAB, SHOP, HOTEL, SHUTTLEPORT, OBSERVATORY, POLE, PIPE, SEWER, SOLARARRAY, ICEPLANT, RECYCLE, WASTEWATER, PARK, ASTEROIDMINE, LAUNCHPAD, FIRESTATION, WARNCENTER, RADAR, SAM, MISSILE_BASE, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
 	[ROAD, LANE, CURVE, HIGHWAY, EXPRESSWAY, SHOP, HOTEL, SHUTTLEPORT, POLE, PIPE, SEWER, PARK, CLOUDWATER, SOLAR, WIND, RECYCLE, WASTEWATER, HELIPAD, AIRFIELD, LIFT, STATION, TRACK, MSTATION, MTRACK, FIRESTATION, WARNCENTER, RADAR, SAM, EMBASSY, GOV_CENTER, COURT, MINISTRY, PARLIAMENT, PM_OFFICE, MILITARY_CAMP, COMMAND_HQ, SCHOOL, UNIVERSITY, FIBER, WIRE, COMMWIRE, CELLTOWER, BASESTATION, TELCO, SATSTATION],
 ]
 const LAYER_BLURB := [
@@ -225,6 +226,7 @@ const MILITARY_CAMP := 73 # ค่ายทหาร (เพิ่มกำล�
 const PARLIAMENT := 74    # รัฐสภา (เพิ่มความพึงพอใจและเสถียรภาพทางการทูต)
 const COURT := 75         # ศาลยุติธรรม (เพิ่มความพึงพอใจและความเชื่อมั่น)
 const COMMAND_HQ := 76    # กองบัญชาการป้องกันประเทศ (เพิ่มโอกาสสกัดกั้นและการเติมจรวดตอบโต้)
+const CAR_GATE := 77      # ประตูแอร์ล็อครถ (ขอบโดมดวงจันทร์: ต้องสร้างก่อนถึงจะออกไปนอกโดมได้)
 const FIBER := 9004       # เครื่องมือติดโมดูลสื่อสาร (Fiber) บนตู้ไฟ: ตู้เดียวใช้ร่วมกันทั้งไฟและสื่อสาร
 const COMMWIRE := 9006   # เครื่องมือลากสายสื่อสารใต้ดินระหว่างตู้ (แยกจากสายไฟ ทับช่องเดียวกันได้)
 const SEWER := 9007        # ท่อน้ำเสียใต้ผิว (สีน้ำตาล) ต่อบ้านไปโรงบำบัด ทับท่อน้ำ/สายได้ แต่ทับรางไม่ได้
@@ -245,6 +247,7 @@ const ROAD_CLASSES := {
 	CURVE: {"cap": 8, "w": 11, "speed": 1.05, "access": true, "walk": true, "h": 0.0},
 	HIGHWAY: {"cap": 24, "w": 6, "speed": 1.7, "access": true, "walk": false, "h": 0.0},
 	EXPRESSWAY: {"cap": 40, "w": 4, "speed": 2.4, "access": false, "walk": false, "h": 0.34},
+	CAR_GATE: {"cap": 16, "w": 8, "speed": 1.2, "access": true, "walk": true, "h": 0.0},
 }
 
 
@@ -622,7 +625,7 @@ static func _guide_quests() -> Array:
 		["telco", "บริษัทโทรศัพท์", "สร้างบริษัทโทรศัพท์ 1 แห่ง ($2,200)", "t%d" % TELCO, 1, 600,
 			"ปลดล็อกเมื่อประชากรถึง 100 คน  ·  วางไว้ติดตู้ที่มีโมดูลสื่อสารซึ่งต่อสายมาจากเสาสัญญาณ  ·  รับสมาชิกได้ 400 คนต่อแห่ง และเก็บค่าบริการทุกรอบ ช่วงแรกสมาชิกน้อยอาจยังไม่คุ้มค่าดูแล $30 ต่อรอบ"],
 		["subs", "ผู้ใช้บริการ", "มีสมาชิกโทรศัพท์ 50 คน", "subs", 50, 600,
-			"แตะเสาสัญญาณหรือบริษัทโทรศัพท์ดูว่าออนไลน์ไหม  ·  บ้านต้องอยู่ในรัศมีสัญญาณและเสาต้องต่อ Fiber ถึงบริษัท  ·  สัญญาณครอบคลุมเพิ่มความพึงพอใจและรายได้ค้าขาย"],
+			"แตะเสาสัญญาณหรือบริษัทโทรศัพท์ดูว่าออนไลน์ไหม  ·  บ้านต้องอยู่ในรัศมีสัญญาณและตู้/เสาต้องต่อสายสื่อสารถึงบริษัท  ·  สัญญาณครอบคลุมเพิ่มความพึงพอใจและรายได้ค้าขาย"],
 		["embassy", "สถานทูตแรก", "สร้างสถานทูตการค้า 1 แห่ง ($2,000)", "t%d" % EMBASSY, 1, 500,
 			"ปลดล็อกเมื่อประชากรถึง 40 คน  ·  สถานทูตช่วยเพิ่มรายได้การค้าระหว่างประเทศ +22% ต่อหลัง และช่วยฟื้นความสัมพันธ์กับประเทศเพื่อนบ้าน  ·  อัปเกรดเป็นระดับ 2/3 เพื่อรับโบนัสการค้าเพิ่ม"],
 		["trade2", "คู่ค้าต่างแดน", "ทำสัญญาการค้ากับ 2 ประเทศขึ้นไป", "trade_pacts", 2, 600,

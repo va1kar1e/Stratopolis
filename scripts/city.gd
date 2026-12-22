@@ -191,6 +191,7 @@ func _comm_calc(homes: Array, pop_now: float) -> Dictionary:
 				var b2: int = find.call(j)
 				if a2 != b2:
 					par[a2] = b2
+	var comm_wmap := _wire_cell_map(1)
 	for i in nodes_b:   # โรงสื่อสาร (เสา/สถานีรับส่ง/บริษัทโทรศัพท์) ต่อสายสื่อสารตรงได้ไม่ต้องมีตู้
 		for j in wire_adj(1).get(i, []):
 			if par.has(j):
@@ -198,6 +199,28 @@ func _comm_calc(homes: Array, pop_now: float) -> Dictionary:
 				var b3: int = find.call(j)
 				if a3 != b3:
 					par[a3] = b3
+		if comm_wmap.has(i):
+			var ep: int = int(comm_wmap[i])
+			if par.has(ep):
+				var a4: int = find.call(i)
+				var b4: int = find.call(ep)
+				if a4 != b4:
+					par[a4] = b4
+		var bx := lx(i)
+		var bz := lz(i)
+		var bk := lk(i)
+		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = bx + dv.x
+			var nz: int = bz + dv.y
+			if inb(nx, nz):
+				var nj := cidx(nx, nz, bk)
+				if comm_wmap.has(nj):
+					var ep2: int = int(comm_wmap[nj])
+					if par.has(ep2):
+						var a5: int = find.call(i)
+						var b5: int = find.call(ep2)
+						if a5 != b5:
+							par[a5] = b5
 	for i in nodes_b:
 		var k := lk(i)
 		for dz in range(-1, 2):
@@ -404,10 +427,18 @@ func from_dict(d: Dictionary) -> bool:
 		for i in CELLS:
 			if type[i] == Defs.LIFT:
 				level[i] = 2
+	migration_note = ""
 	if arr.size() == CELLS and int(d.get("version", 1)) < 8:
 		_migrate_cabinets()
+		var has_ww := false
+		for i in CELLS:
+			if type[i] == Defs.WASTEWATER:
+				has_ww = true
+				break
+		if has_ww and not d.has("sewer"):
+			var snote := "ระบบน้ำเสียใหม่: ต้องต่อท่อน้ำเสียจากโรงบำบัดถึงบ้าน"
+			migration_note = (migration_note + "  ·  " + snote) if migration_note != "" else snote
 	# ย้ายเซฟเก่า (ก่อนเวอร์ชัน 6): ชั้น 2 เคยเป็นชั้นฟ้า ตอนนี้เป็นพื้นน้ำ -> เอาอาคารที่ชั้นใหม่สร้างไม่ได้ออกพร้อมคืนเงิน
-	migration_note = ""
 	if arr.size() == CELLS and int(d.get("version", 1)) < Defs.SAVE_VERSION:
 		var removed := 0
 		var refund := 0.0
@@ -718,6 +749,31 @@ func _dome_d2(x: int, z: int) -> int:
 	return dx * dx + dz * dz
 
 
+func _is_dome_rim(i: int) -> bool:
+	if lk(i) != 4:
+		return false
+	var x := lx(i)
+	var z := lz(i)
+	var has_in := terrain[i] == Defs.T_DOME
+	var has_out := terrain[i] != Defs.T_DOME
+	for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var nx: int = x + dv.x
+		var nz: int = z + dv.y
+		if inb(nx, nz):
+			if terrain[idx(nx, nz, 4)] == Defs.T_DOME:
+				has_in = true
+			else:
+				has_out = true
+	return has_in and has_out
+
+
+func _has_car_gate() -> bool:
+	for i in occ:
+		if lk(i) == 4 and type[i] == Defs.CAR_GATE:
+			return true
+	return false
+
+
 func _mark_dome() -> void:
 	for ti in range(3 * NN, 4 * NN):
 		if terrain[ti] == Defs.T_LAND:
@@ -899,7 +955,9 @@ func cell_error(t: int, i: int) -> String:
 	if type[i] != Defs.NONE:
 		return "ช่องนี้ไม่ว่าง"
 	if fiber[i] > 0 and t != Defs.POLE:
-		return "มีสาย Fiber อยู่ในช่องนี้ (วางทับได้เฉพาะเสาไฟ ใช้ปุ่มรื้อเพื่อเอาสายออกก่อน)"
+		return "มีโมดูลสื่อสารอยู่ในช่องนี้ (วางทับได้เฉพาะตู้ไฟ ใช้ปุ่มรื้อเพื่อเอาสายออกก่อน)"
+	if not Defs.is_road(t) and t != Defs.POLE and (_is_pipe_junction(pipe, i) or _is_pipe_junction(sewer, i)):
+		return "ห้ามสร้างทับฝาท่อ/จุดแยกท่อ (สร้างทับได้เฉพาะแนวท่อตรง)"
 	if not Defs.LAYER_ALLOWED[lk(i)].has(t):
 		return "ชั้นนี้สร้าง%sไม่ได้ (%s)" % [Defs.INFO[t]["name"], Defs.LAYER_BLURB[lk(i)]]
 	if not is_zone_unlocked(lk(i)):
@@ -914,7 +972,7 @@ func cell_error(t: int, i: int) -> String:
 	if tr == Defs.T_LAND:
 		return "ช่องนี้ไม่ใช่โซนของชั้นนี้ (ใต้ดินอยู่ใต้แผ่นดิน ใต้น้ำอยู่ใต้ผืนน้ำ)"
 	if tr == Defs.T_WATER and not Defs.BRIDGE_TYPES.has(t) and not Defs.WATER_BUILD.has(t):
-		return "สร้างบนน้ำไม่ได้ (ถนน ท่อ เสาไฟ ราง เป็นสะพานได้ / ท่าเรือ โซลาร์ กังหันลม ท่าประมง ลิฟต์ลอยบนน้ำได้)"
+		return "สร้างบนน้ำไม่ได้ (ถนน ท่อ ตู้ไฟ ราง เป็นสะพานได้ / ท่าเรือ โซลาร์ กังหันลม ท่าประมง ลิฟต์ลอยบนน้ำได้)"
 	if t == Defs.PORT and (lk(i) != 1 or tr != Defs.T_WATER):
 		return "ท่าเรือต้องสร้างบนน้ำ (ชั้นพื้นดิน)"
 	if t == Defs.PORT and _count_terrain(i, Defs.T_WATER, 1) >= 9:
@@ -925,11 +983,20 @@ func cell_error(t: int, i: int) -> String:
 		return "ภูเขา: ใช้ปุ่มรื้อเพื่อปรับพื้นที่ ($%d)" % Defs.MOUNTAIN_CLEAR_COST
 	if t == Defs.LIFT and lk(i) == 4:
 		return "ดวงจันทร์ไม่มีลิฟต์ ใช้ท่ายานรับส่งแทน"
-	if lk(i) == 4 and t != Defs.LIFT and not Defs.is_road(t):
-		if Defs.DOME_ONLY.has(t) and tr != Defs.T_DOME:
-			return "%s ต้องสร้างในเขตโดม (วงกลมกลางแมพที่มีโดมครอบ) พื้นที่เปิดโล่งไม่มีอากาศ" % Defs.INFO[t]["name"]
-		if Defs.OPEN_ONLY.has(t) and tr == Defs.T_DOME:
-			return "%s ต้องสร้างนอกโดม (พื้นที่เปิดโล่ง)" % Defs.INFO[t]["name"]
+	if lk(i) == 4 and t != Defs.LIFT:
+		if t == Defs.CAR_GATE:
+			if not _is_dome_rim(i):
+				return "ประตูรถโดมต้องสร้างที่ขอบโดม (ช่องที่ติดทั้งในโดมและนอกโดม)"
+		else:
+			if Defs.is_road(t) and _is_dome_rim(i):
+				return "ขอบโดมต้องสร้าง 'ประตูรถโดม' ก่อนถึงจะต่อถนนออกนอกโดมได้"
+			if tr != Defs.T_DOME and not _has_car_gate():
+				return "ต้องสร้าง 'ประตูรถโดม' ที่ขอบโดมก่อนถึงจะออกไปนอกโดมได้"
+			if not Defs.is_road(t):
+				if Defs.DOME_ONLY.has(t) and tr != Defs.T_DOME:
+					return "%s ต้องสร้างในเขตโดม (วงกลมกลางแมพที่มีโดมครอบ) พื้นที่เปิดโล่งไม่มีอากาศ" % Defs.INFO[t]["name"]
+				if Defs.OPEN_ONLY.has(t) and tr == Defs.T_DOME:
+					return "%s ต้องสร้างนอกโดม (พื้นที่เปิดโล่ง)" % Defs.INFO[t]["name"]
 	if tr == Defs.T_ORE and t != Defs.MINE and t != Defs.ASTEROIDMINE:
 		return "แหล่งแร่: สร้างได้เฉพาะเหมืองแร่ (บนดวงจันทร์: เหมืองแร่หายาก)"
 	if tr == Defs.T_OIL and t != Defs.OILRIG:
@@ -1270,6 +1337,39 @@ func _wire_at(i: int) -> int:
 		if (wires[n][2] as PackedInt32Array).has(i):
 			return n
 	return -1
+
+
+# คืนตารางช่องแนวสายใต้ดิน -> ปลายสาย (ใช้เชื่อมอาคารที่อยู่ติดแนวสาย 4 ทิศหรือสร้างทับสายอัตโนมัติ)
+func _wire_cell_map(kind: int) -> Dictionary:
+	var out := {}
+	for w in wires:
+		if int(w[3]) != kind:
+			continue
+		var a: int = w[0]
+		if not wire_end_ok(a, kind) or not wire_end_ok(int(w[1]), kind):
+			continue
+		var mid: PackedInt32Array = w[2]
+		for m in mid:
+			if not out.has(m):
+				out[m] = a
+	return out
+
+
+# ตรวจว่าช่องนี้เป็นฝาท่อ/จุดแยก/มุม/ปลายท่อหรือไม่ (ห้ามสร้างอาคารทับฝาท่อ สร้างทับได้เฉพาะแนวท่อตรง)
+func _is_pipe_junction(arr: PackedByteArray, i: int) -> bool:
+	if arr[i] != 1:
+		return false
+	var k := lk(i)
+	var x := lx(i)
+	var z := lz(i)
+	var nb := []
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if (dx != 0 or dz != 0) and inb(x + dx, z + dz) and arr[cidx(x + dx, z + dz, k)] == 1:
+				nb.append(Vector2i(dx, dz))
+	if nb.size() != 2:
+		return true
+	return nb[0] + nb[1] != Vector2i.ZERO
 
 
 func remove_wires_through(i: int) -> void:
@@ -1635,15 +1735,22 @@ func _build_net_raw(conductor: int, sups: Array, link_r2: int, consumers: Array,
 					if type[j] == Defs.LIFT and comp[j] == -1:
 						comp[j] = id
 						q.append(j)
+	var wmap: Dictionary = _wire_cell_map(0) if conductor == Defs.POLE else {}
 	var attach := {}
 	for i in consumers:
 		var x: int = lx(i)
 		var z: int = lz(i)
 		var k: int = lk(i)
 		var best := -1
+		var best_vis := -1
 		var bd := 999
 		if (conductor == Defs.PIPE and pipe[i] == 1) or (conductor == Defs.SEWER and sewer[i] == 1):   # ท่ออยู่ใต้ตัวอาคารเอง
 			best = i
+			best_vis = i
+			bd = -1
+		elif conductor == Defs.POLE and wmap.has(i):   # อาคารสร้างทับแนวสายไฟใต้ดิน
+			best = int(wmap[i])
+			best_vis = i
 			bd = -1
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
@@ -1655,15 +1762,17 @@ func _build_net_raw(conductor: int, sups: Array, link_r2: int, consumers: Array,
 					continue
 				var j := cidx(xx, zz, k)
 				var tj := type[j]
-				if not _cond_at(j, conductor) and not sups.has(tj):
-					continue
 				var d := dx * dx + dz * dz
+				var is_wire_nb: bool = conductor == Defs.POLE and d == 1 and wmap.has(j)   # ติดแนวสายไฟใน 4 ทิศ
+				if not _cond_at(j, conductor) and not sups.has(tj) and not is_wire_nb:
+					continue
 				if d < bd:
 					bd = d
-					best = j
-		if best >= 0:
+					best = int(wmap[j]) if is_wire_nb else j
+					best_vis = j
+		if best >= 0 and comp[best] >= 0:
 			attach[i] = best
-			links.append(Vector2i(i, best))
+			links.append(Vector2i(i, best_vis))
 	return {"comp": comp, "caps": caps, "attach": attach}
 
 
@@ -2267,7 +2376,7 @@ func tick(economy: bool = true) -> void:
 	var tourism := 0.0
 	for i in active_hotels:
 		tourism += float(Defs.INFO[type[i]]["tourism"]) * lvm(i) * (0.5 + 0.9 * eco / 100.0) * (1.5 if airports > 0 else 1.0)
-	tourism *= 1.0 + minf(0.15, buried_n * Defs.BURY_TOUR)   # เมืองสวยขึ้นเพราะไม่มีเสาไฟ
+	tourism *= 1.0 + minf(0.15, buried_n * Defs.BURY_TOUR)   # เมืองสวยขึ้นเพราะเดินสายใต้ดิน
 	# ส่วนลดเบี้ยตามความครอบคลุมของระบบป้องกันภัย (ถ่วงน้ำหนักด้วยมูลค่าอาคาร)
 	var fire_cov := 0.0
 	var warn_cov := 0.0
@@ -3425,4 +3534,17 @@ func diplo_force_raid(nid: String = "kronos") -> String:
 	var sam_n := int(stats.get("sam_n", 0))
 	var pct := int(stats.get("intercept_pct", 0))
 	_execute_raid(n, radar_n, sam_n, pct)
+	return ""
+
+
+func diplo_reset_war(nid: String = "kronos") -> String:
+	var n := _find_nation(nid)
+	if n.is_empty() and not nations.is_empty():
+		n = nations[nations.size() - 1]
+	if n.is_empty():
+		return "ไม่พบประเทศ"
+	n["war"] = false
+	n["attacked_us"] = false
+	n["truce"] = 0
+	diplo_events.append({"kind": "good", "msg": "ยกเลิกการจำลองโจมตี/หยุดสงครามกับ %s แล้ว" % n["name"]})
 	return ""

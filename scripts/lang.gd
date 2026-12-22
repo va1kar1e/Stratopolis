@@ -125,6 +125,7 @@ const BLDG_EN := {
 	74: "Parliament",
 	75: "Court of Justice",
 	76: "Command HQ",
+	77: "Car Gate",
 }
 
 const BLDG_TH := {
@@ -139,6 +140,7 @@ const BLDG_TH := {
 	74: "รัฐสภา",
 	75: "ศาลยุติธรรม",
 	76: "กองบัญชาการป้องกัน",
+	77: "ประตูรถโดม",
 }
 
 const BLDG_NAME_EN := {
