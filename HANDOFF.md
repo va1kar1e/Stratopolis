@@ -22,8 +22,19 @@
 - ชั้น: 0 ใต้ดิน, 1 พื้นดิน, 2 พื้นน้ำ, 3 ใต้น้ำ, 4 ดวงจันทร์ (โดมกลาง), 5 ชั้นบรรยากาศ
 - ท่อน้ำ/ท่อน้ำเสีย/ราง เป็นชั้นข้อมูลใต้ผิว (`pipe`/`sewer`/`rail` ใน city.gd) ไม่ใช่อาคาร · สายใต้ดินอยู่ใน `city.wires` · โมดูลสื่อสาร = `fiber[]` บนตู้
 
-## Progress (อัปเดตล่าสุด 22 ธ.ค. 2026)
-แก้ไขล่าสุด (ยังไม่ commit — รวมอยู่ใน `project.godot`, `scripts/city.gd`, `scripts/defs.gd`, `scripts/lang.gd`, `scripts/lowpoly.gd`, `scripts/main.gd`):
+## Progress (อัปเดตล่าสุด 24 ธ.ค. 2026)
+- **Commit ล่าสุดบน `main`:** `0807769` (`Add Zombie Earth top-down region, organic Stroll vehicle boarding, 100 ped variants, and Phase 3 optimizations`)
+- **แก้ไขค้างอยู่ (ยังไม่ commit — อยู่ใน `scripts/city.gd`, `scripts/defs.gd`, `scripts/lowpoly.gd`, `scripts/main.gd`, `scripts/sfx.gd`):**
+  - **ถนน, ไฟแดง & โหมดเดินชม (`Stroll`):**
+    - แก้จุดเกิด `_enter_tpv()` ให้เกิดบนช่องถนนรอบบ้านพักนายก/สำนักนายก และแก้ `stuck` collision; ปรับ `_ped_scale()` ลงให้สมส่วนกับบ้าน/รถ (`0.72` ชั้นพื้นดิน)
+    - คนเดินเดินบนทางเท้าเท่านั้น (`_build_ped_pts`), ข้ามถนนเฉพาะทางม้าลายที่ทางแยก (`_is_crosswalk`), ไม่เดินบนทางหลวง/ทางด่วน/ถนนที่ไม่มีอาคาร (`_road_has_bldg`)
+    - เพิ่มเสาไฟแดง 3 สีที่ทางแยก (`lowpoly.gd`) + ระบบไฟแดงจริงรอบละ 10 วินาที (`sig_ns`) ให้รถและคนรอสัญญาณไฟ และรถบีบแตร (`Sfx.car_horn()`) เมื่อเบรกให้ผู้เล่น
+  - **โซนโลกล่มสลาย (`apocalypse`):** ซอมบี้เดินเร็วขึ้น `1.55×` ตอนกลางคืน, นับยอด `reclaimed_n` พร้อมเควสต์ `กู้ซาก 10 / 30 / 60` (`QUEST_VER := 19`)
+  - **ธีมไทยเพิ่มเติม:** เรือหางยาว (`LP.longtail_boat`), เรือด่วนเจ้าพระยา (`LP.river_ferry`), ปุ่มจัดงานเทศกาลเอง (`สงกรานต์ / ลอยกระทง / งานวัด`) เมื่อแตะ `วัดไทย` หรือ `ศาลหลักเมือง`
+  - **ตัวเลือกเซฟทดสอบหน้าเมนู:** List Box (`test_pick`) 5 เคส → `สร้าง → ช่อง 5` (แก้เซฟทดสอบช่อง 5 ให้ปลดล็อกเทคโนโลยีและวาง `SATSTATION` + `FIBER` + `T_WATER` ครบจน `active=1`, `peds` เกิดทันที)
+  - **Optimize เฟส 4:** ยุบ `ruin_nodes` เป็น `ruin_mmi` (`MultiMeshInstance3D` 1 draw call) และเพิ่มตัววัด `FPS / Draw Calls` (`perf_lbl`, เปิดในตั้งค่าหรือกด `F3`)
+
+## Progress (ก่อนหน้า — commit `0807769` และ `aeaa4b1` บน `main`)
 - **ตั้งค่าจอเริ่มต้น Z Fold 8 Ultra (`project.godot`):**
   - เปลี่ยน default viewport เป็นสัดส่วน **9:10** ตามจอในตอนกางแนวตั้ง (`2256×2504`): `viewport_width=900`, `viewport_height=1000`, `window_width_override=720`, `window_height_override=800` (คง `canvas_items`, `expand`, `orientation=6`)
 - **หน้าเมนูหลัก Responsive (`scripts/main.gd`):**
@@ -147,7 +158,7 @@
 1. **การค้าระหว่างประเทศ + การทูต + ทหาร:** ความสัมพันธ์ระหว่างประเทศ (มีประเทศศัตรู) · ระบบป้องกันประเทศ อาวุธ จรวด เรดาห์ · หลักการ: ห้ามเริ่มโจมตีก่อน เน้นป้องกันตัว แต่ยิงตอบโต้ถล่มกลับได้
 2. **เพลงและเสียง:** (ผู้ใช้แจ้ง: **แก้เสียงจิ้งหรีดตอนกลางคืน น่ารำคาญมาก** — ลดความถี่/ความดัง ทำให้เบาและนุ่มลง หรือมีตัวเลือกปิดใน `Sfx.crickets` / ตัวเล่น `crickets` ใน main.gd) ตอนนี้มีเฉพาะเสียงเอฟเฟกต์สังเคราะห์ใน `scripts/sfx.gd` (วาง/ผิดพลาด/รื้อ/คลิก, ฮัมเมือง, จิ้งหรีดตอนกลางคืน) **ยังไม่มีเพลงประกอบ** · ต้องเพิ่มทำนองพื้นหลัง (สังเคราะห์ในโค้ดหรือไฟล์เสียง) และเอฟเฟกต์เพิ่ม (ทหาร จรวด ฯลฯ)
 3. **หลายภูมิภาคแบบลูกโลก (ทำแล้ว):** เปิดเกมเป็นโลก หมุนลูกโลกเลือกภูมิภาค (โซนชายฝั่ง, เกาะ, ป่า-ภูเขา, ทะเลทราย, ขั้วโลกเหนือ) พร้อมรองรับภูมิภาคไม่มีทะเล
-4. **Optimize ระดับ Commercial (เฟส 1–2 เสร็จแล้ว):**
+4. **Optimize ระดับ Commercial (เฟส 1–4 เสร็จแล้ว):**
    - **ทำแล้ว (`scripts/lowpoly.gd`, `scripts/main.gd`, `scripts/city.gd`):**
      - **Mesh Caching (`LP.build`):** แคชเมชใน `LP._build_cache` และจำกัด seed variant ใน `_mesh_seed()` (ถนน 3 แบบต่อ mask+ชั้น, อาคาร 4 แบบต่อชนิด) ลดการสร้าง `SurfaceTool` ซ้ำซ้อนและลดหน่วยความจำ
      - **Warning Indicators via MultiMesh:** ยุบโหนดลูก `w_*` + `frame` (12 โหนดต่ออาคารผู้บริโภค) เหลือ `MultiMeshInstance3D` เพียง 2 ตัว (`warn_inner_mmi` + `warn_outer_mmi` = 2 draw calls ทั้งเมือง)
@@ -156,5 +167,6 @@
      - **Layer-Aware Loop & Animation Culling:** ข้าม `_update_fish`, `_update_clouds`, `_animate_farms`, `_animate_hover` และอัปเดตวัสดุถนน/หน้าต่างใน `_refresh()` สำหรับชั้นที่ไม่ได้แสดงอยู่
      - **Simulation Subsurface Count Cache (`city.gd`):** แคชจำนวนสาย/ท่อ/ราง (`_sub_counts_rev`, `_fiber_counts_rev`) แทนการวนสแกน 55,296 ช่องทุกรอบ `tick()`
      - **Per-Frame Cache & Pause/Layer Skip (`main.gd` เฟส 3):** แคช hub ของยานบินใน `_sync_shuttles()` แทนการสแกน `nodes` 5 รอบต่อเฟรม, ข้าม `_update_peds`/`_update_movers`/`_update_shuttles` ตอน `delta <= 0`, และข้ามอัปเดตคนเดินบนชั้นที่ซ่อนอยู่
+     - **Ruins MultiMesh & FPS Monitor (`main.gd` เฟส 4):** ยุบ `ruin_nodes` เป็น `ruin_mmi` (`MultiMeshInstance3D` 1 draw call) และเพิ่มตัววัด `FPS / Draw Calls` (`perf_lbl`, เปิดในตั้งค่าหรือ `F3`)
    - **เฟสถัดไป:** โปรไฟลิ่งบนเครื่องจริงด้วย Godot Profiler, รวมเมช/MultiMesh สำหรับอาคาร, แบ่งเธรด/ช่วงจำลองเมือง, โหลดภูมิภาคแบบแบ่งส่วน, คุมขนาดเซฟ/ความร้อนแบตเตอรี่
 - ทำแล้ว: เสียงจิ้งหรีดเบา/นุ่มลง (3100 Hz, ลูป 4 วิ, ความดังกลางคืน x0.18) · ไอคอนโปรเจกต์ `icon.svg` · ล้างข้อความ README/คอมเมนต์เรื่องเสาไฟ/Fiber (README ยังเหลือหัวข้อเก่าที่ทำเครื่องหมายว่า "ของเก่า")

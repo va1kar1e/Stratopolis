@@ -285,6 +285,15 @@ static func soft_click() -> AudioStreamWAV:
 	return _make(s)
 
 
+static func car_horn() -> AudioStreamWAV:
+	var s := PackedFloat32Array()
+	s.resize(int(RATE * 0.16))
+	_add_tone(s, 0.0, 392.0, 392.0, 0.12, "tri", 0.16, 0.01, 1.5)
+	_add_tone(s, 0.0, 493.88, 493.88, 0.12, "tri", 0.14, 0.01, 1.5)
+	_soft_lpf(s, 0.6)
+	return _make(s)
+
+
 # วางอาคารทั่วไป (อบอุ่น ตอบสนองชัด)
 static func place_soft() -> AudioStreamWAV:
 	return chord([midi_hz(60), midi_hz(67)], 0.16, 0.42, 0.025, "warm", 0.008, 2.3)

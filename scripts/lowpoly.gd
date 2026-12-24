@@ -184,6 +184,13 @@ static func _road_std(st: SurfaceTool, win: SurfaceTool, mask: int, style: int, 
 					var bx: float = d[1] * 0.4 + (k if d[1] == 0.0 else 0.0)
 					var bz: float = d[2] * 0.4 + (k if d[2] == 0.0 else 0.0)
 					box(st, Vector3(bx, 0.065, bz), Vector3(0.06 if d[1] == 0.0 else 0.1, 0.012, 0.06 if d[2] == 0.0 else 0.1), zebra)
+		if style == 1:   # เสาไฟแดงที่มุมทางแยก
+			for cpos in [Vector2(-0.42, -0.42), Vector2(0.42, 0.42)]:
+				box(st, Vector3(cpos.x, 0.14, cpos.y), Vector3(0.032, 0.24, 0.032), Color("#1e293b"))
+				box(st, Vector3(cpos.x, 0.28, cpos.y), Vector3(0.055, 0.11, 0.055), Color("#0f172a"))
+				box(st, Vector3(cpos.x, 0.315, cpos.y), Vector3(0.062, 0.025, 0.062), Color("#ef4444"))
+				box(st, Vector3(cpos.x, 0.28, cpos.y), Vector3(0.062, 0.025, 0.062), Color("#facc15"))
+				box(st, Vector3(cpos.x, 0.245, cpos.y), Vector3(0.062, 0.025, 0.062), Color("#22c55e"))
 	elif arms >= 1:   # ปลายตัน/โค้ง: เส้นกลางสั้นๆ ตามแขนที่ต่อ
 		for d in dirs:
 			if d[0]:
@@ -760,6 +767,28 @@ static func boat() -> ArrayMesh:
 	box(st, Vector3(-0.12, 0.17, 0), Vector3(0.14, 0.14, 0.14), Color("#f1efe8"))
 	box(st, Vector3(0.08, 0.3, 0), Vector3(0.02, 0.4, 0.02), Color("#6b4a32"))
 	box(st, Vector3(0.08, 0.38, 0.06), Vector3(0.02, 0.22, 0.1), Color("#f4f1ea"))
+	return st.commit()
+
+
+# เรือหางยาวไทย: ลำเรียวยาวหัวเชิด หลังคาผ้าใบหลากสี
+static func longtail_boat() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.04, 0), Vector3(0.56, 0.07, 0.14), Color("#78350f"))
+	box(st, Vector3(0.32, 0.07, 0), Vector3(0.14, 0.06, 0.08), Color("#facc15"))
+	box(st, Vector3(-0.04, 0.12, 0), Vector3(0.28, 0.025, 0.14), Color("#2563eb"))
+	box(st, Vector3(-0.32, 0.06, 0), Vector3(0.18, 0.02, 0.02), Color("#94a3b8"))
+	return st.commit()
+
+
+# เรือด่วนเจ้าพระยา: เรือโดยสารสีขาว-ส้มหลังคายาว
+static func river_ferry() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 0.05, 0), Vector3(0.72, 0.09, 0.22), Color("#f8fafc"))
+	box(st, Vector3(0, 0.13, 0), Vector3(0.52, 0.08, 0.18), Color("#f97316"))
+	box(st, Vector3(0, 0.18, 0), Vector3(0.56, 0.025, 0.20), Color("#e2e8f0"))
+	box(st, Vector3(0.28, 0.12, 0), Vector3(0.10, 0.07, 0.16), Color("#38bdf8"))
 	return st.commit()
 
 

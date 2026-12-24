@@ -93,6 +93,7 @@ var claims_total := 0.0
 var ruins := {}          # ช่อง -> ชนิดอาคารเดิมที่พังและรอซ่อม
 var fx := {}              # เอฟเฟกต์เหตุการณ์แปลก: ชื่อ -> จำนวนรอบที่เหลือ (solar, comet, circle, tech, abduct)
 var weird_n := 0         # จำนวนเหตุการณ์แปลกที่เคยเจอ
+var reclaimed_n := 0     # จำนวนซากอาคารที่กู้คืน/ซ่อมแซมแล้ว
 var fires := {}          # ช่อง -> จำนวนรอบที่ไฟจะลุกไหม้ต่อ
 var floods := {}         # ช่อง -> จำนวนรอบที่น้ำจะท่วมต่อ
 var spill_t := 0         # น้ำมันรั่ว: จำนวนรอบที่ยังปนเปื้อน
@@ -136,7 +137,7 @@ func to_dict() -> Dictionary:
 	var hd := {}
 	for i in herd:
 		hd[str(i)] = herd[i]
-	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list(), "nations": nations, "missile_stock": missile_stock, "diplo_raid_t": diplo_raid_t, "intercept_n": intercept_n, "retal_n": retal_n, "region": region}
+	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "reclaimed_n": reclaimed_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list(), "nations": nations, "missile_stock": missile_stock, "diplo_raid_t": diplo_raid_t, "intercept_n": intercept_n, "retal_n": retal_n, "region": region}
 
 
 # แปลงลำดับช่องของเซฟ (แผนที่ขนาด n_old, จำนวนชั้น layers_in) เป็นลำดับช่องของแผนที่ปัจจุบัน
@@ -335,6 +336,7 @@ func from_dict(d: Dictionary) -> bool:
 	money = float(d.get("money", 5000.0))
 	sandbox = bool(d.get("sandbox", false))
 	weird_n = int(d.get("weird_n", 0))
+	reclaimed_n = int(d.get("reclaimed_n", 0))
 	region = str(d.get("region", "coastal"))
 	if not Regions.DATA.has(region):
 		region = "coastal"
@@ -2507,7 +2509,7 @@ func tick(economy: bool = true) -> void:
 		"skill": skill, "eco": eco, "clean": clean_share * 100.0, "export": export_rev,
 		"transit": float(sys_riders[0] + sys_riders[1] + sys_riders[2]), "disasters": float(disaster_n), "ins": float(insurance),
 		"layer0": float(lay_cnt[0]), "layer2": float(lay_cnt[2]), "layer3": float(lay_cnt[3]), "layer4": float(lay_cnt[4]), "layer5": float(lay_cnt[5]), "income": income,
-		"retail": retail_rev, "tourism": tourism, "produced": produced, "claims": claims_total, "weird": float(weird_n),
+		"retail": retail_rev, "tourism": tourism, "produced": produced, "claims": claims_total, "weird": float(weird_n), "reclaimed": float(reclaimed_n),
 		"money": 0.0 if sandbox else money,
 		"shuttle": float(sys_riders[2]), "smelted": float(smelted), "asset": float(asset_value), "upgraded": float(upg2), "upgraded3": float(upg3), "buried": float(buried_n), "signal": sig_cov * 100.0, "subs": float(comm["subs"]), "fiber": float(fiber_n), "wires": float(wires.size()), "sewers": float(sewer_n), "sats": float(cnt.get(Defs.SATSTATION, 0)),
 		"trade_n": float(active_prod.size() + active_hubs.size() + active_fact.size()),
@@ -3275,9 +3277,20 @@ func repair(i: int) -> String:
 	level[i] = 1
 	_net_dirty = true
 	ruins.erase(i)
+	reclaimed_n += 1
 	if t == Defs.FARM:
 		herd[i] = Defs.HERD_START
 	last_placed = [i]
+	return ""
+
+
+func trigger_festival(kind: String) -> String:
+	var cost := 1000.0 if kind == "templefair" else 800.0
+	if not sandbox and money < cost:
+		return "เงินไม่พอจัดงาน ($%d)" % int(cost)
+	if not sandbox:
+		money -= cost
+	fx[kind] = 25
 	return ""
 
 
