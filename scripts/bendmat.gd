@@ -60,9 +60,11 @@ global uniform float bend_k;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform vec4 emission_col : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
+varying vec3 world_pos_v;
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_pos_v = wp;
 	vec2 d = wp.xz - bend_center.xz;
 	wp.y -= bend_k * dot(d, d);
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
@@ -77,6 +79,10 @@ void fragment() {
 		code += "	vec4 c = albedo * COLOR;\n"
 	else:
 		code += "	vec4 c = albedo;\n"
+	if vcol and not unshaded and not alpha:
+		code += "	vec2 gcell = floor(world_pos_v.xz * 10.0);\n"
+		code += "	float grain = fract(sin(dot(gcell, vec2(12.9898, 78.233))) * 43758.5453);\n"
+		code += "	c.rgb *= (0.965 + grain * 0.07);\n"
 	code += "	ALBEDO = c.rgb;\n"
 	if alpha:
 		code += "	ALPHA = c.a;\n"

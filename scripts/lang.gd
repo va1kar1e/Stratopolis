@@ -299,6 +299,8 @@ const BLDG_NAME_EN := {
 	"โรงงานน้ำทะเลลึก": "Deepwater Plant",
 	"ค่ายล่าหมีขั้วโลก": "Polar Bear Hunting Camp",
 	"บ้านพักนายก": "Mayor's Residence",
+	"หอสังเกตการณ์": "Watchtower",
+	"กำแพงเมือง": "City Wall",
 	"สถานีล่าสิงโตทะเล": "Sea Lion Hunting Post",
 	"สวนเพนกวิน": "Penguin Park",
 	"วัดไทย": "Thai Temple",

@@ -144,9 +144,10 @@ func _ready() -> void:
 	add_child(sun)
 
 	cam = Camera3D.new()
-	cam.fov = 45.0
+	cam.fov = 29.0
 	cam.far = 700.0
 	add_child(cam)
+	BendMat.set_enabled(false)
 	_update_cam()
 
 	for k in Defs.LAYERS:
@@ -517,13 +518,13 @@ func _update_daynight() -> void:
 	city.daylight = day_k   # โซลาร์เซลล์ผลิตไฟตามแสงแดด
 	night = 1.0 - smoothstep(-0.15, 0.25, h)
 	var dusk := clampf(1.0 - absf(h) / 0.3, 0.0, 1.0) * 0.5
-	env.background_color = Color("#0f1730").lerp(Color("#bfe3f5"), day_k).lerp(Color("#f29a62"), dusk)
-	env.ambient_light_color = Color("#4a5a9a").lerp(Color("#d6defa"), day_k)
-	env.ambient_light_energy = lerpf(0.5, 0.7, day_k)
-	sun.light_color = Color("#9fb4ff").lerp(Color("#fff2dc").lerp(Color("#ffb070"), dusk), day_k)
-	sun.light_energy = lerpf(0.25, 1.1, day_k)
-	var elev := lerpf(50.0, 8.0 + maxf(h, 0.0) * 57.0, smoothstep(0.0, 0.2, maxf(h, 0.0)))
-	sun.rotation_degrees = Vector3(-elev, -35.0, 0.0)
+	env.background_color = Color("#0f1730").lerp(Color("#cde2ea"), day_k).lerp(Color("#f29a62"), dusk)
+	env.ambient_light_color = Color("#4a5a9a").lerp(Color("#e8dfc8"), day_k)
+	env.ambient_light_energy = lerpf(0.52, 0.78, day_k)
+	sun.light_color = Color("#9fb4ff").lerp(Color("#ffeed0").lerp(Color("#ffb070"), dusk), day_k)
+	sun.light_energy = lerpf(0.28, 1.18, day_k)
+	var elev := lerpf(46.0, 12.0 + maxf(h, 0.0) * 44.0, smoothstep(0.0, 0.2, maxf(h, 0.0)))
+	sun.rotation_degrees = Vector3(-elev, -38.0, 0.0)
 	var under := layer == 0 or layer == 3
 	if under and layer != 4:
 		env.background_color = Color("#120f0d")
@@ -2844,12 +2845,12 @@ func _create_moon_test_save(slot: int = 5) -> bool:
 	# Starter city on ground layer (Layer 1) with Thai landmarks, Mayor House, Helipad, Airfield, Vehicles & Pedestrians
 	var gx := 44
 	var gz := 44
-	for z in range(gz - 4, gz + 6):
-		for x in range(gx - 7, gx + 10):
+	for z in range(gz - 4, gz + 8):
+		for x in range(gx - 8, gx + 14):
 			c.terrain[c.idx(x, z, 1)] = Defs.T_GRASS
 	c.terrain[c.idx(gx - 4, gz - 2, 1)] = Defs.T_WATER
 	c.terrain[c.idx(gx - 3, gz - 2, 1)] = Defs.T_WATER
-	for x in range(gx - 6, gx + 10):
+	for x in range(gx - 7, gx + 12):
 		c.place(Defs.ROAD, x, gz, 1)
 		c.place(Defs.PIPE, x, gz, 1)
 		c.place(Defs.SEWER, x, gz, 1)
@@ -2857,14 +2858,14 @@ func _create_moon_test_save(slot: int = 5) -> bool:
 		c.place(Defs.ROAD, gx, z, 1)
 		c.place(Defs.PIPE, gx, z, 1)
 		c.place(Defs.SEWER, gx, z, 1)
-	for x in range(gx - 4, gx + 8):
+	for x in range(gx - 4, gx + 12):
 		c.place(Defs.ROAD, x, gz + 4, 1)
 		c.place(Defs.PIPE, x, gz + 4, 1)
 		c.place(Defs.SEWER, x, gz + 4, 1)
-	c.place(Defs.POWER, gx - 5, gz - 1, 1)
+	c.place(Defs.POWER, gx - 7, gz - 2, 1)
 	c.place(Defs.WATER, gx - 4, gz - 1, 1)
 	c.place(Defs.WASTEWATER, gx - 3, gz - 1, 1)
-	c.place(Defs.LANDFILL, gx - 6, gz - 1, 1)
+	c.place(Defs.LANDFILL, gx - 7, gz + 1, 1)
 	for ut in Defs.INFO:
 		if not c.unlocked.has(ut):
 			c.unlocked.append(ut)
@@ -2906,13 +2907,13 @@ func _create_moon_test_save(slot: int = 5) -> bool:
 		c.place(Defs.SEWER, hx, gz + 3, 1)
 	c.place(Defs.SHOP, gx + 1, gz + 1, 1)
 	c.place(Defs.SHOP, gx + 2, gz + 1, 1)
-	c.place(Defs.MAYOR_HOUSE, gx + 3, gz + 1, 1)
-	c.place(Defs.PM_OFFICE, gx + 4, gz + 1, 1)
-	c.place(Defs.FIRESTATION, gx + 5, gz + 1, 1)
-	c.place(Defs.MILITARY_CAMP, gx + 6, gz + 1, 1)
+	c.place(Defs.MAYOR_HOUSE, gx + 1, gz + 5, 1)
+	c.place(Defs.PM_OFFICE, gx + 4, gz + 5, 1)
+	c.place(Defs.FIRESTATION, gx + 7, gz + 5, 1)
+	c.place(Defs.MILITARY_CAMP, gx + 10, gz + 5, 1)
 	c.place(Defs.HELIPAD, gx + 5, gz - 1, 1)
-	c.place(Defs.AIRFIELD, gx + 6, gz - 1, 1)
-	c.place(Defs.SHUTTLEPORT, gx + 8, gz - 1, 1)
+	c.place(Defs.AIRFIELD, gx + 6, gz - 4, 1)
+	c.place(Defs.SHUTTLEPORT, gx + 11, gz - 4, 1)
 	for x in range(gx - 4, gx + 9):
 		c.place(Defs.PIPE, x, gz + 1, 1)
 		c.place(Defs.SEWER, x, gz + 1, 1)
@@ -3006,6 +3007,7 @@ func _rebuild_world() -> void:
 	_build_clouds()
 	_build_arctic_wildlife()
 	_build_zombies()
+	_build_street_props()
 
 
 func _build_fish() -> void:
@@ -3209,14 +3211,19 @@ func _step_wildlife_group(list: Array, mmi: MultiMeshInstance3D, delta: float, i
 				w["wait"] = randf_range(0.8, 3.2) if not picked else randf_range(0.4, 1.8)
 			else:
 				var step := diff.normalized() * float(w["sp"]) * delta
-				if step.length() >= diff.length():
-					pos = tgt
-					w["wait"] = randf_range(0.8, 3.0)
+				var next_p: Vector3 = tgt if step.length() >= diff.length() else (pos + step)
+				var nwx := clampi(int(floor(next_p.x)), 0, City.N - 1)
+				var nwz := clampi(int(floor(next_p.z)), 0, City.N - 1)
+				if city.type[city.idx(nwx, nwz, 1)] == Defs.CITY_WALL:
+					w["tgt"] = pos
+					w["wait"] = randf_range(0.5, 1.4)
 				else:
-					pos += step
-				w["pos"] = pos
-				var ty := atan2(diff.x, diff.z)
-				w["yaw"] = lerp_angle(float(w["yaw"]), ty, minf(1.0, delta * 5.0))
+					if step.length() >= diff.length():
+						w["wait"] = randf_range(0.8, 3.0)
+					pos = next_p
+					w["pos"] = pos
+					var ty := atan2(diff.x, diff.z)
+					w["yaw"] = lerp_angle(float(w["yaw"]), ty, minf(1.0, delta * 5.0))
 		var moving := float(w["wait"]) <= 0.0 and Vector2(tgt.x - pos.x, tgt.z - pos.z).length() >= 0.15
 		var waddle := sin(float(w["ph"])) * (0.18 if is_penguin else 0.04) if moving else 0.0
 		var hop := absf(sin(float(w["ph"]))) * (0.04 if is_penguin else 0.015) if moving else 0.0
@@ -3277,31 +3284,65 @@ func _update_zombies(delta: float) -> void:
 	var base_y: float = Defs.LAYER_Y[1] + 0.04
 	var is_night := sin(day_t * TAU) < 0.0
 	var spd_mult := 1.55 if is_night else 1.0
+	var breach_pos := Vector3.ZERO
+	var has_breach: bool = city.wall_breach_cell >= 0 and city.lk(city.wall_breach_cell) == 1
+	if has_breach:
+		breach_pos = _cell_center(city.wall_breach_cell)
+	var watchtowers: Array[Vector3] = []
+	if is_night:
+		for ci in city.occ:
+			if city.lk(ci) == 1 and city.type[ci] == Defs.WATCHTOWER:
+				watchtowers.append(_cell_center(ci))
 	for i in zombie_list.size():
 		var w: Dictionary = zombie_list[i]
+		if bool(w.get("dead", false)):
+			var dp: Vector3 = w["pos"]
+			var sc_d := float(w["sc"]) if not bool(w.get("collected", false)) else 0.001
+			var dbasis := Basis.from_euler(Vector3(PI * 0.5, float(w["yaw"]), 0.0)).scaled(Vector3.ONE * sc_d)
+			mm.set_instance_transform(i, Transform3D(dbasis, Vector3(dp.x, base_y + 0.04, dp.z)))
+			continue
 		var pos: Vector3 = w["pos"]
 		var tgt: Vector3 = w["tgt"]
 		w["ph"] = float(w["ph"]) + delta * 5.2
+		# หอสังเกตการณ์ส่องไฟไล่ซอมบี้ตอนกลางคืน
+		if is_night and not watchtowers.is_empty():
+			for wt_p in watchtowers:
+				var wdv := Vector2(pos.x - wt_p.x, pos.z - wt_p.z)
+				if wdv.length() < 6.0:
+					var push_w := wdv.normalized() if wdv.length() > 0.05 else Vector2(1.0, 0.0)
+					w["tgt"] = Vector3(clampf(pos.x + push_w.x * 5.0, 3.0, City.N - 4.0), base_y, clampf(pos.z + push_w.y * 5.0, 3.0, City.N - 4.0))
+					w["wait"] = 0.0
+					break
 		if float(w["wait"]) > 0.0:
 			w["wait"] = float(w["wait"]) - delta
 		else:
 			var diff := Vector3(tgt.x - pos.x, 0.0, tgt.z - pos.z)
 			if diff.length() < 0.15:
-				for _t in 6:
-					var nx := clampi(int(pos.x) + randi_range(-5, 5), 3, City.N - 4)
-					var nz := clampi(int(pos.z) + randi_range(-5, 5), 3, City.N - 4)
-					var nci := city.idx(nx, nz, 1)
-					if city.terrain[nci] != Defs.T_WATER and city.terrain[nci] != Defs.T_MOUNTAIN and not city.in_safe_zone(nci):
-						w["tgt"] = Vector3(nx + randf_range(0.2, 0.8), base_y, nz + randf_range(0.2, 0.8))
-						break
+				if has_breach and Vector2(breach_pos.x - pos.x, breach_pos.z - pos.z).length() < 20.0:
+					w["tgt"] = Vector3(breach_pos.x + randf_range(-0.4, 0.4), base_y, breach_pos.z + randf_range(-0.4, 0.4))
+				else:
+					for _t in 6:
+						var nx := clampi(int(pos.x) + randi_range(-5, 5), 3, City.N - 4)
+						var nz := clampi(int(pos.z) + randi_range(-5, 5), 3, City.N - 4)
+						var nci := city.idx(nx, nz, 1)
+						if city.terrain[nci] != Defs.T_WATER and city.terrain[nci] != Defs.T_MOUNTAIN and city.type[nci] != Defs.CITY_WALL and not city.in_safe_zone(nci):
+							w["tgt"] = Vector3(nx + randf_range(0.2, 0.8), base_y, nz + randf_range(0.2, 0.8))
+							break
 				w["wait"] = randf_range(0.5, 2.2)
 			else:
 				var step := diff.normalized() * float(w["sp"]) * spd_mult * delta
-				pos = tgt if step.length() >= diff.length() else (pos + step)
-				if step.length() >= diff.length():
-					w["wait"] = randf_range(0.6, 2.0)
-				w["pos"] = pos
-				w["yaw"] = lerp_angle(float(w["yaw"]), atan2(diff.x, diff.z), minf(1.0, delta * 4.0))
+				var next_p: Vector3 = tgt if step.length() >= diff.length() else (pos + step)
+				var nzx := clampi(int(floor(next_p.x)), 0, City.N - 1)
+				var nzz := clampi(int(floor(next_p.z)), 0, City.N - 1)
+				if city.type[city.idx(nzx, nzz, 1)] == Defs.CITY_WALL:
+					w["tgt"] = pos
+					w["wait"] = randf_range(0.4, 1.2)
+				else:
+					pos = next_p
+					if step.length() >= diff.length():
+						w["wait"] = randf_range(0.6, 2.0)
+					w["pos"] = pos
+					w["yaw"] = lerp_angle(float(w["yaw"]), atan2(diff.x, diff.z), minf(1.0, delta * 4.0))
 		var sway := sin(float(w["ph"])) * 0.14
 		var basis := Basis.from_euler(Vector3(0.0, float(w["yaw"]), sway)).scaled(Vector3.ONE * float(w["sc"]))
 		mm.set_instance_transform(i, Transform3D(basis, Vector3(pos.x, base_y, pos.z)))
@@ -4017,8 +4058,13 @@ func _update_cam() -> void:
 	if tpv_active:
 		_update_tpv_cam()
 		return
-	var b := Basis.from_euler(Vector3(deg_to_rad(-55.0), yaw, 0.0))
-	cam.transform = Transform3D(b, focus + b * Vector3(0, 0, dist))
+	if cam != null:
+		cam.fov = 29.0 if iso_cam else 45.0
+	BendMat.set_enabled(not iso_cam)
+	var pitch_deg := -44.0 if iso_cam else -55.0
+	var cam_dist := dist * (1.55 if iso_cam else 1.0)
+	var b := Basis.from_euler(Vector3(deg_to_rad(pitch_deg), yaw, 0.0))
+	cam.transform = Transform3D(b, focus + b * Vector3(0, 0, cam_dist))
 	BendMat.set_center(focus)
 	if earth_mi != null:
 		var sd := deg_to_rad(-23.0)
@@ -4177,6 +4223,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		var k := (e as InputEventKey).keycode
 		if k == KEY_F3 and perf_lbl != null:
 			perf_lbl.visible = not perf_lbl.visible
+		if k == KEY_F2:
+			_toggle_photo_mode()
+		if k == KEY_F4:
+			_toggle_iso_cam()
 		if k == KEY_Q or k == KEY_E:
 			yaw += deg_to_rad(15.0) * (1 if k == KEY_Q else -1)
 			_update_cam()
@@ -4232,7 +4282,9 @@ func _move_cursor(c: Vector2i) -> void:
 		return
 	cursor.visible = true
 	var L := _eff_layer(c)
-	cursor.position = Vector3(c.x + 0.5 + _layer_off(L), Defs.LAYER_Y[L] + 0.08, c.y + 0.5)
+	var fp: Vector2i = Defs.footprint(cur_tool) if (cur_tool > 0 and cur_tool < 9000) else Vector2i(1, 1)
+	cursor.scale = Vector3(float(fp.x), 1.0, float(fp.y))
+	cursor.position = Vector3(c.x + 0.5 * float(fp.x) + _layer_off(L), Defs.LAYER_Y[L] + 0.08, c.y + 0.5 * float(fp.y))
 	var ci := city.idx(c.x, c.y, L)
 	var ok := false
 	if cur_tool == Defs.BULLDOZE:
@@ -5167,7 +5219,7 @@ func _bad_text(i: int) -> String:
 func _describe(c: Vector2i) -> void:
 	if c.x < 0:
 		return
-	var i := city.idx(c.x, c.y, _eff_layer(c))
+	var i := city.anchor_of(city.idx(c.x, c.y, _eff_layer(c)))
 	var t := city.type[i]
 	if city.ruins.has(i):
 		var rt: int = city.ruins[i]
@@ -5226,12 +5278,30 @@ func _mesh_seed(t: int, i: int) -> int:
 		return 0
 	if t == Defs.CURVE or t == Defs.HIGHWAY or t == Defs.EXPRESSWAY or t == Defs.CAR_GATE:
 		return _road_mask(i)
+	if t == Defs.CITY_WALL:
+		return (city.lk(i) << 4) | _wall_mask(i)
 	if t == Defs.ROAD:   # bit0-3 ทิศที่ต่อ bit4-6 ชั้น ส่วนบนใช้สุ่มลวดลาย/โคมไฟ (จำกัด 3 แบบเพื่อแชร์เมช)
 		var v := ((city.lx(i) * 131 + city.lz(i) * 17 + city.lk(i) * 7) % 3 + 3) % 3
 		return v * 128 + city.lk(i) * 16 + _road_mask(i)
 	if t >= Defs.GOV_CENTER and t <= Defs.COMMAND_HQ:
 		return ((city.lk(i) & 7) << 16) | 0x80000 | ((city.lx(i) * 131 + city.lz(i) * 17 + t) & 3)
 	return ((city.lx(i) * 131 + city.lz(i) * 17 + t + city.lk(i) * 7) & 3) * 1000 + t
+
+
+func _wall_mask(i: int) -> int:
+	var x := city.lx(i)
+	var z := city.lz(i)
+	var k := city.lk(i)
+	var m := 0
+	var offs: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	for d in 4:
+		var nx: int = x + offs[d].x
+		var nz: int = z + offs[d].y
+		if city.inb(nx, nz):
+			var nt: int = city.type[city.idx(nx, nz, k)]
+			if nt == Defs.CITY_WALL or nt == Defs.WATCHTOWER or nt == Defs.CAR_GATE:
+				m |= (1 << d)
+	return m
 
 
 # ถนนต่อกับช่องข้างเคียงด้านไหน (ใช้ทำเส้นโค้ง/เส้นแบ่งเลน): bit0=N bit1=E bit2=S bit3=W
@@ -5249,17 +5319,32 @@ func _road_mask(i: int) -> int:
 
 
 func _spawn(t: int, i: int) -> void:
+	if t == Defs.FOOTPRINT_PART:
+		return
 	var mi := _mi()
 	mi.mesh = LP.build(t, _mesh_seed(t, i), city.lv(i))
-	if city.lv(i) > 1 and Defs.upgradable(t) and t != Defs.POLE:
-		mi.scale = Vector3(1.0, 1.0 + 0.12 * (city.lv(i) - 1), 1.0)   # อัปเกรดแล้วตัวอาคารสูงขึ้น
+	var fp: Vector2i = Defs.footprint(t)
+	var has_fp := false
+	if fp.x > 1 or fp.y > 1:
+		var fnx := city.lx(i) + fp.x - 1
+		var fnz := city.lz(i) + fp.y - 1
+		if city.inb(fnx, fnz) and city.type[city.idx(fnx, fnz, city.lk(i))] == Defs.FOOTPRINT_PART:
+			has_fp = true
+	var lv_y := (1.0 + 0.12 * (city.lv(i) - 1)) if (city.lv(i) > 1 and Defs.upgradable(t) and t != Defs.POLE) else 1.0
+	if has_fp:
+		var m_side := maxi(fp.x, fp.y)
+		var y_fac := 0.65 if m_side >= 5 else (0.74 if m_side == 4 else (0.84 if m_side == 3 else 0.92))
+		var sy := minf(float(fp.x), float(fp.y)) * y_fac * lv_y
+		mi.scale = Vector3(float(fp.x), sy, float(fp.y))
+	elif lv_y > 1.0:
+		mi.scale = Vector3(1.0, lv_y, 1.0)   # อัปเกรดแล้วตัวอาคารสูงขึ้น
 	if t == Defs.CURVE or t == Defs.HIGHWAY or t == Defs.EXPRESSWAY or t == Defs.ROAD:
 		mi.set_meta("rm", _road_mask(i))
 	if t == Defs.ROAD and (_enclosed(city.lk(i)) or city.lk(i) == 5):
 		mi.mesh = _capsule_mesh(_capsule_mask(i), city.lk(i))
 		mi.set_meta("cap", _capsule_mask(i))
 	mi.material_override = null if Defs.is_road(t) else mat_vc
-	mi.position = _cell_center(i)
+	mi.position = _cell_center(i) + (Vector3((fp.x - 1) * 0.5, 0.0, (fp.y - 1) * 0.5) if has_fp else Vector3.ZERO)
 	layer_roots[city.lk(i)].add_child(mi)
 	nodes[i] = mi
 	if sub_view and city.lk(i) == layer and not Defs.is_road(t):
@@ -5340,6 +5425,11 @@ func _refresh() -> void:
 			continue
 		var t := city.type[i]
 		var n: Node3D = nodes[i]
+		if t == Defs.CITY_WALL:
+			var wm := (city.lk(i) << 4) | _wall_mask(i)
+			if int(n.get_meta("wm", -1)) != wm:
+				n.set_meta("wm", wm)
+				(n as MeshInstance3D).mesh = LP.build(t, wm)
 		if Defs.is_road(t):
 			if t == Defs.CURVE or t == Defs.HIGHWAY or t == Defs.EXPRESSWAY or t == Defs.CAR_GATE:
 				var rm := _road_mask(i)
@@ -5806,6 +5896,7 @@ func _process(delta: float) -> void:
 		_update_cam()
 	day_t = fposmod(day_t + sim_dt / DAY_LEN, 1.0)
 	_update_daynight()
+	_update_weather(delta)
 	_update_bgm(delta)
 	ui_t += delta
 	if ui_t >= 0.5:
@@ -5956,7 +6047,7 @@ const CATEGORIES_BASE := [
 	["บริการ", [Defs.FIRESTATION, Defs.WARNCENTER, Defs.SCHOOL, Defs.UNIVERSITY]],
 	["ราชการ", [Defs.MAYOR_HOUSE, Defs.GOV_CENTER, Defs.COURT, Defs.MINISTRY, Defs.PARLIAMENT, Defs.PM_OFFICE]],
 	["ผลิต/ค้าขาย", [Defs.LUMBER, Defs.FISHERY, Defs.MINE, Defs.FARM, Defs.SEAFARM, Defs.DEEPFISH, Defs.OILRIG, Defs.GASRIG, Defs.ASTEROIDMINE, Defs.FACTORY, Defs.EXPORT, Defs.PORT, Defs.AIRFIELD, Defs.AIRPORT, Defs.LAUNCHPAD]],
-	["การทูต/ทหาร", [Defs.EMBASSY, Defs.RADAR, Defs.SAM, Defs.MILITARY_CAMP, Defs.COMMAND_HQ, Defs.MISSILE_BASE]],
+	["การทูต/ทหาร", [Defs.EMBASSY, Defs.RADAR, Defs.SAM, Defs.MILITARY_CAMP, Defs.COMMAND_HQ, Defs.MISSILE_BASE, Defs.WATCHTOWER, Defs.CITY_WALL]],
 ]
 static var CATEGORIES: Array = _build_cats()
 var cur_cat := 0
@@ -6239,7 +6330,14 @@ func _update_chips() -> void:
 	_chip("debt", _short(dbt), Color("#ffb070") if dbt > 0.0 else Color("#9aa4b4"))
 	var hrs := day_t * 24.0
 	var t_sfx := " ⏸" if sim_paused else (" x%d" % sim_speed if sim_speed > 1 else "")
-	_chip("time", "%02d:%02d%s" % [int(hrs), int(fposmod(hrs, 1.0) * 60.0), t_sfx])
+	var w_str: String = str(s.get("weather", "clear"))
+	var w_ico := " 🌧️" if w_str == "rain" else (" ❄️" if w_str == "snow" else (" 🌪️" if w_str == "sandstorm" else " ☀️"))
+	var extra_hud := ""
+	if city.region == "apocalypse":
+		extra_hud += " · กู้ %d%%" % int(float(s.get("apoc_pct", 0.0)))
+	if bool(s.get("thai_combo", false)):
+		extra_hud += " · 🇹🇭+25%"
+	_chip("time", "%02d:%02d%s%s%s" % [int(hrs), int(fposmod(hrs, 1.0) * 60.0), t_sfx, w_ico, extra_hud])
 
 
 func _ignore_mouse(n: Node) -> void:
@@ -7886,6 +7984,26 @@ func _build_ui() -> void:
 	tpv_btn.pressed.connect(_enter_tpv)
 	vb.add_child(tpv_btn)
 
+	photo_btn = _big_button(Lang.t("Photo", "📷 ถ่ายรูป"), Vector2(138, 44), 19)
+	UIH.style_btn(photo_btn, Color("#43938f"), 9, 10, 6, true)
+	photo_btn.pressed.connect(_toggle_photo_mode)
+	vb.add_child(photo_btn)
+
+	iso_btn = _big_button(Lang.t("🎥 Iso", "🎥 มุม Sims"), Vector2(138, 40), 17)
+	UIH.style_btn(iso_btn, Color("#8b5cf6"), 9, 10, 6, true)
+	iso_btn.pressed.connect(_toggle_iso_cam)
+	vb.add_child(iso_btn)
+
+	photo_exit_btn = _big_button(Lang.t("✕ Exit Photo", "✕ ออกจากโหมดถ่ายรูป"), Vector2(210, 42), 16)
+	UIH.style_btn(photo_exit_btn, Color("#da3832"), 9, 10, 6, true)
+	photo_exit_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	photo_exit_btn.offset_left = -226.0
+	photo_exit_btn.offset_right = -16.0
+	photo_exit_btn.offset_top = 14.0
+	photo_exit_btn.visible = false
+	photo_exit_btn.pressed.connect(_toggle_photo_mode)
+	ui_root.add_child(photo_exit_btn)
+
 	# บนกลางขวา: กล่องเควสต์กะทัดรัด (ซ่อนวิธีทำไว้จนกว่าจะกด) + แถบควบคุมเวลา
 	var rbox := VBoxContainer.new()
 	rbox.add_theme_constant_override("separation", 6)
@@ -8561,6 +8679,209 @@ var tpv_act_cell := -1
 var tpv_craft_kind := "car"
 var tpv_info_lbl: Label
 var tpv_saved_hud_vis := []
+var photo_mode := false
+var photo_btn: Button
+var photo_exit_btn: Button
+var photo_saved_vis := []
+var weather_mmi: MultiMeshInstance3D
+var weather_pts: Array[Vector3] = []
+var weather_last := ""
+var tpv_mission_pos := Vector3.ZERO
+var tpv_mission_active := false
+var tpv_mission_kind := ""
+var tpv_mission_cd := 0.0
+var tpv_beacon: MeshInstance3D
+var tpv_inside := false
+var tpv_interior_kind := ""
+var tpv_interior_name := ""
+var tpv_out_pos := Vector3.ZERO
+var tpv_out_yaw := 0.0
+var tpv_out_layer := 1
+var tpv_int_root: Node3D
+var tpv_int_half := Vector2(4.2, 4.2)
+var tpv_int_action_pos := Vector3.ZERO
+var tpv_int_exit_pos := Vector3.ZERO
+var tpv_int_npcs: Array = []
+var tpv_shoot_btn: Button
+var tpv_shot_tracer: MeshInstance3D
+var tpv_shot_t := 0.0
+var tpv_shoot_cd := 0.0
+var tpv_corpses_carried := 0
+var tpv_int_cleared := false
+var iso_cam := true
+var iso_btn: Button
+var int_tex_cache := {}
+var prop_hydrant_mmi: MultiMeshInstance3D
+var prop_mailbox_mmi: MultiMeshInstance3D
+var prop_flower_mmi: MultiMeshInstance3D
+const INTERIOR_ORIGIN := Vector3(0.0, -140.0, 0.0)
+
+
+func _toggle_iso_cam() -> void:
+	iso_cam = not iso_cam
+	if iso_btn != null:
+		iso_btn.text = Lang.t("🎥 Iso", "🎥 มุม Sims") if iso_cam else Lang.t("🌍 Globe", "🌍 มุมโลก")
+	_update_cam()
+
+
+func _make_int_tex(kind: String) -> ImageTexture:
+	if int_tex_cache.has(kind):
+		return int_tex_cache[kind]
+	var sz := 64
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	for py in sz:
+		for px in sz:
+			var v := 1.0
+			if kind == "tile":
+				var gx := (px / 16) % 2
+				var gy := (py / 16) % 2
+				var edge := (px % 16 == 0) or (py % 16 == 0)
+				v = 0.78 if edge else (1.0 if (gx ^ gy) == 0 else 0.88)
+			elif kind == "wood":
+				var plank := (py / 8)
+				var seam := (py % 8 == 0) or ((px + plank * 19) % 32 == 0)
+				v = 0.74 if seam else (0.92 + 0.08 * sin(float(px) * 0.25 + float(plank)))
+			else: # brick
+				var row := py / 8
+				var mortar := (py % 8 == 0) or ((px + (row % 2) * 16) % 32 == 0)
+				v = 0.76 if mortar else (0.94 + 0.06 * cos(float(px + row * 7) * 0.4))
+			img.set_pixel(px, py, Color(v, v, v, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	int_tex_cache[kind] = tex
+	return tex
+
+
+func _build_street_props() -> void:
+	for mmi_old in [prop_hydrant_mmi, prop_mailbox_mmi, prop_flower_mmi]:
+		if mmi_old != null and is_instance_valid(mmi_old):
+			(mmi_old as Node).queue_free()
+	prop_hydrant_mmi = null
+	prop_mailbox_mmi = null
+	prop_flower_mmi = null
+	if city == null or layer_roots.size() < 2:
+		return
+	var hyd_xf: Array[Transform3D] = []
+	var mail_xf: Array[Transform3D] = []
+	var flw_xf: Array[Transform3D] = []
+	var base_y: float = Defs.LAYER_Y[1]
+	for z in range(2, City.N - 2):
+		for x in range(2, City.N - 2):
+			var ci := city.idx(x, z, 1)
+			var t := city.type[ci]
+			if t == Defs.NONE:
+				continue
+			var h := (x * 73 + z * 37) % 19
+			if (t == Defs.ROAD or t == Defs.CURVE) and h == 0 and hyd_xf.size() < 160:
+				hyd_xf.append(Transform3D(Basis(), Vector3(x + 0.88, base_y + 0.13, z + 0.84)))
+			elif (t == Defs.HOUSE or t == Defs.SHOP or t == Defs.MAYOR_HOUSE) and (h == 3 or h == 9) and mail_xf.size() < 180:
+				mail_xf.append(Transform3D(Basis(), Vector3(x + 0.16, base_y + 0.18, z + 0.86)))
+			if (t == Defs.HOUSE or t == Defs.PARK) and (h % 5 == 1) and flw_xf.size() < 240:
+				flw_xf.append(Transform3D(Basis(), Vector3(x + 0.80, base_y + 0.08, z + 0.22)))
+	var make_prop_mmi := func(xfs: Array[Transform3D], sz: Vector3, col: Color) -> MultiMeshInstance3D:
+		if xfs.is_empty():
+			return null
+		var mmi := MultiMeshInstance3D.new()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var bm := BoxMesh.new()
+		bm.size = sz
+		mm.mesh = bm
+		mm.instance_count = xfs.size()
+		for k in xfs.size():
+			mm.set_instance_transform(k, xfs[k])
+		mmi.multimesh = mm
+		var mat: BendMat = BendMat.make(false, false, false, false, col)
+		mmi.material_override = mat
+		layer_roots[1].add_child(mmi)
+		return mmi
+	prop_hydrant_mmi = make_prop_mmi.call(hyd_xf, Vector3(0.11, 0.26, 0.11), Color("#dc2626"))
+	prop_mailbox_mmi = make_prop_mmi.call(mail_xf, Vector3(0.12, 0.36, 0.14), Color("#1d4ed8"))
+	prop_flower_mmi = make_prop_mmi.call(flw_xf, Vector3(0.18, 0.14, 0.18), Color("#f97316"))
+
+
+func _toggle_photo_mode() -> void:
+	if tpv_active or in_menu or ui_root == null:
+		return
+	photo_mode = not photo_mode
+	if photo_mode:
+		photo_saved_vis.clear()
+		for ch in ui_root.get_children():
+			if ch != photo_exit_btn:
+				photo_saved_vis.append([ch, ch.visible])
+				ch.visible = false
+		if photo_exit_btn != null:
+			photo_exit_btn.visible = true
+		if cursor != null:
+			cursor.visible = false
+	else:
+		if photo_exit_btn != null:
+			photo_exit_btn.visible = false
+		for pair in photo_saved_vis:
+			if is_instance_valid(pair[0]):
+				(pair[0] as Control).visible = bool(pair[1])
+		photo_saved_vis.clear()
+
+
+func _update_weather(delta: float) -> void:
+	if city == null:
+		return
+	var w: String = city.weather
+	var cur_l: int = tpv_layer if tpv_active else layer
+	if w == "clear" or cur_l == 4:
+		if weather_mmi != null:
+			weather_mmi.visible = false
+		return
+	if weather_mmi == null:
+		weather_mmi = MultiMeshInstance3D.new()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.03, 0.45, 0.03)
+		mm.mesh = bm
+		mm.instance_count = 180
+		weather_mmi.multimesh = mm
+		var wmat := StandardMaterial3D.new()
+		wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		weather_mmi.material_override = wmat
+		add_child(weather_mmi)
+		weather_pts.clear()
+		for _i in 180:
+			weather_pts.append(Vector3(randf_range(-18.0, 18.0), randf_range(0.0, 18.0), randf_range(-18.0, 18.0)))
+	if weather_last != w:
+		weather_last = w
+		var bm2 := weather_mmi.multimesh.mesh as BoxMesh
+		var mat2 := weather_mmi.material_override as StandardMaterial3D
+		if w == "rain":
+			bm2.size = Vector3(0.025, 0.55, 0.025)
+			mat2.albedo_color = Color(0.65, 0.82, 1.0, 0.55)
+		elif w == "snow":
+			bm2.size = Vector3(0.08, 0.08, 0.08)
+			mat2.albedo_color = Color(0.95, 0.98, 1.0, 0.82)
+		else:
+			bm2.size = Vector3(0.14, 0.07, 0.14)
+			mat2.albedo_color = Color(0.86, 0.68, 0.42, 0.48)
+	weather_mmi.visible = true
+	var anchor := tpv_pos if tpv_active else focus
+	var mm_ref := weather_mmi.multimesh
+	for i in weather_pts.size():
+		var p: Vector3 = weather_pts[i]
+		if w == "rain":
+			p.y -= 18.0 * delta
+		elif w == "snow":
+			p.y -= 3.2 * delta
+			p.x += sin(float(i) + day_t * 40.0) * 1.2 * delta
+		else:
+			p.x += 16.0 * delta
+			p.y -= 1.5 * delta
+		if p.y < 0.0:
+			p.y += 18.0
+		if p.x > 18.0:
+			p.x -= 36.0
+		elif p.x < -18.0:
+			p.x += 36.0
+		weather_pts[i] = p
+		mm_ref.set_instance_transform(i, Transform3D(Basis(), anchor + p))
 
 
 func _build_tpv_ui() -> void:
@@ -8630,6 +8951,12 @@ func _build_tpv_ui() -> void:
 	rb.alignment = BoxContainer.ALIGNMENT_END
 	rb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tpv_overlay.add_child(rb)
+
+	tpv_shoot_btn = _big_button(Lang.t("🔫 Shoot", "🔫 ยิงปืน"), Vector2(180, 48), 18)
+	UIH.style_btn(tpv_shoot_btn, Color("#da3832"), 10, 12, 6, true)
+	tpv_shoot_btn.visible = false
+	tpv_shoot_btn.pressed.connect(_tpv_shoot)
+	rb.add_child(tpv_shoot_btn)
 
 	tpv_act_btn = _big_button("", Vector2(280, 48), 17)
 	UIH.style_btn(tpv_act_btn, Color("#43938f"), 10, 12, 6, true)
@@ -8756,6 +9083,8 @@ func _enter_tpv() -> void:
 func _exit_tpv() -> void:
 	if not tpv_active:
 		return
+	if tpv_inside:
+		_exit_interior()
 	tpv_active = false
 	tpv_joy = Vector2.ZERO
 	tpv_joy_touch = -1
@@ -8767,6 +9096,9 @@ func _exit_tpv() -> void:
 		tpv_overlay.visible = false
 	if tpv_node != null:
 		tpv_node.visible = false
+	if tpv_beacon != null:
+		tpv_beacon.visible = false
+	tpv_mission_active = false
 	for pair in tpv_saved_hud_vis:
 		if is_instance_valid(pair[0]):
 			(pair[0] as Control).visible = bool(pair[1])
@@ -8816,10 +9148,597 @@ func _tpv_can_step(wx: float, wz: float) -> bool:
 	return tr != Defs.T_WATER and tr != Defs.T_MOUNTAIN and tr != Defs.T_LAND
 
 
+func _add_int_box(parent: Node3D, pos: Vector3, sz: Vector3, col: Color, unshaded: bool = false, tex_kind: String = "") -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	if tex_kind != "":
+		mat.albedo_texture = _make_int_tex(tex_kind)
+		mat.uv1_triplanar = true
+		mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	mat.roughness = 0.85
+	if unshaded:
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _add_int_npc(parent: Node3D, pos: Vector3, shirt: Color, pants: Color, yaw_ang: float = 0.0, role: String = "work") -> void:
+	var npc := Node3D.new()
+	npc.position = pos
+	npc.rotation.y = yaw_ang
+	parent.add_child(npc)
+	_add_int_box(npc, Vector3(0, 0.20, 0), Vector3(0.18, 0.40, 0.14), pants)
+	_add_int_box(npc, Vector3(0, 0.54, 0), Vector3(0.24, 0.30, 0.16), shirt)
+	var arm_l := _add_int_box(npc, Vector3(-0.16, 0.52, 0), Vector3(0.07, 0.26, 0.07), shirt)
+	var arm_r := _add_int_box(npc, Vector3(0.16, 0.52, 0), Vector3(0.07, 0.26, 0.07), shirt)
+	_add_int_box(npc, Vector3(0, 0.78, 0), Vector3(0.16, 0.16, 0.16), Color("#f1c27d"))
+	_add_int_box(npc, Vector3(0, 0.87, 0), Vector3(0.17, 0.05, 0.17), Color("#1e293b"))
+	tpv_int_npcs.append({
+		"n": npc, "arm_l": arm_l, "arm_r": arm_r, "role": role,
+		"base_y": pos.y, "base_yaw": yaw_ang, "tgt": pos,
+		"wait": randf_range(0.3, 1.8), "sp": randf_range(0.75, 1.25), "ph": randf_range(0.0, TAU)
+	})
+
+
+func _update_int_npcs(delta: float) -> void:
+	if not tpv_inside or tpv_int_npcs.is_empty():
+		return
+	var lim_x := maxf(1.2, tpv_int_half.x - 1.1)
+	var lim_z := maxf(1.2, tpv_int_half.y - 1.1)
+	for entry in tpv_int_npcs:
+		var d: Dictionary = entry
+		var npc: Node3D = d["n"]
+		if not is_instance_valid(npc):
+			continue
+		var arm_l: MeshInstance3D = d["arm_l"]
+		var arm_r: MeshInstance3D = d["arm_r"]
+		var role: String = d["role"]
+		var ph: float = float(d["ph"]) + delta * (7.5 if role == "walk" else (9.0 if role == "boxer" else 3.2))
+		d["ph"] = ph
+		if role == "corpse":
+			continue
+		if role == "zombie":
+			var zp: Vector3 = npc.position
+			var p_rel := tpv_pos - INTERIOR_ORIGIN
+			var zdiff := Vector3(p_rel.x - zp.x, 0.0, p_rel.z - zp.z)
+			if zdiff.length() > 0.75:
+				var zstep := zdiff.normalized() * 0.65 * delta
+				zp += zstep
+				zp.x = clampf(zp.x, -lim_x, lim_x)
+				zp.z = clampf(zp.z, -lim_z, lim_z)
+				zp.y = float(d["base_y"]) + absf(sin(ph)) * 0.04
+				npc.position = zp
+				npc.rotation.y = lerp_angle(npc.rotation.y, atan2(zdiff.x, zdiff.z), minf(1.0, delta * 5.0))
+			arm_l.rotation.x = -1.35 + sin(ph) * 0.15
+			arm_r.rotation.x = -1.35 - sin(ph) * 0.15
+		elif role == "work":
+			npc.rotation.y = float(d["base_yaw"]) + sin(ph * 0.45) * 0.22
+			arm_l.rotation.x = -0.35 + sin(ph) * 0.28
+			arm_r.rotation.x = -0.35 + cos(ph) * 0.28
+		elif role == "boxer":
+			npc.position.y = float(d["base_y"]) + absf(sin(ph * 1.4)) * 0.08
+			arm_l.rotation.x = -1.1 + maxf(0.0, sin(ph)) * 0.85
+			arm_r.rotation.x = -1.1 + maxf(0.0, -sin(ph)) * 0.85
+		else:
+			var wt: float = float(d["wait"])
+			if wt > 0.0:
+				d["wait"] = wt - delta
+				arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.0, minf(1.0, delta * 6.0))
+				arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.0, minf(1.0, delta * 6.0))
+			else:
+				var p: Vector3 = npc.position
+				var tgt: Vector3 = d["tgt"]
+				var diff := Vector3(tgt.x - p.x, 0.0, tgt.z - p.z)
+				if diff.length() < 0.2:
+					d["tgt"] = Vector3(randf_range(-lim_x, lim_x), float(d["base_y"]), randf_range(-lim_z * 0.7, lim_z * 0.85))
+					d["wait"] = randf_range(0.8, 2.6)
+				else:
+					var step := diff.normalized() * float(d["sp"]) * delta
+					p = tgt if step.length() >= diff.length() else (p + step)
+					p.y = float(d["base_y"]) + absf(sin(ph)) * 0.04
+					npc.position = p
+					npc.rotation.y = lerp_angle(npc.rotation.y, atan2(diff.x, diff.z), minf(1.0, delta * 6.0))
+					arm_l.rotation.x = sin(ph) * 0.55
+					arm_r.rotation.x = -sin(ph) * 0.55
+
+
+func _enter_interior(kind: String, bname: String) -> void:
+	if tpv_inside:
+		return
+	tpv_out_pos = tpv_pos
+	tpv_out_yaw = tpv_yaw
+	tpv_out_layer = tpv_layer
+	tpv_interior_kind = kind
+	tpv_interior_name = bname
+	tpv_inside = true
+	_set_tpv_mode("walk")
+	if tpv_int_root != null and is_instance_valid(tpv_int_root):
+		tpv_int_root.queue_free()
+	tpv_int_npcs.clear()
+	tpv_int_root = Node3D.new()
+	tpv_int_root.position = INTERIOR_ORIGIN
+	add_child(tpv_int_root)
+	var hw := 8.5 if kind in ["palace", "airport", "muaythai", "zoo"] else (7.2 if kind in ["shop", "temple", "office", "hospital", "school"] else 6.2)
+	var hd := 9.2 if kind in ["palace", "airport", "muaythai", "zoo"] else (7.8 if kind in ["shop", "temple", "office", "hospital", "school"] else 6.6)
+	tpv_int_half = Vector2(hw, hd)
+	var wall_h := 4.4 if hw >= 8.0 else 3.8
+	var floor_col := Color("#cbd5e1")
+	var wall_col := Color("#e2e8f0")
+	match kind:
+		"mayor_house":
+			floor_col = Color("#b08968"); wall_col = Color("#fef3c7")
+		"office":
+			floor_col = Color("#d6d3d1"); wall_col = Color("#f1f5f9")
+		"shop":
+			floor_col = Color("#e2e8f0"); wall_col = Color("#f8fafc")
+		"temple":
+			floor_col = Color("#991b1b"); wall_col = Color("#fef9c3")
+		"muaythai":
+			floor_col = Color("#334155"); wall_col = Color("#1e293b")
+		"hotel":
+			floor_col = Color("#e7e5e4"); wall_col = Color("#fef3c7")
+		"military":
+			floor_col = Color("#374151"); wall_col = Color("#1f2937")
+		"palace":
+			floor_col = Color("#7f1d1d"); wall_col = Color("#fffbeb")
+		"hospital":
+			floor_col = Color("#f0fdfa"); wall_col = Color("#e2e8f0")
+		"school":
+			floor_col = Color("#d6ccc2"); wall_col = Color("#fef9c3")
+		"airport":
+			floor_col = Color("#cbd5e1"); wall_col = Color("#e0f2fe")
+		"police_fire":
+			floor_col = Color("#475569"); wall_col = Color("#e2e8f0")
+		"zoo":
+			floor_col = Color("#1e3a5f"); wall_col = Color("#0f172a")
+	# พื้นลายกระเบื้อง/ไม้ + ผนังหลัง/ข้างสูง + ผนังหน้า Cutaway เตี้ยแบบ The Sims 1
+	var ftex := "wood" if kind in ["mayor_house", "temple", "palace", "school"] else "tile"
+	_add_int_box(tpv_int_root, Vector3(0, -0.06, 0), Vector3(hw * 2.0 + 0.4, 0.12, hd * 2.0 + 0.4), floor_col, false, ftex)
+	_add_int_box(tpv_int_root, Vector3(0, wall_h * 0.5, -hd), Vector3(hw * 2.0 + 0.2, wall_h, 0.18), wall_col, false, "brick")
+	_add_int_box(tpv_int_root, Vector3(0, 0.18, hd), Vector3(hw * 2.0 + 0.2, 0.36, 0.18), wall_col, false, "brick")
+	_add_int_box(tpv_int_root, Vector3(-hw, wall_h * 0.5, 0), Vector3(0.18, wall_h, hd * 2.0), wall_col, false, "brick")
+	_add_int_box(tpv_int_root, Vector3(hw, wall_h * 0.5, 0), Vector3(0.18, wall_h, hd * 2.0), wall_col, false, "brick")
+	# ไฟส่องสว่างภายในอาคาร 2 จุดให้สว่างทั่วห้องใหญ่
+	var is_apoc_danger := (city != null and city.region == "apocalypse" and (tpv_act_cell < 0 or not city.in_safe_zone(tpv_act_cell)))
+	var is_apoc_safe := (city != null and city.region == "apocalypse" and not is_apoc_danger)
+	tpv_int_cleared = not is_apoc_danger
+	for lz in [-hd * 0.35, hd * 0.35]:
+		var light := OmniLight3D.new()
+		light.position = Vector3(0, wall_h - 0.35, lz)
+		light.omni_range = 22.0
+		light.light_energy = 0.85 if is_apoc_danger else 1.5
+		light.light_color = Color("#ef4444") if is_apoc_danger else (Color("#fde68a") if is_apoc_safe else (Color("#fffbeb") if kind != "military" and kind != "zoo" else (Color("#dcfce7") if kind == "military" else Color("#bae6fd"))))
+		tpv_int_root.add_child(light)
+	# ประตูทางออกสีเขียวเรืองแสง
+	_add_int_box(tpv_int_root, Vector3(0, 0.72, hd - 0.12), Vector3(1.1, 1.44, 0.08), Color("#166534"))
+	_add_int_box(tpv_int_root, Vector3(0, 1.56, hd - 0.14), Vector3(0.76, 0.18, 0.08), Color("#22c55e"), true)
+	tpv_int_exit_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, hd - 0.65)
+	tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -1.6)
+	# เฟอร์นิเจอร์และ NPC เฉพาะแต่ละประเภทอาคาร
+	match kind:
+		"mayor_house":
+			_add_int_box(tpv_int_root, Vector3(0, 0.02, -0.4), Vector3(3.4, 0.02, 2.4), Color("#306fc7"))   # พรม
+			_add_int_box(tpv_int_root, Vector3(-1.8, 0.28, -2.0), Vector3(1.5, 0.56, 2.1), Color("#1e40af")) # เตียงนอน
+			_add_int_box(tpv_int_root, Vector3(-1.8, 0.60, -2.7), Vector3(1.3, 0.14, 0.45), Color("#f8fafc")) # หมอน
+			_add_int_box(tpv_int_root, Vector3(1.5, 0.26, -0.8), Vector3(1.9, 0.42, 0.75), Color("#b45309")) # โซฟา
+			_add_int_box(tpv_int_root, Vector3(1.5, 0.52, -1.1), Vector3(1.9, 0.36, 0.18), Color("#92400e"))
+			_add_int_box(tpv_int_root, Vector3(1.5, 0.22, 0.4), Vector3(1.1, 0.28, 0.6), Color("#78350f"))   # โต๊ะกลาง
+			_add_int_box(tpv_int_root, Vector3(1.5, 0.55, 1.9), Vector3(1.4, 0.75, 0.10), Color("#0f172a"))  # ทีวี
+			_add_int_box(tpv_int_root, Vector3(0, 0.36, -2.7), Vector3(1.5, 0.72, 0.7), Color("#78350f"))    # โต๊ะทำงาน
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(-1.0, 0.05, -2.0)
+		"office":
+			_add_int_box(tpv_int_root, Vector3(0, 0.02, 0.3), Vector3(1.6, 0.02, hd * 1.6), Color("#b91c1c")) # พรมแดง
+			_add_int_box(tpv_int_root, Vector3(0, 0.40, -2.2), Vector3(2.4, 0.80, 0.95), Color("#78350f"))    # โต๊ะผู้ว่าฯ
+			_add_int_box(tpv_int_root, Vector3(0, 0.50, -3.1), Vector3(0.7, 1.0, 0.6), Color("#1e293b"))      # เก้าอี้ผู้บริหาร
+			_add_int_box(tpv_int_root, Vector3(-2.6, 0.75, -3.6), Vector3(0.08, 1.5, 0.08), Color("#f6c24a")) # เสาธง
+			_add_int_box(tpv_int_root, Vector3(-2.1, 1.25, -3.6), Vector3(0.9, 0.55, 0.04), Color("#1d4ed8")) # ธง
+			_add_int_box(tpv_int_root, Vector3(2.2, 0.42, -0.5), Vector3(1.6, 0.84, 1.2), Color("#0f766e"))   # โต๊ะแผนที่เมือง
+			_add_int_npc(tpv_int_root, Vector3(-1.6, 0.0, -1.6), Color("#f8fafc"), Color("#1e293b"), 0.5)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -1.3)
+		"shop":
+			# คาเฟ่/ร้านอาหาร Retro: เคาน์เตอร์ยาว + ตู้โชว์ + โต๊ะอาหาร + โคมไฟแสงอุ่น + ต้นไม้กระถาง
+			for sx in [-3.8, -1.2, 1.4]:
+				_add_int_box(tpv_int_root, Vector3(sx, 0.52, -1.8), Vector3(0.55, 1.04, 2.8), Color("#78350f"), false, "wood")
+				_add_int_box(tpv_int_root, Vector3(sx, 0.78, -1.8), Vector3(0.60, 0.16, 2.6), Color("#f59e0b"))
+			for tx in [-4.0, 0.0, 4.0]:
+				_add_int_box(tpv_int_root, Vector3(tx, 0.36, 2.6), Vector3(1.4, 0.08, 1.1), Color("#fef3c7"))
+				_add_int_box(tpv_int_root, Vector3(tx, 0.18, 2.6), Vector3(0.16, 0.36, 0.16), Color("#475569"))
+				_add_int_box(tpv_int_root, Vector3(tx, 0.56, 2.6), Vector3(0.24, 0.22, 0.24), Color("#fbbf24"), true)  # โคมไฟตั้งโต๊ะ
+				_add_int_box(tpv_int_root, Vector3(tx - 0.95, 0.25, 2.6), Vector3(0.45, 0.50, 0.95), Color("#ea580c")) # เก้าอี้บูธส้ม
+				_add_int_box(tpv_int_root, Vector3(tx + 0.95, 0.25, 2.6), Vector3(0.45, 0.50, 0.95), Color("#ea580c"))
+			_add_int_box(tpv_int_root, Vector3(0, 0.45, -4.6), Vector3(6.8, 0.90, 0.85), Color("#b45309"), false, "wood") # เคาน์เตอร์ยาว
+			_add_int_box(tpv_int_root, Vector3(0, 0.92, -4.6), Vector3(6.9, 0.06, 0.92), Color("#fef3c7"))
+			_add_int_box(tpv_int_root, Vector3(-2.0, 1.08, -4.6), Vector3(1.2, 0.30, 0.65), Color("#bae6fd"))             # ตู้โชว์
+			_add_int_box(tpv_int_root, Vector3(1.2, 1.04, -4.6), Vector3(0.45, 0.24, 0.35), Color("#1e293b"))              # เครื่องคิดเงิน
+			_add_int_box(tpv_int_root, Vector3(5.6, 0.30, -5.8), Vector3(0.55, 0.60, 0.55), Color("#78350f"))              # กระถางต้นไม้
+			_add_int_box(tpv_int_root, Vector3(5.6, 0.90, -5.8), Vector3(0.75, 0.70, 0.75), Color("#15803d"))
+			_add_int_npc(tpv_int_root, Vector3(-1.2, 0.0, -5.3), Color("#f8fafc"), Color("#1e293b"), 0.0)
+			_add_int_npc(tpv_int_root, Vector3(1.2, 0.0, -5.3), Color("#ef4444"), Color("#1e293b"), 0.0)
+			_add_int_npc(tpv_int_root, Vector3(-1.3, 0.0, 0.6), Color("#ec4899"), Color("#334155"), -1.2)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -3.5)
+		"temple":
+			# พรมแดงทางเดินกลางอุโบสถ + เสาแดงลายทองสองแถว
+			_add_int_box(tpv_int_root, Vector3(0, 0.02, 0.6), Vector3(2.4, 0.02, hd * 1.65), Color("#dc2626"))
+			for px in [-4.4, 4.4]:
+				for pz in [-5.0, -2.0, 1.0, 4.0]:
+					_add_int_box(tpv_int_root, Vector3(px, wall_h * 0.5, pz), Vector3(0.42, wall_h, 0.42), Color("#991b1b"))
+					_add_int_box(tpv_int_root, Vector3(px, 0.22, pz), Vector3(0.54, 0.44, 0.54), Color("#f6c24a"))
+					_add_int_box(tpv_int_root, Vector3(px, wall_h - 0.22, pz), Vector3(0.54, 0.36, 0.54), Color("#f6c24a"))
+			# แท่นชุกชี 3 ชั้น + ซุ้มเรือนแก้ว + พระประธานทองคำ + พระอัครสาวกซ้าย-ขวา
+			_add_int_box(tpv_int_root, Vector3(0, 0.35, -5.6), Vector3(4.2, 0.70, 2.2), Color("#b45309"))
+			_add_int_box(tpv_int_root, Vector3(0, 0.85, -5.6), Vector3(3.0, 0.36, 1.6), Color("#d97706"))
+			_add_int_box(tpv_int_root, Vector3(0, 1.15, -5.6), Vector3(1.8, 0.24, 1.1), Color("#f59e0b"))
+			_add_int_box(tpv_int_root, Vector3(0, 2.25, -6.2), Vector3(2.2, 2.3, 0.14), Color("#eab308"), true)    # ซุ้มเรือนแก้ว
+			_add_int_box(tpv_int_root, Vector3(0, 1.78, -5.5), Vector3(1.15, 1.05, 0.82), Color("#fbbf24"), true)  # องค์พระประธาน
+			_add_int_box(tpv_int_root, Vector3(0, 2.52, -5.5), Vector3(0.46, 0.48, 0.46), Color("#fcd34d"), true)  # พระเศียร
+			_add_int_box(tpv_int_root, Vector3(0, 2.92, -5.5), Vector3(0.14, 0.34, 0.14), Color("#fef08a"), true)  # พระเกศแหลม
+			for sx in [-1.15, 1.15]:
+				_add_int_box(tpv_int_root, Vector3(sx, 1.32, -5.3), Vector3(0.42, 0.52, 0.36), Color("#fbbf24"), true) # พระอัครสาวก
+				_add_int_box(tpv_int_root, Vector3(sx, 1.68, -5.3), Vector3(0.22, 0.22, 0.22), Color("#fcd34d"), true)
+			# โต๊ะหมู่บูชา + แจกันดอกบัว + เชิงเทียนเปลวไฟ + กระถางธูป
+			_add_int_box(tpv_int_root, Vector3(0, 0.28, -3.5), Vector3(2.1, 0.56, 0.95), Color("#78350f"))         # โต๊ะหมู่ตัวล่าง
+			_add_int_box(tpv_int_root, Vector3(0, 0.68, -3.7), Vector3(1.2, 0.30, 0.55), Color("#92400e"))         # โต๊ะหมู่ตัวบน
+			for vx in [-0.72, 0.72]:
+				_add_int_box(tpv_int_root, Vector3(vx, 0.72, -3.5), Vector3(0.16, 0.30, 0.16), Color("#f6c24a"))   # แจกันทอง
+				_add_int_box(tpv_int_root, Vector3(vx, 0.94, -3.5), Vector3(0.22, 0.16, 0.22), Color("#f472b6"))   # ดอกบัวสีชมพู
+				_add_int_box(tpv_int_root, Vector3(vx * 0.55, 0.76, -3.25), Vector3(0.06, 0.34, 0.06), Color("#fef08a")) # เทียน
+				_add_int_box(tpv_int_root, Vector3(vx * 0.55, 0.98, -3.25), Vector3(0.08, 0.12, 0.08), Color("#fb923c"), true) # เปลวไฟเทียน
+			_add_int_box(tpv_int_root, Vector3(0, 0.68, -3.15), Vector3(0.32, 0.22, 0.26), Color("#ca8a04"))       # กระถางธูปทองเหลือง
+			for ix in [-0.07, 0.0, 0.07]:
+				_add_int_box(tpv_int_root, Vector3(ix, 0.88, -3.15), Vector3(0.02, 0.22, 0.02), Color("#a8a29e"))  # ก้านธูป
+				_add_int_box(tpv_int_root, Vector3(ix, 1.00, -3.15), Vector3(0.03, 0.03, 0.03), Color("#ef4444"), true) # ปลายธูปแดง
+			# อาสน์สงฆ์ด้านซ้าย + พระสงฆ์ 3 รูป
+			_add_int_box(tpv_int_root, Vector3(-5.6, 0.22, -2.0), Vector3(1.6, 0.44, 5.2), Color("#78350f"))
+			_add_int_box(tpv_int_root, Vector3(-5.6, 0.45, -2.0), Vector3(1.5, 0.04, 5.0), Color("#b91c1c"))
+			for mz in [-3.4, -2.0, -0.6]:
+				_add_int_npc(tpv_int_root, Vector3(-5.4, 0.22, mz), Color("#ea580c"), Color("#c2410c"), 1.57)      # พระสงฆ์
+			# เสื่อและชาวบ้าน/ญาติโยมมานั่งไหว้พระ 4 คน
+			_add_int_box(tpv_int_root, Vector3(0, 0.03, -0.8), Vector3(5.2, 0.02, 3.0), Color("#d97706"))
+			_add_int_npc(tpv_int_root, Vector3(-1.5, -0.18, -1.2), Color("#f8fafc"), Color("#f8fafc"), 3.14)       # แม่ชี/ผู้ปฏิบัติธรรมชุดขาว
+			_add_int_npc(tpv_int_root, Vector3(1.4, -0.18, -1.1), Color("#f8fafc"), Color("#1e3a8a"), 3.14)        # ชาวบ้านไหว้พระ
+			_add_int_npc(tpv_int_root, Vector3(-1.8, -0.18, 0.4), Color("#fde047"), Color("#7c2d12"), 3.14)        # ญาติโยมชุดไทย
+			_add_int_npc(tpv_int_root, Vector3(1.9, -0.18, 0.3), Color("#f472b6"), Color("#334155"), 3.14)
+			# ตู้บริจาคไม้สักขอบทองด้านขวาใกล้ทางเข้า
+			_add_int_box(tpv_int_root, Vector3(3.4, 0.48, 4.6), Vector3(0.85, 0.96, 0.65), Color("#78350f"))       # ตัวตู้บริจาค
+			_add_int_box(tpv_int_root, Vector3(3.4, 0.98, 4.6), Vector3(0.90, 0.06, 0.70), Color("#f6c24a"))       # ฝาขอบทอง
+			_add_int_box(tpv_int_root, Vector3(3.4, 1.02, 4.6), Vector3(0.30, 0.03, 0.06), Color("#0f172a"))       # ช่องหยอดเหรียญ/ธนบัตร
+			_add_int_box(tpv_int_root, Vector3(3.4, 1.38, 4.35), Vector3(0.75, 0.42, 0.05), Color("#fef08a"), true) # ป้ายตู้บริจาค
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -2.3)
+		"muaythai":
+			_add_int_box(tpv_int_root, Vector3(0, 0.32, -0.5), Vector3(3.4, 0.64, 3.4), Color("#e2e8f0"))     # เวทีมวย
+			_add_int_box(tpv_int_root, Vector3(-1.6, 0.90, -2.1), Vector3(0.14, 0.85, 0.14), Color("#dc2626")) # มุมแดง
+			_add_int_box(tpv_int_root, Vector3(1.6, 0.90, 1.1), Vector3(0.14, 0.85, 0.14), Color("#2563eb"))   # มุมน้ำเงิน
+			_add_int_box(tpv_int_root, Vector3(-1.6, 0.90, 1.1), Vector3(0.14, 0.85, 0.14), Color("#f8fafc"))
+			_add_int_box(tpv_int_root, Vector3(1.6, 0.90, -2.1), Vector3(0.14, 0.85, 0.14), Color("#f8fafc"))
+			for ry in [0.85, 1.10]:
+				_add_int_box(tpv_int_root, Vector3(0, ry, -2.1), Vector3(3.2, 0.04, 0.04), Color("#ef4444"))
+				_add_int_box(tpv_int_root, Vector3(0, ry, 1.1), Vector3(3.2, 0.04, 0.04), Color("#3b82f6"))
+				_add_int_box(tpv_int_root, Vector3(-1.6, ry, -0.5), Vector3(0.04, 0.04, 3.2), Color("#f8fafc"))
+				_add_int_box(tpv_int_root, Vector3(1.6, ry, -0.5), Vector3(0.04, 0.04, 3.2), Color("#f8fafc"))
+			_add_int_npc(tpv_int_root, Vector3(-0.6, 0.64, -0.5), Color("#f1c27d"), Color("#dc2626"), 1.57, "boxer")   # นักมวยมุมแดง
+			_add_int_npc(tpv_int_root, Vector3(0.6, 0.64, -0.5), Color("#f1c27d"), Color("#2563eb"), -1.57, "boxer")   # นักมวยมุมน้ำเงิน
+			_add_int_box(tpv_int_root, Vector3(-3.6, 0.45, -0.5), Vector3(1.0, 0.90, 5.2), Color("#475569"))  # อัฒจันทร์ซ้าย
+			_add_int_box(tpv_int_root, Vector3(3.6, 0.45, -0.5), Vector3(1.0, 0.90, 5.2), Color("#475569"))   # อัฒจันทร์ขวา
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, 1.9)
+		"hotel":
+			_add_int_box(tpv_int_root, Vector3(0, 0.02, 0.2), Vector3(2.2, 0.02, hd * 1.5), Color("#9f1239"))
+			_add_int_box(tpv_int_root, Vector3(0, 0.45, -2.5), Vector3(3.0, 0.90, 0.8), Color("#78350f"))
+			_add_int_box(tpv_int_root, Vector3(-2.4, 0.28, 0.0), Vector3(0.9, 0.56, 2.0), Color("#b45309"))
+			_add_int_box(tpv_int_root, Vector3(2.4, 0.28, 0.0), Vector3(0.9, 0.56, 2.0), Color("#b45309"))
+			_add_int_npc(tpv_int_root, Vector3(0, 0.0, -3.1), Color("#1e3a8a"), Color("#0f172a"), 0.0)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -1.6)
+		"military":
+			_add_int_box(tpv_int_root, Vector3(0, 1.35, -3.65), Vector3(3.4, 1.5, 0.08), Color("#14532d"), true) # จอเรดาร์
+			_add_int_box(tpv_int_root, Vector3(0, 0.42, -1.2), Vector3(2.2, 0.84, 1.3), Color("#4b5d46"))        # โต๊ะยุทธการ
+			_add_int_box(tpv_int_root, Vector3(-2.6, 0.35, -1.8), Vector3(0.9, 0.70, 0.9), Color("#3f6212"))
+			_add_int_npc(tpv_int_root, Vector3(0.0, 0.0, -2.3), Color("#365314"), Color("#1a2e05"), 0.0)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -0.2)
+		"palace":
+			_add_int_box(tpv_int_root, Vector3(0, 0.02, 0.4), Vector3(2.8, 0.02, hd * 1.75), Color("#f6c24a"))  # พรมทองกลางท้องพระโรง
+			for px in [-5.2, 5.2]:
+				for pz in [-6.0, -2.0, 2.0, 6.0]:
+					_add_int_box(tpv_int_root, Vector3(px, wall_h * 0.5, pz), Vector3(0.55, wall_h, 0.55), Color("#f8fafc"))
+					_add_int_box(tpv_int_root, Vector3(px, 0.25, pz), Vector3(0.70, 0.50, 0.70), Color("#eab308"))
+			_add_int_box(tpv_int_root, Vector3(0, 0.35, -6.5), Vector3(4.6, 0.70, 2.6), Color("#b91c1c"))       # แท่นพระที่นั่ง
+			_add_int_box(tpv_int_root, Vector3(0, 1.15, -6.8), Vector3(1.4, 1.10, 1.1), Color("#fbbf24"), true) # บัลลังก์ทองคำ
+			_add_int_box(tpv_int_root, Vector3(0, 2.8, -6.8), Vector3(0.9, 1.2, 0.9), Color("#fef08a"), true)   # ฉัตรทอง
+			_add_int_npc(tpv_int_root, Vector3(-2.6, 0.0, -5.0), Color("#f8fafc"), Color("#1e3a8a"), 0.2)       # ทหารรักษาพระองค์
+			_add_int_npc(tpv_int_root, Vector3(2.6, 0.0, -5.0), Color("#f8fafc"), Color("#1e3a8a"), -0.2)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -4.2)
+		"hospital":
+			_add_int_box(tpv_int_root, Vector3(0, 0.45, -5.4), Vector3(4.6, 0.90, 0.9), Color("#0d9488"))       # เคาน์เตอร์พยาบาล
+			_add_int_box(tpv_int_root, Vector3(0, 1.8, -7.6), Vector3(0.35, 1.2, 0.08), Color("#ef4444"), true) # กาชาด
+			_add_int_box(tpv_int_root, Vector3(0, 1.8, -7.6), Vector3(1.2, 0.35, 0.08), Color("#ef4444"), true)
+			for bx in [-4.5, -2.0, 2.0, 4.5]:
+				_add_int_box(tpv_int_root, Vector3(bx, 0.34, 0.0), Vector3(1.2, 0.56, 2.2), Color("#f8fafc"))   # เตียงคนไข้
+				_add_int_box(tpv_int_root, Vector3(bx, 0.66, -0.7), Vector3(0.9, 0.14, 0.4), Color("#bae6fd"))
+			_add_int_npc(tpv_int_root, Vector3(0, 0.0, -6.1), Color("#f8fafc"), Color("#0f766e"), 0.0)          # พยาบาล
+			_add_int_npc(tpv_int_root, Vector3(-3.2, 0.0, 1.4), Color("#f8fafc"), Color("#334155"), 1.0)        # คุณหมอ
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -4.3)
+		"school":
+			_add_int_box(tpv_int_root, Vector3(0, 1.7, -7.55), Vector3(6.8, 1.8, 0.08), Color("#14532d"))       # กระดานดำ
+			_add_int_box(tpv_int_root, Vector3(0, 0.45, -5.6), Vector3(1.8, 0.90, 0.8), Color("#78350f"))       # โต๊ะอาจารย์
+			for rx in [-3.8, -1.3, 1.3, 3.8]:
+				for rz in [-2.6, -0.4, 1.8]:
+					_add_int_box(tpv_int_root, Vector3(rx, 0.36, rz), Vector3(1.1, 0.72, 0.65), Color("#b45309"))
+					_add_int_box(tpv_int_root, Vector3(rx, 0.24, rz + 0.55), Vector3(0.5, 0.48, 0.5), Color("#475569"))
+			_add_int_npc(tpv_int_root, Vector3(0, 0.0, -6.3), Color("#e2e8f0"), Color("#1e293b"), 0.0)          # อาจารย์
+			_add_int_npc(tpv_int_root, Vector3(-1.3, 0.0, -2.0), Color("#f8fafc"), Color("#1d4ed8"), 3.14)      # นักเรียน
+			_add_int_npc(tpv_int_root, Vector3(1.3, 0.0, 0.2), Color("#f8fafc"), Color("#1d4ed8"), 3.14)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -4.5)
+		"airport":
+			_add_int_box(tpv_int_root, Vector3(0, 2.2, -9.0), Vector3(8.5, 1.8, 0.10), Color("#0284c7"), true)  # จอตารางเที่ยวบิน
+			for cx in [-4.5, 0.0, 4.5]:
+				_add_int_box(tpv_int_root, Vector3(cx, 0.46, -6.2), Vector3(2.8, 0.92, 0.9), Color("#1e3a8a"))  # เคาน์เตอร์เช็คอิน
+				_add_int_npc(tpv_int_root, Vector3(cx, 0.0, -7.0), Color("#38bdf8"), Color("#0f172a"), 0.0)
+			for gx in [-4.8, 4.8]:
+				for gz in [-1.5, 1.2, 3.8]:
+					_add_int_box(tpv_int_root, Vector3(gx, 0.28, gz), Vector3(3.2, 0.48, 0.7), Color("#475569")) # เก้าอี้รอขึ้นเครื่อง
+			_add_int_npc(tpv_int_root, Vector3(-2.5, 0.0, 2.5), Color("#f59e0b"), Color("#1e293b"), 0.7)
+			_add_int_npc(tpv_int_root, Vector3(2.8, 0.0, -2.0), Color("#ec4899"), Color("#334155"), -0.5)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, -5.0)
+		"police_fire":
+			_add_int_box(tpv_int_root, Vector3(-2.8, 0.75, -2.5), Vector3(2.2, 1.5, 4.4), Color("#dc2626"))     # รถดับเพลิงจอดในโรงรถ
+			_add_int_box(tpv_int_root, Vector3(-2.8, 1.62, -2.5), Vector3(1.6, 0.22, 0.35), Color("#38bdf8"), true)
+			_add_int_box(tpv_int_root, Vector3(2.6, 1.6, -6.3), Vector3(3.8, 1.6, 0.1), Color("#0f172a"), true) # จอศูนย์สั่งการ
+			_add_int_box(tpv_int_root, Vector3(2.6, 0.45, -4.4), Vector3(3.2, 0.9, 0.9), Color("#1e3a8a"))
+			_add_int_npc(tpv_int_root, Vector3(2.6, 0.0, -5.2), Color("#1d4ed8"), Color("#0f172a"), 0.0)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(2.6, 0.05, -3.2)
+		"zoo":
+			_add_int_box(tpv_int_root, Vector3(0, 1.8, -8.8), Vector3(12.0, 3.2, 0.25), Color("#0ea5e9"), true) # ผนังตู้สัตว์น้ำ/จุดแสดงยักษ์
+			_add_int_box(tpv_int_root, Vector3(-5.2, 0.8, -3.5), Vector3(3.2, 1.6, 4.2), Color("#0369a1"), true)
+			_add_int_box(tpv_int_root, Vector3(5.2, 0.8, -3.5), Vector3(3.2, 1.6, 4.2), Color("#0369a1"), true)
+			_add_int_box(tpv_int_root, Vector3(0, 0.35, -1.0), Vector3(2.6, 0.7, 1.6), Color("#15803d"))        # แท่นจัดแสดงกลาง
+			_add_int_npc(tpv_int_root, Vector3(-2.2, 0.0, 1.5), Color("#facc15"), Color("#334155"), 0.4)
+			_add_int_npc(tpv_int_root, Vector3(2.5, 0.0, 0.5), Color("#f472b6"), Color("#1e293b"), -0.8)
+			tpv_int_action_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, 0.8)
+	# เพิ่มผู้คนเดินไปมาภายในอาคารให้มีชีวิตชีวา (หรือซอมบี้/ผู้รอดชีวิตในด่านซอมบี้)
+	if is_apoc_danger:
+		# โซนอันตรายด่านซอมบี้: สปอว์นซอมบี้ 3 ตัว + ลังเสบียง ต้องยิงฆ่าทีละตัวและเก็บศพไปเผา!
+		for sz_i in 3:
+			var zx := randf_range(-hw + 2.0, hw - 2.0)
+			var zz := randf_range(-hd * 0.6, 1.5)
+			_add_int_npc(tpv_int_root, Vector3(zx, 0.0, zz), Color("#4d7c0f"), Color("#3f3f46"), randf_range(0.0, TAU), "zombie")
+		_add_int_box(tpv_int_root, Vector3(-2.5, 0.35, -2.5), Vector3(0.9, 0.7, 0.9), Color("#ca8a04"))
+		_add_int_box(tpv_int_root, Vector3(2.5, 0.35, -2.0), Vector3(0.9, 0.7, 0.9), Color("#15803d"))
+	elif is_apoc_safe:
+		# เขตปลอดภัยด่านซอมบี้: ศูนย์อพยพมีทหารเฝ้ายาม + ผู้รอดชีวิต + ลังเสบียง
+		_add_int_box(tpv_int_root, Vector3(-3.0, 0.35, 2.5), Vector3(1.1, 0.7, 0.8), Color("#3f6212"))
+		_add_int_npc(tpv_int_root, Vector3(-2.2, 0.0, 3.2), Color("#365314"), Color("#1a2e05"), 0.0, "work")
+		_add_int_npc(tpv_int_root, Vector3(2.2, 0.0, 3.2), Color("#365314"), Color("#1a2e05"), 0.0, "work")
+		for si in 2:
+			_add_int_npc(tpv_int_root, Vector3(randf_range(-hw + 1.5, hw - 1.5), 0.0, randf_range(0.2, hd - 2.0)), Color("#cbd5e1"), Color("#475569"), randf_range(0.0, TAU), "walk")
+	else:
+		var walk_n := 2 if kind == "mayor_house" else (5 if kind in ["airport", "shop", "palace", "zoo", "muaythai"] else 3)
+		var shirt_pal: Array[Color] = [Color("#3b82f6"), Color("#f59e0b"), Color("#ec4899"), Color("#10b981"), Color("#f8fafc"), Color("#8b5cf6")]
+		var pant_pal: Array[Color] = [Color("#1e293b"), Color("#334155"), Color("#1e3a8a"), Color("#475569")]
+		for wi in walk_n:
+			var wx := randf_range(-hw + 1.5, hw - 1.5)
+			var wz := randf_range(0.2, hd - 1.8)
+			_add_int_npc(tpv_int_root, Vector3(wx, 0.0, wz), shirt_pal[wi % shirt_pal.size()], pant_pal[wi % pant_pal.size()], randf_range(0.0, TAU), "walk")
+	# จุดแสงสีทองแสดงจุดโต้ตอบภายในห้อง
+	_add_int_box(tpv_int_root, tpv_int_action_pos - INTERIOR_ORIGIN + Vector3(0, 0.02, 0), Vector3(0.8, 0.04, 0.8), Color("#f6c24a"), true)
+	tpv_pos = INTERIOR_ORIGIN + Vector3(0, 0.05, hd - 1.15)
+	tpv_yaw = 0.0
+	tpv_pitch = -0.22
+	if tpv_node != null:
+		tpv_node.position = tpv_pos
+	if tpv_info_lbl != null:
+		tpv_info_lbl.text = Lang.t("Inside: %s", "🏠 ภายใน: %s") % bname
+	if is_apoc_danger:
+		_toast(Lang.t("⚠️ Danger Zone! Shoot zombies one by one & collect corpses for incinerator!", "⚠️ โซนอันตราย! กด 🔫 ยิงซอมบี้ทีละตัวให้หมด แล้วเก็บศพไปเผาที่โรงเผา!"))
+	else:
+		_toast(Lang.t("Entered %s — Walk around or exit via the green door", "เข้ามาใน%sแล้ว — เดินสำรวจ กดโต้ตอบ หรือเดินออกประตูสีเขียว") % bname)
+
+
+func _exit_interior() -> void:
+	if not tpv_inside:
+		return
+	tpv_inside = false
+	tpv_int_npcs.clear()
+	if tpv_int_root != null and is_instance_valid(tpv_int_root):
+		tpv_int_root.queue_free()
+	tpv_int_root = null
+	tpv_layer = tpv_out_layer
+	tpv_pos = tpv_out_pos
+	tpv_yaw = tpv_out_yaw
+	if tpv_node != null:
+		tpv_node.position = tpv_pos
+	_set_tpv_mode("walk")
+
+
+func _int_action_label() -> String:
+	match tpv_interior_kind:
+		"mayor_house": return Lang.t("🛏️ Rest until Morning", "🛏️ พักผ่อน (เช้าวันใหม่)")
+		"office": return Lang.t("🏛️ Open City Budget", "🏛️ เปิดงบประมาณ/นโยบายเมือง")
+		"shop": return Lang.t("🛒 Support Local Shop (+$50)", "🛒 อุดหนุนร้านค้า (+$50)")
+		"temple": return Lang.t("🙏 Pray & Make Merit (+2 Sat)", "🙏 ไหว้พระทำบุญ (ความพึงพอใจ +2)")
+		"muaythai": return Lang.t("🥊 Host Muay Thai Match (+$150)", "🥊 จัดศึกมวยไทยชิงแชมป์ (+$150)")
+		"hotel": return Lang.t("🏨 Inspect Hotel (+$100)", "🏨 ตรวจมาตรฐานโรงแรม (+$100)")
+		"military": return Lang.t("🎖️ Rally Troops (+10% Morale)", "🎖️ ตรวจความพร้อมกองทัพ")
+		"palace": return Lang.t("👑 Open Palace Tour (+$250)", "👑 เปิดชมพระบรมมหาราชวัง (+$250)")
+		"hospital": return Lang.t("🏥 Visit Patients (+3 Sat)", "🏥 ตรวจเยี่ยมโรงพยาบาล (ความพึงพอใจ +3)")
+		"school": return Lang.t("🎓 Award Scholarships (+2 Sat)", "🎓 มอบทุนการศึกษา (ความพึงพอใจ +2)")
+		"airport": return Lang.t("✈️ Launch Flight Route (+$200)", "✈️ เปิดเส้นทางบินใหม่ (+$200)")
+		"police_fire": return Lang.t("🚒 Run Safety Drill (+2 Sat)", "🚒 ซ้อมแผนรับมือภัยพิบัติ (ความพึงพอใจ +2)")
+		"zoo": return Lang.t("🐘 Host Special Show (+$180)", "🐘 เปิดรอบแสดงสัตว์พิเศษ (+$180)")
+		_: return Lang.t("Interact", "โต้ตอบ")
+
+
+func _do_int_action() -> void:
+	match tpv_interior_kind:
+		"mayor_house":
+			day_t = 0.25
+			_update_daynight()
+			_toast(Lang.t("Rested at Mayor's Residence — Good morning!", "พักผ่อนที่บ้านพักนายกแล้ว — อรุณสวัสดิ์ครับ!"))
+		"office":
+			_exit_tpv()
+			_open_budget()
+		"shop":
+			city.money += 50.0
+			_toast(Lang.t("🛒 Supported local business! +$50", "🛒 อุดหนุนร้านค้าในเมือง! +$50"))
+		"temple":
+			city.satisfaction = minf(100.0, city.satisfaction + 2.0)
+			_toast(Lang.t("🙏 Made merit at the temple! City satisfaction +2", "🙏 ไหว้พระทำบุญเรียบร้อย! ความพึงพอใจเมือง +2"))
+		"muaythai":
+			city.money += 150.0
+			_toast(Lang.t("🥊 Championship bout packed the stadium! +$150", "🥊 จัดศึกมวยไทยชิงแชมป์คนดูแน่นสนาม! +$150"))
+		"hotel":
+			city.money += 100.0
+			_toast(Lang.t("🏨 5-star inspection passed! Tourism +$100", "🏨 ตรวจมาตรฐานโรงแรมผ่านฉลุย! รายได้ +$100"))
+		"military":
+			_toast(Lang.t("🎖️ Garrison morale boosted! Ready to defend the city.", "🎖️ ตรวจความพร้อมกองทัพเรียบร้อย! กำลังพลพร้อมป้องกันเมือง"))
+		"palace":
+			city.money += 250.0
+			_toast(Lang.t("👑 Royal Palace visitors delighted! +$250", "👑 นักท่องเที่ยวเข้าชมพระบรมมหาราชวังแน่นขนัด! +$250"))
+		"hospital":
+			city.satisfaction = minf(100.0, city.satisfaction + 3.0)
+			_toast(Lang.t("🏥 Hospital inspection raised morale! Satisfaction +3", "🏥 ตรวจเยี่ยมโรงพยาบาลเรียบร้อย! ความพึงพอใจเมือง +3"))
+		"school":
+			city.satisfaction = minf(100.0, city.satisfaction + 2.0)
+			_toast(Lang.t("🎓 Students cheered for scholarships! Satisfaction +2", "🎓 มอบทุนการศึกษาเรียบร้อย! ความพึงพอใจเมือง +2"))
+		"airport":
+			city.money += 200.0
+			_toast(Lang.t("✈️ New international flight route launched! +$200", "✈️ เปิดเส้นทางบินระหว่างประเทศใหม่! +$200"))
+		"police_fire":
+			city.satisfaction = minf(100.0, city.satisfaction + 2.0)
+			_toast(Lang.t("🚒 Emergency drill completed! City feels safer (+2 Sat)", "🚒 ซ้อมแผนรับมือภัยพิบัติสำเร็จ! ประชาชนอุ่นใจ (+2)"))
+		"zoo":
+			city.money += 180.0
+			_toast(Lang.t("🐘 Wildlife showcase sold out! +$180", "🐘 รอบแสดงสัตว์พิเศษบัตรขายหมดเกลี้ยง! +$180"))
+
+
+func _tpv_shoot() -> void:
+	if not tpv_active or tpv_mode != "walk" or city == null or city.region != "apocalypse" or tpv_shoot_cd > 0.0:
+		return
+	tpv_shoot_cd = 0.25
+	_play("place", 0.55)
+	var fwd := Vector3(-sin(tpv_yaw), 0.0, -cos(tpv_yaw)).normalized()
+	if tpv_shot_tracer == null:
+		tpv_shot_tracer = _mi()
+		var tm := BoxMesh.new()
+		tm.size = Vector3(0.04, 0.04, 6.5)
+		tpv_shot_tracer.mesh = tm
+		var tmat := StandardMaterial3D.new()
+		tmat.albedo_color = Color("#fde047")
+		tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		tpv_shot_tracer.material_override = tmat
+		add_child(tpv_shot_tracer)
+	tpv_shot_tracer.visible = true
+	tpv_shot_tracer.position = tpv_pos + Vector3(0, 0.32, 0) + fwd * 3.25
+	tpv_shot_tracer.rotation = Vector3(0, tpv_yaw, 0)
+	tpv_shot_t = 0.10
+	if tpv_inside:
+		var best_idx := -1
+		var best_d := 7.2
+		var p_rel := tpv_pos - INTERIOR_ORIGIN
+		for idx_n in tpv_int_npcs.size():
+			var d: Dictionary = tpv_int_npcs[idx_n]
+			if str(d["role"]) != "zombie":
+				continue
+			var n: Node3D = d["n"]
+			if not is_instance_valid(n):
+				continue
+			var v := Vector3(n.position.x - p_rel.x, 0.0, n.position.z - p_rel.z)
+			var dist := v.length()
+			if dist < best_d and (dist < 1.2 or v.normalized().dot(fwd) > 0.45):
+				best_d = dist
+				best_idx = idx_n
+		if best_idx >= 0:
+			var kd: Dictionary = tpv_int_npcs[best_idx]
+			kd["role"] = "corpse"
+			var kn: Node3D = kd["n"]
+			kn.rotation.x = PI * 0.5
+			kn.position.y = 0.08
+			city.money += 100.0
+			var rem := 0
+			for e in tpv_int_npcs:
+				if str((e as Dictionary)["role"]) == "zombie":
+					rem += 1
+			if rem == 0:
+				_toast(Lang.t("🔫 All zombies down! Collect every corpse and take them to the incinerator!", "🔫 ฆ่าซอมบี้หมดตึกแล้ว! เดินเก็บศพซอมบี้ให้ครบเพื่อนำไปเผาที่โรงเผา"))
+			else:
+				_toast(Lang.t("🔫 Zombie killed! (%d left) +$100", "🔫 ยิงซอมบี้ตาย 1 ตัว! (เหลืออีก %d ตัว) +$100") % rem)
+	else:
+		var best_zi := -1
+		var best_zd := 7.5
+		for zi in zombie_list.size():
+			var zw: Dictionary = zombie_list[zi]
+			if bool(zw.get("dead", false)):
+				continue
+			var zp: Vector3 = zw["pos"]
+			var v := Vector3(zp.x - tpv_pos.x, 0.0, zp.z - tpv_pos.z)
+			var dist := v.length()
+			if dist < best_zd and (dist < 1.4 or v.normalized().dot(fwd) > 0.45):
+				best_zd = dist
+				best_zi = zi
+		if best_zi >= 0:
+			zombie_list[best_zi]["dead"] = true
+			zombie_list[best_zi]["collected"] = false
+			city.money += 80.0
+			_toast(Lang.t("🔫 Zombie killed! Walk over to collect corpse for incinerator (+$80)", "🔫 ยิงซอมบี้ตาย 1 ตัว! เดินไปเก็บศพเพื่อนำไปเผาที่โรงเผา (+$80)"))
+
+
 func _tpv_interact() -> void:
 	if not tpv_active or tpv_act_kind == "":
 		return
 	match tpv_act_kind:
+		"collect_int_corpse":
+			var ci_idx := int(tpv_act_meta)
+			if ci_idx >= 0 and ci_idx < tpv_int_npcs.size():
+				var cd: Dictionary = tpv_int_npcs[ci_idx]
+				if is_instance_valid(cd["n"]):
+					(cd["n"] as Node3D).queue_free()
+				tpv_int_npcs.remove_at(ci_idx)
+				tpv_corpses_carried += 1
+				var rem_z := 0
+				for e in tpv_int_npcs:
+					var r_s: String = str((e as Dictionary)["role"])
+					if r_s == "zombie" or r_s == "corpse":
+						rem_z += 1
+				if rem_z == 0 and not tpv_int_cleared:
+					tpv_int_cleared = true
+					city.reclaimed_n += 1
+					city.money += 250.0
+					_toast(Lang.t("✨ Building cleared! +$250 · Take %d corpse(s) to incinerator!", "✨ เคลียร์อาคารสะอาดแล้ว! +$250 · นำศพซอมบี้ %d ศพไปเผาที่โรงเผา") % tpv_corpses_carried)
+				else:
+					_toast(Lang.t("🧹 Collected corpse (Carrying: %d) — Take to incinerator!", "🧹 เก็บศพซอมบี้แล้ว (ถืออยู่ %d ศพ) — นำไปเผาที่โรงเผา") % tpv_corpses_carried)
+		"collect_out_corpse":
+			var zi_idx := int(tpv_act_meta)
+			if zi_idx >= 0 and zi_idx < zombie_list.size():
+				zombie_list[zi_idx]["collected"] = true
+				tpv_corpses_carried += 1
+				_toast(Lang.t("🧹 Collected corpse (Carrying: %d) — Take to Landfill/Incinerator!", "🧹 เก็บศพซอมบี้แล้ว (ถืออยู่ %d ศพ) — นำไปที่โรงเผา/ที่ฝังกลบ") % tpv_corpses_carried)
+		"incinerate":
+			if tpv_corpses_carried > 0:
+				var reward := 150 * tpv_corpses_carried
+				var cnt_c := tpv_corpses_carried
+				city.money += float(reward)
+				city.satisfaction = minf(100.0, city.satisfaction + minf(5.0, float(cnt_c)))
+				tpv_corpses_carried = 0
+				_toast(Lang.t("🔥 Incinerated %d zombie corpse(s)! +$%d", "🔥 เผาทำลายศพซอมบี้ %d ศพเรียบร้อย! +$%d") % [cnt_c, reward])
+		"repair_breach":
+			if city.wall_breach_cell >= 0:
+				var berr := city.repair(city.wall_breach_cell)
+				if berr == "":
+					_spawn_placed()
+					_refresh()
+					_toast(Lang.t("🔧 Wall breach sealed! +$400", "🔧 ซ่อมปิดกำแพงเมืองแตกสำเร็จ! +$400"))
+				else:
+					_toast(berr)
+		"enter_interior":
+			var bnm: String = Defs.INFO[city.type[tpv_act_cell]]["name"] if (tpv_act_cell >= 0 and Defs.INFO.has(city.type[tpv_act_cell])) else "อาคาร"
+			_enter_interior(tpv_act_meta, bnm)
+		"exit_interior":
+			_exit_interior()
+		"int_action":
+			_do_int_action()
 		"disembark":
 			_set_tpv_mode("walk")
 		"board_car":
@@ -8850,9 +9769,14 @@ func _tpv_input(e: InputEvent) -> void:
 	if e is InputEventKey and (e as InputEventKey).pressed:
 		var kc := (e as InputEventKey).keycode
 		if kc == KEY_ESCAPE:
-			_exit_tpv()
+			if tpv_inside:
+				_exit_interior()
+			else:
+				_exit_tpv()
 		elif kc == KEY_F:
 			_tpv_interact()
+		elif kc == KEY_SPACE and tpv_mode == "walk" and city != null and city.region == "apocalypse":
+			_tpv_shoot()
 		return
 	if e is InputEventScreenTouch:
 		var st := e as InputEventScreenTouch
@@ -8894,7 +9818,10 @@ func _update_tpv(delta: float) -> void:
 		var dir := (right * move.x - fwd * move.y).normalized()
 		var nx := tpv_pos.x + dir.x * spd * delta
 		var nz := tpv_pos.z + dir.z * spd * delta
-		if tpv_mode == "fly":
+		if tpv_inside:
+			tpv_pos.x = clampf(nx, INTERIOR_ORIGIN.x - tpv_int_half.x + 0.55, INTERIOR_ORIGIN.x + tpv_int_half.x - 0.55)
+			tpv_pos.z = clampf(nz, INTERIOR_ORIGIN.z - tpv_int_half.y + 0.55, INTERIOR_ORIGIN.z + tpv_int_half.y - 0.55)
+		elif tpv_mode == "fly":
 			tpv_pos.x = clampf(nx, _layer_off(tpv_layer) + 1.0, _layer_off(tpv_layer) + City.N - 1.0)
 			tpv_pos.z = clampf(nz, 1.0, City.N - 1.0)
 		else:
@@ -8914,28 +9841,91 @@ func _update_tpv(delta: float) -> void:
 		tpv_pos.y = clampf(tpv_pos.y + vy * 5.0 * delta, min_y, min_y + 18.0)
 	if tpv_node != null:
 		tpv_node.position = tpv_pos
+	if tpv_shoot_cd > 0.0:
+		tpv_shoot_cd -= delta
+	if tpv_shot_t > 0.0:
+		tpv_shot_t -= delta
+		if tpv_shot_t <= 0.0 and tpv_shot_tracer != null:
+			tpv_shot_tracer.visible = false
+	if tpv_shoot_btn != null:
+		tpv_shoot_btn.visible = (tpv_mode == "walk" and city != null and city.region == "apocalypse")
+	if tpv_info_lbl != null and tpv_corpses_carried > 0:
+		var base_t := Lang.t("Inside: %s", "🏠 ภายใน: %s") % tpv_interior_name if tpv_inside else Lang.layer_name(tpv_layer)
+		tpv_info_lbl.text = "%s · 🧹 %d (%s)" % [base_t, tpv_corpses_carried, Lang.t("To Incinerator", "นำไปโรงเผา")]
 	# ตรวจรถ/เครื่องบิน/อาคารใกล้ตัวเพื่อขึ้นปุ่มโต้ตอบ
 	tpv_act_kind = ""
 	tpv_act_meta = ""
 	tpv_act_cell = -1
-	if tpv_mode != "walk":
+	if tpv_inside:
+		_update_int_npcs(delta)
+		var p_rel := tpv_pos - INTERIOR_ORIGIN
+		var near_corpse := -1
+		for idx_n in tpv_int_npcs.size():
+			var d_n: Dictionary = tpv_int_npcs[idx_n]
+			if str(d_n["role"]) == "corpse" and is_instance_valid(d_n["n"]):
+				var np: Vector3 = (d_n["n"] as Node3D).position
+				if Vector2(np.x - p_rel.x, np.z - p_rel.z).length() < 1.6:
+					near_corpse = idx_n
+					break
+		var d_exit := Vector2(tpv_pos.x - tpv_int_exit_pos.x, tpv_pos.z - tpv_int_exit_pos.z).length()
+		var d_act := Vector2(tpv_pos.x - tpv_int_action_pos.x, tpv_pos.z - tpv_int_action_pos.z).length()
+		if near_corpse >= 0:
+			tpv_act_kind = "collect_int_corpse"
+			tpv_act_meta = str(near_corpse)
+		elif d_act < 1.55:
+			tpv_act_kind = "int_action"
+		elif d_exit < 1.55:
+			tpv_act_kind = "exit_interior"
+		else:
+			tpv_act_kind = "exit_interior"
+	elif tpv_mode != "walk":
 		tpv_act_kind = "disembark"
 	else:
+		# 0) ซ่อมปิดกำแพงแตก / เก็บศพซอมบี้นอกตึก / เผาศพที่โรงเผา
+		if city.wall_breach_cell >= 0 and city.lk(city.wall_breach_cell) == tpv_layer:
+			var bp := _cell_center(city.wall_breach_cell)
+			if Vector2(bp.x - tpv_pos.x, bp.z - tpv_pos.z).length() < 2.2:
+				tpv_act_kind = "repair_breach"
+				tpv_act_cell = city.wall_breach_cell
+		if tpv_act_kind == "" and city.region == "apocalypse":
+			for zi in zombie_list.size():
+				var zw: Dictionary = zombie_list[zi]
+				if bool(zw.get("dead", false)) and not bool(zw.get("collected", false)):
+					var zp: Vector3 = zw["pos"]
+					if Vector2(zp.x - tpv_pos.x, zp.z - tpv_pos.z).length() < 1.8:
+						tpv_act_kind = "collect_out_corpse"
+						tpv_act_meta = str(zi)
+						break
+		if tpv_act_kind == "" and tpv_corpses_carried > 0:
+			var gx_i := int(floor(tpv_pos.x - _layer_off(tpv_layer)))
+			var gz_i := int(floor(tpv_pos.z))
+			for dz in range(-2, 3):
+				for dx in range(-2, 3):
+					if city.inb(gx_i + dx, gz_i + dz):
+						var ci_i := city.anchor_of(city.idx(gx_i + dx, gz_i + dz, tpv_layer))
+						var tt_i := city.type[ci_i]
+						if tt_i == Defs.LANDFILL or tt_i == Defs.RECYCLE:
+							tpv_act_kind = "incinerate"
+							tpv_act_cell = ci_i
+							break
+				if tpv_act_kind != "":
+					break
 		# 1) เจอรถบนถนนใกล้ตัว -> เข้าไปขับได้ทันที
-		var best_d := 2.4
-		for mk in ["car", "taxi", "suv", "sports", "tuktuk", "songthaew", "van", "bus", "truck", "semi", "police", "firetruck", "armored"]:
-			var mlist: Array = movers.get(mk, [])
-			for mv in mlist:
-				var f_idx: int = mv["from"]
-				if city.lk(f_idx) != tpv_layer:
-					continue
-				var mpos := _cell_center(f_idx).lerp(_cell_center(mv["to"]), float(mv["t"]))
-				var md := Vector2(mpos.x - tpv_pos.x, mpos.z - tpv_pos.z).length()
-				if md < best_d:
-					best_d = md
-					tpv_act_kind = "board_car"
-					tpv_act_meta = mk
-		# 2) เจออาคาร/ลานจอดเครื่องบิน/เฮลิคอปเตอร์/บ้านพัก/สำนักนายก
+		if tpv_act_kind == "":
+			var best_d := 2.4
+			for mk in ["car", "taxi", "suv", "sports", "tuktuk", "songthaew", "van", "bus", "truck", "semi", "police", "firetruck", "armored"]:
+				var mlist: Array = movers.get(mk, [])
+				for mv in mlist:
+					var f_idx: int = mv["from"]
+					if city.lk(f_idx) != tpv_layer:
+						continue
+					var mpos := _cell_center(f_idx).lerp(_cell_center(mv["to"]), float(mv["t"]))
+					var md := Vector2(mpos.x - tpv_pos.x, mpos.z - tpv_pos.z).length()
+					if md < best_d:
+						best_d = md
+						tpv_act_kind = "board_car"
+						tpv_act_meta = mk
+		# 2) เจออาคารที่เข้าไปข้างในได้ หรือลานจอดเครื่องบิน/เฮลิคอปเตอร์
 		if tpv_act_kind == "":
 			var gx := int(floor(tpv_pos.x - _layer_off(tpv_layer)))
 			var gz := int(floor(tpv_pos.z))
@@ -8943,25 +9933,35 @@ func _update_tpv(delta: float) -> void:
 				for dx in range(-1, 2):
 					if not city.inb(gx + dx, gz + dz):
 						continue
-					var ci := city.idx(gx + dx, gz + dz, tpv_layer)
+					var ci := city.anchor_of(city.idx(gx + dx, gz + dz, tpv_layer))
 					var tt := city.type[ci]
-					if tt == Defs.HELIPAD:
+					var ik := Defs.interior_kind(tt)
+					if ik != "":
+						tpv_act_kind = "enter_interior"; tpv_act_meta = ik; tpv_act_cell = ci
+					elif tt == Defs.HELIPAD:
 						tpv_act_kind = "board_fly"; tpv_act_meta = "helicopter"; tpv_act_cell = ci
 					elif tt == Defs.AIRFIELD or tt == Defs.AIRPORT:
 						tpv_act_kind = "board_fly"; tpv_act_meta = "airplane"; tpv_act_cell = ci
 					elif tt == Defs.SHUTTLEPORT:
 						tpv_act_kind = "board_fly"; tpv_act_meta = "passenger"; tpv_act_cell = ci
-					elif tt == Defs.MILITARY_CAMP or tt == Defs.COMMAND_HQ:
-						tpv_act_kind = "board_fly"; tpv_act_meta = "f22"; tpv_act_cell = ci
-					elif tt == Defs.MAYOR_HOUSE:
-						tpv_act_kind = "house"; tpv_act_cell = ci
-					elif (tt == Defs.PM_OFFICE or tt == Defs.GOV_CENTER) and tpv_act_kind == "":
-						tpv_act_kind = "office"; tpv_act_cell = ci
 					elif tt == Defs.LIFT and dx == 0 and dz == 0 and tpv_act_kind == "":
 						tpv_act_kind = "lift"; tpv_act_cell = ci
 	if tpv_act_btn != null:
 		tpv_act_btn.visible = tpv_act_kind != ""
 		match tpv_act_kind:
+			"collect_int_corpse", "collect_out_corpse":
+				tpv_act_btn.text = Lang.t("🧹 Collect Corpse (%d)", "🧹 เก็บศพซอมบี้ (ถือ %d)") % tpv_corpses_carried
+			"incinerate":
+				tpv_act_btn.text = Lang.t("🔥 Incinerate %d Corpse(s) (+$%d)", "🔥 เผาทำลายศพซอมบี้ %d ศพ (+$%d)") % [tpv_corpses_carried, 150 * tpv_corpses_carried]
+			"repair_breach":
+				tpv_act_btn.text = Lang.t("🔧 Seal Wall Breach (+$400)", "🔧 ซ่อมปิดกำแพงเมืองแตก (+$400)")
+			"enter_interior":
+				var bnm2: String = Defs.INFO[city.type[tpv_act_cell]]["name"] if (tpv_act_cell >= 0 and Defs.INFO.has(city.type[tpv_act_cell])) else "อาคาร"
+				tpv_act_btn.text = Lang.t("🚪 Enter %s", "🚪 เข้าไปใน %s") % bnm2
+			"exit_interior":
+				tpv_act_btn.text = Lang.t("🚪 Exit Building", "🚪 ออกจากอาคาร")
+			"int_action":
+				tpv_act_btn.text = _int_action_label()
 			"disembark":
 				tpv_act_btn.text = Lang.t("🚶 Exit Vehicle", "🚶 ลงจากรถ") if tpv_mode == "drive" else Lang.t("🚶 Land & Exit", "🚶 ลงจอด")
 			"board_car":
@@ -8974,12 +9974,83 @@ func _update_tpv(delta: float) -> void:
 				tpv_act_btn.text = Lang.t("🏛️ Mayor's Office (Budget)", "🏛️ เข้าสำนักนายก (งบประมาณ)")
 			"lift":
 				tpv_act_btn.text = Lang.t("🛗 Use Lift (Next Layer)", "🛗 ใช้ลิฟต์ (ไปชั้นถัดไป)")
+	# ภารกิจย่อยระหว่างเดินชม / ขับรถ / บิน
+	if tpv_mission_cd > 0.0:
+		tpv_mission_cd -= delta
+	if tpv_mode == "drive" and tpv_craft_kind in ["taxi", "tuktuk", "songthaew"]:
+		if not tpv_mission_active and tpv_mission_cd <= 0.0:
+			var cands: Array[int] = []
+			for ci in city.occ:
+				if city.lk(ci) == tpv_layer and Defs.INFO.has(city.type[ci]):
+					var cat_t: int = city.type[ci]
+					if Defs.INFO[cat_t].has("pop") or Defs.INFO[cat_t].has("shops"):
+						cands.append(ci)
+			if not cands.is_empty():
+				var pick: int = cands[randi() % cands.size()]
+				tpv_mission_pos = _cell_center(pick) + Vector3(0.0, 0.4, 0.0)
+				tpv_mission_active = true
+				tpv_mission_kind = "fare"
+				_toast(Lang.t("🚕 Passenger waiting! Drive to the gold beacon!", "🚕 มีผู้โดยสารรอรับ! ขับไปที่เสาแสงสีทอง"))
+		elif tpv_mission_active and tpv_mission_kind == "fare":
+			if Vector2(tpv_pos.x - tpv_mission_pos.x, tpv_pos.z - tpv_mission_pos.z).length() < 1.8:
+				city.money += 250.0
+				tpv_mission_active = false
+				tpv_mission_cd = 3.0
+				_toast(Lang.t("🚕 Fare complete! +$250", "🚕 ส่งผู้โดยสารสำเร็จ! +$250"))
+	elif tpv_mode == "drive" and tpv_craft_kind == "firetruck":
+		tpv_mission_active = false
+		for fi in city.fires.keys():
+			if city.lk(int(fi)) == tpv_layer:
+				var fp := _cell_center(int(fi))
+				if Vector2(tpv_pos.x - fp.x, tpv_pos.z - fp.z).length() < 2.2:
+					city.fires.erase(fi)
+					city.money += 350.0
+					_toast(Lang.t("🚒 Fire extinguished! +$350", "🚒 ดับไฟสำเร็จ! +$350"))
+					break
+	elif ((tpv_mode == "fly" and tpv_craft_kind in ["f22", "fighter"]) or (tpv_mode == "drive" and tpv_craft_kind == "armored")) and city.region == "apocalypse":
+		tpv_mission_active = false
+		if tpv_mission_cd <= 0.0:
+			var cleared := 0
+			for zi in zombie_list.size():
+				var zw: Dictionary = zombie_list[zi]
+				var zp: Vector3 = zw["pos"]
+				var dv := Vector2(zp.x - tpv_pos.x, zp.z - tpv_pos.z)
+				if dv.length() < 3.0:
+					var push_d := dv.normalized() if dv.length() > 0.01 else Vector2(1.0, 0.0)
+					zw["pos"] = zp + Vector3(push_d.x, 0.0, push_d.y) * 8.0
+					zw["tgt"] = zw["pos"]
+					cleared += 1
+			if cleared > 0:
+				city.money += 120.0 * cleared
+				tpv_mission_cd = 2.0
+				_toast(Lang.t("🛡️ Zombies scattered! +$%d", "🛡️ ขับไล่ซอมบี้ %d ตัว! +$%d") % [cleared, 120 * cleared])
+	else:
+		tpv_mission_active = false
+	if tpv_mission_active:
+		if tpv_beacon == null:
+			tpv_beacon = _mi()
+			var bcm := CylinderMesh.new()
+			bcm.top_radius = 0.25
+			bcm.bottom_radius = 0.45
+			bcm.height = 4.0
+			tpv_beacon.mesh = bcm
+			var bcmat := StandardMaterial3D.new()
+			bcmat.albedo_color = Color(1.0, 0.85, 0.2, 0.65)
+			bcmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			bcmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			tpv_beacon.material_override = bcmat
+			add_child(tpv_beacon)
+		tpv_beacon.visible = true
+		tpv_beacon.position = tpv_mission_pos + Vector3(0.0, 1.8, 0.0)
+		tpv_beacon.rotation.y += delta * 2.5
+	elif tpv_beacon != null:
+		tpv_beacon.visible = false
 	_update_tpv_cam()
 
 
 func _update_tpv_cam() -> void:
-	var d := 1.35 if tpv_mode == "walk" else (2.2 if tpv_mode == "drive" else 4.4)
-	var h := 0.22 if tpv_mode == "walk" else (0.28 if tpv_mode == "drive" else 0.45)
+	var d := 1.65 if tpv_inside else (1.35 if tpv_mode == "walk" else (2.2 if tpv_mode == "drive" else 4.4))
+	var h := 0.42 if tpv_inside else (0.22 if tpv_mode == "walk" else (0.28 if tpv_mode == "drive" else 0.45))
 	var b := Basis.from_euler(Vector3(tpv_pitch, tpv_yaw, 0.0))
 	var look_tgt := tpv_pos + Vector3(0, h, 0)
 	cam.transform = Transform3D(b, look_tgt + b * Vector3(0, 0, d))

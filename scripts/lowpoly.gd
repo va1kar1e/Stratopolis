@@ -2429,6 +2429,94 @@ static func _build_uncached(t: int, seed_value: int, level: int = 1) -> ArrayMes
 				box(win, Vector3(wx, 0.22, 0.175), Vector3(0.10, 0.08, 0.02), WHITE_LIGHT)
 				box(win, Vector3(wx, 0.40, 0.115), Vector3(0.09, 0.07, 0.02), WHITE_LIGHT)
 			has_win = true
+		Defs.WATCHTOWER:
+			box(st, Vector3(0, 0.03, 0), Vector3(0.70, 0.06, 0.70), Color("#475569"))
+			for lx in [-0.18, 0.18]:
+				for lz in [-0.18, 0.18]:
+					box(st, Vector3(lx, 0.28, lz), Vector3(0.05, 0.46, 0.05), Color("#78350f"))
+			box(st, Vector3(0, 0.52, 0), Vector3(0.48, 0.06, 0.48), Color("#92400e"))
+			box(st, Vector3(0, 0.62, 0), Vector3(0.36, 0.14, 0.36), Color("#4b5d46"))
+			pyramid(st, Vector3(0, 0.69, 0), 0.44, 0.14, 0.44, Color("#334155"))
+			box(win, Vector3(0, 0.62, 0.19), Vector3(0.14, 0.06, 0.02), WHITE_LIGHT)
+			has_win = true
+		Defs.CITY_WALL:
+			var wmask := seed_value & 15
+			var wlayer := (seed_value >> 4) & 7
+			var stone := Color("#64748b")
+			var stone_dk := Color("#475569")
+			var trim := Color("#94a3b8")
+			var glow := Color("#fef3c7")
+			match wlayer:
+				0:   # ใต้ดิน: กำแพงบังเกอร์คอนกรีตเสริมเหล็ก + แถบเตือนส้ม
+					stone = Color("#57534e"); stone_dk = Color("#292524"); trim = Color("#ea580c"); glow = Color("#fb923c")
+				2:   # ชั้นฟ้า: กำแพงลอยฟ้าสีขาว-ทอง + แนวฟ้าเรืองแสง
+					stone = Color("#e2e8f0"); stone_dk = Color("#94a3b8"); trim = Color("#eab308"); glow = Color("#38bdf8")
+				3:   # ใต้น้ำ: กำแพงกันแรงดันน้ำสีเขียวน้ำทะเล + กระจกใส
+					stone = Color("#0f766e"); stone_dk = Color("#134e4a"); trim = Color("#2dd4bf"); glow = Color("#5eead4")
+				4:   # ดวงจันทร์: กำแพงไทเทเนียม + แถบเหลืองเตือน + พลังงานฟ้า
+					stone = Color("#e4e9f2"); stone_dk = Color("#475569"); trim = Color("#facc15"); glow = Color("#6ce6ff")
+				5:   # บรรยากาศ: กำแพงอัลลอยเบาฟ้า-เงิน
+					stone = Color("#cbd5e1"); stone_dk = Color("#3b82f6"); trim = Color("#bae6fd"); glow = Color("#93c5fd")
+			# เสาป้อมกลาง + ฐาน (รูปทรงต่างกันตามโซน)
+			box(st, Vector3(0, 0.025, 0), Vector3(0.46, 0.05, 0.46), stone_dk)
+			box(st, Vector3(0, 0.24, 0), Vector3(0.36, 0.42, 0.36), stone)
+			box(st, Vector3(0, 0.46, 0), Vector3(0.42, 0.04, 0.42), trim)
+			if wlayer == 0:
+				box(st, Vector3(0, 0.49, 0), Vector3(0.38, 0.04, 0.38), stone_dk)   # หลังคาบังเกอร์เรียบทึบ
+			elif wlayer == 4:
+				pyramid(st, Vector3(0, 0.48, 0), 0.38, 0.14, 0.38, stone_dk)       # ยอดเสาเรดาร์อวกาศ
+			elif wlayer == 3:
+				box(glass, Vector3(0, 0.32, 0), Vector3(0.39, 0.10, 0.39), Color(0.45, 0.90, 1.0, 0.45))
+			else:
+				for cx in [-0.15, 0.15]:
+					for cz in [-0.15, 0.15]:
+						box(st, Vector3(cx, 0.52, cz), Vector3(0.08, 0.08, 0.08), stone)
+			if wmask == 0:
+				box(st, Vector3(0, 0.18, 0), Vector3(0.68, 0.32, 0.26), stone)
+				box(st, Vector3(-0.28, 0.37, 0), Vector3(0.08, 0.06, 0.24), trim)
+				box(st, Vector3(0.28, 0.37, 0), Vector3(0.08, 0.06, 0.24), trim)
+			if (wmask & 1) != 0:   # N (-Z)
+				box(st, Vector3(0, 0.19, -0.32), Vector3(0.26, 0.38, 0.36), stone)
+				box(st, Vector3(0, 0.39, -0.32), Vector3(0.30, 0.03, 0.36), trim)
+				if wlayer == 3:
+					box(glass, Vector3(0, 0.24, -0.32), Vector3(0.28, 0.10, 0.22), Color(0.45, 0.90, 1.0, 0.45))
+				elif wlayer == 4 or wlayer == 2:
+					box(win, Vector3(0, 0.34, -0.32), Vector3(0.28, 0.04, 0.34), glow)
+				else:
+					box(st, Vector3(-0.11, 0.43, -0.32), Vector3(0.06, 0.06, 0.32), stone_dk)
+					box(st, Vector3(0.11, 0.43, -0.32), Vector3(0.06, 0.06, 0.32), stone_dk)
+			if (wmask & 2) != 0:   # E (+X)
+				box(st, Vector3(0.32, 0.19, 0), Vector3(0.36, 0.38, 0.26), stone)
+				box(st, Vector3(0.32, 0.39, 0), Vector3(0.36, 0.03, 0.30), trim)
+				if wlayer == 3:
+					box(glass, Vector3(0.32, 0.24, 0), Vector3(0.22, 0.10, 0.28), Color(0.45, 0.90, 1.0, 0.45))
+				elif wlayer == 4 or wlayer == 2:
+					box(win, Vector3(0.32, 0.34, 0), Vector3(0.34, 0.04, 0.28), glow)
+				else:
+					box(st, Vector3(0.32, 0.43, -0.11), Vector3(0.32, 0.06, 0.06), stone_dk)
+					box(st, Vector3(0.32, 0.43, 0.11), Vector3(0.32, 0.06, 0.06), stone_dk)
+			if (wmask & 4) != 0:   # S (+Z)
+				box(st, Vector3(0, 0.19, 0.32), Vector3(0.26, 0.38, 0.36), stone)
+				box(st, Vector3(0, 0.39, 0.32), Vector3(0.30, 0.03, 0.36), trim)
+				if wlayer == 3:
+					box(glass, Vector3(0, 0.24, 0.32), Vector3(0.28, 0.10, 0.22), Color(0.45, 0.90, 1.0, 0.45))
+				elif wlayer == 4 or wlayer == 2:
+					box(win, Vector3(0, 0.34, 0.32), Vector3(0.28, 0.04, 0.34), glow)
+				else:
+					box(st, Vector3(-0.11, 0.43, 0.32), Vector3(0.06, 0.06, 0.32), stone_dk)
+					box(st, Vector3(0.11, 0.43, 0.32), Vector3(0.06, 0.06, 0.32), stone_dk)
+			if (wmask & 8) != 0:   # W (-X)
+				box(st, Vector3(-0.32, 0.19, 0), Vector3(0.36, 0.38, 0.26), stone)
+				box(st, Vector3(-0.32, 0.39, 0), Vector3(0.36, 0.03, 0.30), trim)
+				if wlayer == 3:
+					box(glass, Vector3(-0.32, 0.24, 0), Vector3(0.22, 0.10, 0.28), Color(0.45, 0.90, 1.0, 0.45))
+				elif wlayer == 4 or wlayer == 2:
+					box(win, Vector3(-0.32, 0.34, 0), Vector3(0.34, 0.04, 0.28), glow)
+				else:
+					box(st, Vector3(-0.32, 0.43, -0.11), Vector3(0.32, 0.06, 0.06), stone_dk)
+					box(st, Vector3(-0.32, 0.43, 0.11), Vector3(0.32, 0.06, 0.06), stone_dk)
+			box(win, Vector3(0, 0.48, 0.19), Vector3(0.07, 0.05, 0.02), glow)
+			has_win = true
 		Defs.CAR_GATE:
 			var cmask := seed_value & 15
 			var along_x := ((cmask & 10) != 0) and ((cmask & 5) == 0)

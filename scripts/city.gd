@@ -104,6 +104,33 @@ var rng_d := RandomNumberGenerator.new()
 var fields := {}   # ปริมาณน้ำมัน/ก๊าซที่เหลือในแต่ละบ่อ (คงอยู่แม้รื้อแท่น)                     # ฟาร์ม -> จำนวนสัตว์
 var daylight := 1.0                # ความสว่างแดด 0..1 (ตั้งโดย main) ใช้กับโซลาร์เซลล์
 var pollution := 0.0               # สัดส่วนน้ำเสียที่ไม่ได้บำบัด 0..1
+var weather := "clear"             # สภาพอากาศปัจจุบัน: clear, rain, snow, sandstorm
+var weather_t := 0                 # รอบที่เหลือก่อนเปลี่ยนสภาพอากาศ
+var wall_breach_cell := -1         # ช่องกำแพงเมืองที่แตกในด่านซอมบี้ (-1 = ปกติ)
+var fp_owner := {}                 # ช่องรอง (FOOTPRINT_PART) -> ช่องหลักของอาคารขนาดใหญ่
+
+
+func _fp_dict() -> Dictionary:
+	var d := {}
+	for k in fp_owner:
+		d[str(k)] = fp_owner[k]
+	return d
+
+
+func anchor_of(i: int) -> int:
+	if i >= 0 and i < CELLS and type[i] == Defs.FOOTPRINT_PART:
+		return int(fp_owner.get(i, i))
+	return i
+
+
+func footprint_cells(t: int, x: int, z: int, k: int) -> Array[int]:
+	var fp: Vector2i = Defs.footprint(t)
+	var res: Array[int] = []
+	for dz in fp.y:
+		for dx in fp.x:
+			if inb(x + dx, z + dz):
+				res.append(idx(x + dx, z + dz, k))
+	return res
 
 
 func _init() -> void:
@@ -137,7 +164,7 @@ func to_dict() -> Dictionary:
 	var hd := {}
 	for i in herd:
 		hd[str(i)] = herd[i]
-	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "reclaimed_n": reclaimed_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list(), "nations": nations, "missile_stock": missile_stock, "diplo_raid_t": diplo_raid_t, "intercept_n": intercept_n, "retal_n": retal_n, "region": region}
+	return {"fiber": _fiber_dict(), "pipe": _sub_dict(pipe), "sewer": _sub_dict(sewer), "rail": _sub_dict(rail), "version": Defs.SAVE_VERSION, "money": money, "type": Array(type), "terrain": Array(terrain), "planted": Array(planted), "herd": hd, "fields": _fields_dict(), "ruins": _ruins_dict(), "insurance": insurance, "ins_wait": ins_wait, "claims": claims_total, "sandbox": sandbox, "tax": [tax_res, tax_com, tax_ind], "bud": [bud_edu, bud_safe, bud_env], "debt": debt, "repaid": repaid_total, "quests_done": quests_done, "quest_ver": Defs.QUEST_VER, "weird_n": weird_n, "reclaimed_n": reclaimed_n, "peak_pop": peak_pop, "unlocked": unlocked, "zones_unlocked": zones_unlocked, "levels": _levels_dict(), "wires": _wires_list(), "nations": nations, "missile_stock": missile_stock, "diplo_raid_t": diplo_raid_t, "intercept_n": intercept_n, "retal_n": retal_n, "region": region, "weather": weather, "weather_t": weather_t, "wall_breach_cell": wall_breach_cell, "fp_owner": _fp_dict()}
 
 
 # แปลงลำดับช่องของเซฟ (แผนที่ขนาด n_old, จำนวนชั้น layers_in) เป็นลำดับช่องของแผนที่ปัจจุบัน
@@ -340,6 +367,11 @@ func from_dict(d: Dictionary) -> bool:
 	region = str(d.get("region", "coastal"))
 	if not Regions.DATA.has(region):
 		region = "coastal"
+	weather = str(d.get("weather", "clear"))
+	if not (weather in ["clear", "rain", "snow", "sandstorm"]):
+		weather = "clear"
+	weather_t = int(d.get("weather_t", 0))
+	wall_breach_cell = int(d.get("wall_breach_cell", -1))
 	peak_pop = int(d.get("peak_pop", 0))
 	unlocked = []
 	var ul = d.get("unlocked")
@@ -365,8 +397,16 @@ func from_dict(d: Dictionary) -> bool:
 		money = Defs.SANDBOX_MONEY
 	for i in arr.size():
 		var t := int(arr[i])
-		type[_remap(i, n_old, layers_in)] = t if (t == 0 or Defs.INFO.has(t)) else 0
+		type[_remap(i, n_old, layers_in)] = t if (t == 0 or t == Defs.FOOTPRINT_PART or Defs.INFO.has(t)) else 0
 		_net_dirty = true
+	fp_owner = {}
+	var fpd = d.get("fp_owner")
+	if typeof(fpd) == TYPE_DICTIONARY:
+		for fk in fpd:
+			var fi := _remap(int(fk), n_old, layers_in)
+			var fa := _remap(int(fpd[fk]), n_old, layers_in)
+			if type[fi] == Defs.FOOTPRINT_PART:
+				fp_owner[fi] = fa
 	level.fill(1)
 	fiber.fill(0)
 	pipe.fill(0)
@@ -446,7 +486,7 @@ func from_dict(d: Dictionary) -> bool:
 		var refund := 0.0
 		for i in range(2 * NN, 3 * NN):
 			var mt := type[i]
-			if mt != Defs.NONE and not Defs.LAYER_ALLOWED[2].has(mt):
+			if mt != Defs.NONE and mt != Defs.FOOTPRINT_PART and not Defs.LAYER_ALLOWED[2].has(mt):
 				refund += cost_at(mt, 2)
 				type[i] = Defs.NONE
 				removed += 1
@@ -956,6 +996,23 @@ func cell_error(t: int, i: int) -> String:
 		return sub_error(t, i)
 	if type[i] != Defs.NONE:
 		return "ช่องนี้ไม่ว่าง"
+	var fp: Vector2i = Defs.footprint(t)
+	if fp.x > 1 or fp.y > 1:
+		var fx0 := lx(i)
+		var fz0 := lz(i)
+		var fk0 := lk(i)
+		for fdz in fp.y:
+			for fdx in fp.x:
+				if fdx == 0 and fdz == 0:
+					continue
+				if not inb(fx0 + fdx, fz0 + fdz):
+					return "พื้นที่ไม่พอสำหรับอาคารขนาด %dx%d" % [fp.x, fp.y]
+				var fi := idx(fx0 + fdx, fz0 + fdz, fk0)
+				if type[fi] != Defs.NONE:
+					return "พื้นที่ไม่ว่าง (ต้องการ %dx%d ช่อง)" % [fp.x, fp.y]
+				var ftr := terrain[fi]
+				if ftr == Defs.T_MOUNTAIN or ftr == Defs.T_LAND or (ftr == Defs.T_WATER and t != Defs.PORT and t != Defs.BEACHRESORT):
+					return "พื้นดินไม่เหมาะสำหรับอาคารขนาด %dx%d" % [fp.x, fp.y]
 	if fiber[i] > 0 and t != Defs.POLE:
 		return "มีโมดูลสื่อสารอยู่ในช่องนี้ (วางทับได้เฉพาะตู้ไฟ ใช้ปุ่มรื้อเพื่อเอาสายออกก่อน)"
 	if not Defs.is_road(t) and t != Defs.POLE and (_is_pipe_junction(pipe, i) or _is_pipe_junction(sewer, i)):
@@ -965,7 +1022,7 @@ func cell_error(t: int, i: int) -> String:
 	if not is_zone_unlocked(lk(i)):
 		return "โซน%s ยังล็อกอยู่: ต้อง%s" % [Defs.ZONE_NAMES[lk(i)], zone_unlock_text(lk(i))]
 	if region == "apocalypse" and lk(i) != 4 and not sandbox:
-		var is_beachhead := (t == Defs.SHUTTLEPORT or t == Defs.MILITARY_CAMP or t == Defs.COMMAND_HQ or Defs.is_road(t) or t == Defs.POLE or t == Defs.LIFT)
+		var is_beachhead := (t == Defs.SHUTTLEPORT or t == Defs.MILITARY_CAMP or t == Defs.COMMAND_HQ or t == Defs.WATCHTOWER or t == Defs.CITY_WALL or Defs.is_road(t) or t == Defs.POLE or t == Defs.LIFT)
 		if not is_beachhead and not in_safe_zone(i):
 			return "นอกเขตปลอดภัย: สร้างค่ายทหาร/ท่ายานรับส่งใกล้ๆ ก่อนเพื่อขยายอาณาเขต"
 	if not is_unlocked(t):
@@ -1066,6 +1123,31 @@ func place(t: int, x: int, z: int, k: int) -> String:
 		level[i] = 1
 		_net_dirty = true
 		ruins.erase(i)
+		if i == wall_breach_cell and (t == Defs.CITY_WALL or t == Defs.CAR_GATE):
+			wall_breach_cell = -1
+			money += 400.0
+			hazard_events.append("✅ ปิดช่องโหว่กำแพงเมืองสำเร็จ! +$400")
+		var fp_sz: Vector2i = Defs.footprint(t)
+		if fp_sz.x > 1 or fp_sz.y > 1:
+			var ax := lx(i)
+			var az := lz(i)
+			var ak := lk(i)
+			for fdz in fp_sz.y:
+				for fdx in fp_sz.x:
+					if fdx == 0 and fdz == 0:
+						continue
+					var pi := idx(ax + fdx, az + fdz, ak)
+					type[pi] = Defs.FOOTPRINT_PART
+					fp_owner[pi] = i
+					ruins.erase(pi)
+					if terrain[pi] == Defs.T_TREES:
+						terrain[pi] = Defs.T_GRASS
+						planted[pi] = 0
+						_trees_dirty = true
+						_td(pi)
+					elif terrain[pi] == Defs.T_SCHOOL:
+						terrain[pi] = Defs.T_GRASS
+						_td(pi)
 		if t == Defs.FARM:
 			herd[i] = Defs.HERD_START
 		if (t == Defs.OILRIG or t == Defs.GASRIG) and not fields.has(i):
@@ -1151,7 +1233,8 @@ func bulldoze(x: int, z: int, k: int) -> bool:
 	fiber_rev += 1
 	if not inb(x, z):
 		return false
-	var i0 := idx(x, z, k)
+	var i0 := anchor_of(idx(x, z, k))
+	x = lx(i0); z = lz(i0); k = lk(i0)
 	var t0 := type[i0]
 	if t0 == Defs.NONE:
 		if pipe[i0] == 1 or sewer[i0] == 1 or rail[i0] != 0:   # ช่องว่างที่มีท่อ ท่อน้ำเสีย หรือรางใต้ผิว
@@ -1169,6 +1252,14 @@ func bulldoze(x: int, z: int, k: int) -> bool:
 		money += cost_cell(t0, i) * 0.5 * (1.0 + (0.0 if lv(i) < 2 else 0.7) + (0.0 if lv(i) < 3 else 1.3))
 		level[i] = 1
 		type[i] = Defs.NONE
+		var part_keys := []
+		for pk in fp_owner:
+			if int(fp_owner[pk]) == i:
+				part_keys.append(int(pk))
+		for pi in part_keys:
+			type[pi] = Defs.NONE
+			fp_owner.erase(pi)
+			last_removed.append(pi)
 		if t0 == Defs.POLE:   # รื้อตู้: โมดูลสื่อสารหายไปด้วย สายที่ต่อตู้นี้ถูกเก็บกวาดตอนคำนวณโครงข่าย
 			fiber[i] = 0
 			_wire_adj_dirty = true
@@ -1559,6 +1650,7 @@ func upgrade_error(i: int) -> String:
 
 
 func upgrade(i: int) -> String:
+	i = anchor_of(i)
 	last_upgraded = []
 	fiber_rev += 1
 	var err := upgrade_error(i)
@@ -1611,15 +1703,25 @@ func _near_road(i: int) -> bool:
 	var x := i % N
 	var z := (i / N) % N
 	var k := i / NN
-	if k != 0 and k != 3:
-		if x > 0 and _is_access(type[i - 1]): return true
-		if x < N - 1 and _is_access(type[i + 1]): return true
-		if z > 0 and _is_access(type[i - N]): return true
-		if z < N - 1 and _is_access(type[i + N]): return true
-		return false
-	for nb in _neighbors(i):
-		if _is_access(type[nb]):
-			return true
+	var fp: Vector2i = Defs.footprint(type[i])
+	for dz in fp.y:
+		for dx in fp.x:
+			var cx := x + dx
+			var cz := z + dz
+			if not inb(cx, cz):
+				continue
+			var ci := idx(cx, cz, k)
+			if ci != i and type[ci] != Defs.FOOTPRINT_PART:
+				continue
+			if k != 0 and k != 3:
+				if cx > 0 and _is_access(type[ci - 1]): return true
+				if cx < N - 1 and _is_access(type[ci + 1]): return true
+				if cz > 0 and _is_access(type[ci - N]): return true
+				if cz < N - 1 and _is_access(type[ci + N]): return true
+			else:
+				for nb in _neighbors(ci):
+					if _is_access(type[nb]):
+						return true
 	return false
 
 
@@ -1643,7 +1745,8 @@ func _supply(i: int) -> float:
 	if t == Defs.WIND:
 		v *= (1.0 + 0.3 * float(lk(i) == 2)) * float(rcfg.get("wind_mult", 1.0))   # ลมชั้นฟ้าแรงกว่า
 	if t == Defs.SOLAR:
-		v *= daylight * float(Defs.SOLAR_LAYER[lk(i)]) * float(rcfg.get("solar_mult", 1.0))
+		var w_sol := 0.80 if weather == "snow" else (0.70 if weather == "sandstorm" else 1.0)
+		v *= daylight * float(Defs.SOLAR_LAYER[lk(i)]) * float(rcfg.get("solar_mult", 1.0)) * w_sol
 	# แผงโซลาร์อวกาศ: แดดตลอด 24 ชม. ไม่ขึ้นกับกลางวัน/กลางคืน
 	if fx.has("solar") and (lk(i) == 1 or lk(i) == 2):
 		v *= Defs.SOLAR_STORM_FACTOR   # พายุสุริยะ: โครงข่ายบนผิวดิน/ฟ้าอ่อนแรง
@@ -1710,6 +1813,19 @@ func _build_net_raw(conductor: int, sups: Array, link_r2: int, consumers: Array,
 			h += 1
 			if sups.has(type[c]):
 				caps[id] += _supply(c)
+				var sfp: Vector2i = Defs.footprint(type[c])
+				if sfp.x > 1 or sfp.y > 1:
+					for fdz in sfp.y:
+						for fdx in sfp.x:
+							if fdx == 0 and fdz == 0:
+								continue
+							var fx := lx(c) + fdx
+							var fz := lz(c) + fdz
+							if inb(fx, fz):
+								var pi := cidx(fx, fz, lk(c))
+								if type[pi] == Defs.FOOTPRINT_PART and comp[pi] == -1:
+									comp[pi] = id
+									q.append(pi)
 			var cx := lx(c)
 			var cz := lz(c)
 			var ck := lk(c)
@@ -1723,6 +1839,16 @@ func _build_net_raw(conductor: int, sups: Array, link_r2: int, consumers: Array,
 						continue
 					var j := cidx(x, z, ck)
 					var tj := type[j]
+					if tj == Defs.FOOTPRINT_PART:
+						var aj := anchor_of(j)
+						if sups.has(type[aj]):
+							if comp[aj] == -1:
+								comp[aj] = id
+								q.append(aj)
+							if comp[j] == -1:
+								comp[j] = id
+								q.append(j)
+						continue
 					if not _cond_at(j, conductor) and not sups.has(tj) and tj != Defs.LIFT:
 						continue
 					if c < j:
@@ -1744,38 +1870,50 @@ func _build_net_raw(conductor: int, sups: Array, link_r2: int, consumers: Array,
 	var wmap: Dictionary = _wire_cell_map(0) if conductor == Defs.POLE else {}
 	var attach := {}
 	for i in consumers:
-		var x: int = lx(i)
-		var z: int = lz(i)
+		var x0: int = lx(i)
+		var z0: int = lz(i)
 		var k: int = lk(i)
 		var best := -1
 		var best_vis := -1
 		var bd := 999
-		if (conductor == Defs.PIPE and pipe[i] == 1) or (conductor == Defs.SEWER and sewer[i] == 1):   # ท่ออยู่ใต้ตัวอาคารเอง
-			best = i
-			best_vis = i
-			bd = -1
-		elif conductor == Defs.POLE and wmap.has(i):   # อาคารสร้างทับแนวสายไฟใต้ดิน
-			best = int(wmap[i])
-			best_vis = i
-			bd = -1
-		for dz in range(-1, 2):
-			for dx in range(-1, 2):
-				if dx == 0 and dz == 0:
+		var cfp: Vector2i = Defs.footprint(type[i])
+		for fdz in cfp.y:
+			for fdx in cfp.x:
+				var x := x0 + fdx
+				var z := z0 + fdz
+				if not inb(x, z):
 					continue
-				var xx := x + dx
-				var zz := z + dz
-				if not inb(xx, zz):
+				var ci := cidx(x, z, k)
+				if ci != i and type[ci] != Defs.FOOTPRINT_PART:
 					continue
-				var j := cidx(xx, zz, k)
-				var tj := type[j]
-				var d := dx * dx + dz * dz
-				var is_wire_nb: bool = conductor == Defs.POLE and d == 1 and wmap.has(j)   # ติดแนวสายไฟใน 4 ทิศ
-				if not _cond_at(j, conductor) and not sups.has(tj) and not is_wire_nb:
-					continue
-				if d < bd:
-					bd = d
-					best = int(wmap[j]) if is_wire_nb else j
-					best_vis = j
+				if (conductor == Defs.PIPE and pipe[ci] == 1) or (conductor == Defs.SEWER and sewer[ci] == 1):   # ท่ออยู่ใต้ตัวอาคารเอง
+					best = ci
+					best_vis = ci
+					bd = -1
+				elif conductor == Defs.POLE and wmap.has(ci):   # อาคารสร้างทับแนวสายไฟใต้ดิน
+					best = int(wmap[ci])
+					best_vis = ci
+					bd = -1
+				for dz in range(-1, 2):
+					for dx in range(-1, 2):
+						if dx == 0 and dz == 0:
+							continue
+						var xx := x + dx
+						var zz := z + dz
+						if not inb(xx, zz):
+							continue
+						var j := cidx(xx, zz, k)
+						var tj := type[j]
+						if tj == Defs.FOOTPRINT_PART:
+							tj = type[anchor_of(j)]
+						var d := dx * dx + dz * dz
+						var is_wire_nb: bool = conductor == Defs.POLE and d == 1 and wmap.has(j)   # ติดแนวสายไฟใน 4 ทิศ
+						if not _cond_at(j, conductor) and not sups.has(tj) and not is_wire_nb:
+							continue
+						if d < bd:
+							bd = d
+							best = int(wmap[j]) if is_wire_nb else (anchor_of(j) if type[j] == Defs.FOOTPRINT_PART else j)
+							best_vis = j
 		if best >= 0 and comp[best] >= 0:
 			attach[i] = best
 			links.append(Vector2i(i, best_vis))
@@ -1825,7 +1963,7 @@ func _producer_output(i: int) -> Array:
 		Defs.ASTEROIDMINE:
 			return [com, 9.0]
 		Defs.FARM:
-			return [com, minf(24.0, float(herd.get(i, Defs.HERD_START)) * 0.8)]
+			return [com, minf(24.0, float(herd.get(i, Defs.HERD_START)) * 0.8) * (1.15 if weather == "rain" else 1.0)]
 		Defs.SEAFARM:
 			return [com, Defs.SEAFARM_OUTPUT * (1.0 - 0.6 * pollution)]
 		Defs.DEEPFISH:
@@ -1874,7 +2012,7 @@ var _trees_cache := 0
 func _build_occ() -> void:
 	occ.clear()
 	for i in CELLS:
-		if type[i] != 0:
+		if type[i] != 0 and type[i] != Defs.FOOTPRINT_PART:
 			occ.append(i)
 
 
@@ -1912,6 +2050,23 @@ func tick(economy: bool = true) -> void:
 	if economy:
 		_advance_hazards()
 		_advance_fx()
+		weather_t -= 1
+		if weather_t <= 0:
+			weather_t = 6 + (rng_d.randi() % 7)
+			if weather == "clear":
+				var wr_rnd := rng_d.randf()
+				if region == "arctic":
+					weather = "snow" if wr_rnd < 0.45 else "clear"
+				elif region == "desert":
+					weather = "sandstorm" if wr_rnd < 0.38 else "clear"
+				else:
+					weather = "rain" if wr_rnd < 0.35 else "clear"
+			else:
+				weather = "clear"
+		if wall_breach_cell >= 0 and type[wall_breach_cell] != Defs.NONE:
+			wall_breach_cell = -1
+		if region == "apocalypse" and wall_breach_cell < 0 and rng_d.randf() < 0.04:
+			trigger_wall_breach()
 	var n := CELLS
 	_build_occ()
 	road_ok.fill(0); power_ok.fill(0); water_ok.fill(0); sewage_ok.fill(0); comm_ok.fill(0)
@@ -2391,7 +2546,7 @@ func tick(economy: bool = true) -> void:
 	if shop_w > 0.0:
 		trade = minf(1.0, pop / (shop_w * 10.0))
 	var fare: float = sys_riders[0] * float(Defs.TRANSIT[0]["fare"]) + sys_riders[1] * float(Defs.TRANSIT[1]["fare"]) + sys_riders[2] * float(Defs.TRANSIT[2]["fare"])
-	var fine := (sew_total - treated) * Defs.POLLUTION_FINE
+	var fine := (sew_total - treated) * Defs.POLLUTION_FINE * (0.80 if weather == "rain" else 1.0)
 	# ท่องเที่ยว: โรงแรมลอยฟ้า รายได้ขึ้นกับดัชนีสิ่งแวดล้อม และท่าอากาศยาน (x1.5)
 	var airports := 0
 	for i in active_hubs:
@@ -2400,6 +2555,15 @@ func tick(economy: bool = true) -> void:
 	for i in active_hotels:
 		tourism += float(Defs.INFO[type[i]]["tourism"]) * lvm(i) * (0.5 + 0.9 * eco / 100.0) * (1.5 if airports > 0 else 1.0)
 	tourism *= 1.0 + minf(0.15, buried_n * Defs.BURY_TOUR)   # เมืองสวยขึ้นเพราะเดินสายใต้ดิน
+	var thai_set := {}
+	for i in occ:
+		if active[i] == 1 and Defs.INFO.has(type[i]):
+			var tnm: String = str(Defs.INFO[type[i]].get("name", ""))
+			if tnm in ["วัดไทย", "พระปรางค์วัดอรุณ", "ตลาดน้ำไทย", "พระบรมมหาราชวัง", "ปางช้างไทย", "สนามมวยไทย", "ศาลหลักเมือง"]:
+				thai_set[tnm] = true
+	var thai_combo := thai_set.size() >= 3
+	if thai_combo:
+		tourism *= 1.25
 	# ส่วนลดเบี้ยตามความครอบคลุมของระบบป้องกันภัย (ถ่วงน้ำหนักด้วยมูลค่าอาคาร)
 	var fire_cov := 0.0
 	var warn_cov := 0.0
@@ -2449,7 +2613,10 @@ func tick(economy: bool = true) -> void:
 	var svc_cov := minf(1.0, svc_pts / maxf(1.0, pop / 12.0)) if pop > 0 else 0.0
 	var work_rev := 0.0
 	for i in active_work:
-		work_rev += float(Defs.INFO[type[i]]["rev"]) * lvm(i)
+		var wr: float = float(Defs.INFO[type[i]]["rev"]) * lvm(i)
+		if weather == "rain" and str(Defs.INFO[type[i]].get("name", "")) == "นาข้าว":
+			wr *= 1.15
+		work_rev += wr
 	work_rev *= skill_mult
 	var diplo := _tick_diplo(economy, pop, export_rev, cnt)
 	var diplo_rev: float = diplo["trade_rev"]
@@ -2480,7 +2647,9 @@ func tick(economy: bool = true) -> void:
 	if sandbox:
 		money = Defs.SANDBOX_MONEY
 
+	var apoc_pct := 100.0 * float(reclaimed_n) / float(maxi(1, reclaimed_n + ruins.size()))
 	stats = {
+		"weather": weather, "thai_combo": thai_combo, "apoc_pct": apoc_pct,
 		"money": money, "income": income, "pop": pop,
 		"houses": houses, "shops": shops,
 		"pw_cap": p_tot[0], "pw_dem": p_tot[1],
@@ -2540,10 +2709,11 @@ func in_safe_zone(i: int) -> bool:
 		if lk(j) != k:
 			continue
 		var tj := type[j]
-		if tj == Defs.SHUTTLEPORT or tj == Defs.MILITARY_CAMP or tj == Defs.COMMAND_HQ or tj == Defs.GOV_CENTER or tj == Defs.WARNCENTER:
+		if tj == Defs.SHUTTLEPORT or tj == Defs.MILITARY_CAMP or tj == Defs.COMMAND_HQ or tj == Defs.GOV_CENTER or tj == Defs.WARNCENTER or tj == Defs.WATCHTOWER or tj == Defs.CITY_WALL:
 			var dx := lx(j) - x
 			var dz := lz(j) - z
-			if dx * dx + dz * dz <= 196:
+			var r2 := 9 if tj == Defs.CITY_WALL else (100 if tj == Defs.WATCHTOWER else 196)
+			if dx * dx + dz * dz <= r2:
 				return true
 	return false
 
@@ -3259,6 +3429,23 @@ func _ruin_total() -> float:
 
 
 # ซ่อมซากหนึ่งช่อง คืน "" เมื่อสำเร็จ
+func trigger_wall_breach() -> int:
+	var walls: Array[int] = []
+	for i in occ:
+		if type[i] == Defs.CITY_WALL:
+			walls.append(i)
+	if walls.is_empty():
+		return -1
+	var ci: int = walls[rng_d.randi() % walls.size()]
+	type[ci] = Defs.NONE
+	ruins[ci] = Defs.CITY_WALL
+	wall_breach_cell = ci
+	_net_dirty = true
+	last_destroyed.append(ci)
+	hazard_events.append("⚠️ กำแพงเมืองแตกที่ (%d,%d)! ซอมบี้กำลังบุก รีบซ่อมหรือสร้างกำแพงปิดด่วน!" % [lx(ci), lz(ci)])
+	return ci
+
+
 func repair(i: int) -> String:
 	last_placed = []
 	if not ruins.has(i):
@@ -3266,7 +3453,7 @@ func repair(i: int) -> String:
 	if type[i] != Defs.NONE:
 		ruins.erase(i)
 		return "ช่องนี้ถูกใช้แล้ว"
-	if not in_safe_zone(i):
+	if i != wall_breach_cell and not in_safe_zone(i):
 		return "นอกเขตปลอดภัย: สร้างค่ายทหาร/ท่ายานรับส่งใกล้ๆ ก่อนเพื่อกู้ซาก"
 	var cost := repair_cost(i)
 	if money < cost:
@@ -3278,6 +3465,10 @@ func repair(i: int) -> String:
 	_net_dirty = true
 	ruins.erase(i)
 	reclaimed_n += 1
+	if i == wall_breach_cell:
+		wall_breach_cell = -1
+		money += 400.0
+		hazard_events.append("✅ ซ่อมปิดกำแพงเมืองแตกสำเร็จ! +$400")
 	if t == Defs.FARM:
 		herd[i] = Defs.HERD_START
 	last_placed = [i]
